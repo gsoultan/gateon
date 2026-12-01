@@ -25,13 +25,60 @@
 # PostgreSQL fails, because a gate that passes without running reports a rule
 # it did not check.
 #
-#   GATEON_COMPAT_VERSION     the release to compare against (default: the latest)
+#   GATEON_COMPAT_VERSION     the release to compare against (default: the latest shipped)
 #   GATEON_COMPAT_PREVIOUS    a previous binary already on disk; skips the download
 #   GATEON_TEST_POSTGRES_DSN  a PostgreSQL the specs may create databases in (required)
+#
+# "The latest shipped" is the newest v* tag whose release carries the linux
+# tarball. A tag whose release has no binaries was never installable, so no
+# gateway runs it and nothing can roll back to it. v1.3.9 is one: its release
+# workflow failed before GoReleaser ran, and the empty release it left made
+# every pull request's compat step fail on a 404 for a file that never
+# existed. Such a tag is named on stderr when it is passed over, never silently.
+#
+#   check-compat.sh --resolve [REF]   print the latest shipped release (the
+#                                     newest one merged into REF, when given)
+#                                     and exit; release.yml uses it to pick the
+#                                     release a new one rolls back to.
 set -euo pipefail
 
 repo="gsoultan/gateon"
 root="$(cd "$(dirname "$0")/.." && pwd)"
+arch="$(go env GOARCH)"
+
+# latest_shipped [REF]: the newest stable v* tag (merged into REF, when given)
+# whose release holds gateon_<version>_linux_<arch>.tar.gz. It reads tags from
+# git rather than the API, so there is no quota to run out of, and gives up
+# after a handful of tags: more than that in a row without binaries is a broken
+# release process, which should fail loudly here rather than compare against
+# something years old.
+latest_shipped() {
+  local merged=() tag code tries=0
+  if [ -n "${1:-}" ]; then merged=(--merged "$1"); fi
+  while read -r tag; do
+    case "$tag" in *-*) continue ;; esac
+    tries=$((tries + 1))
+    if [ "$tries" -gt 5 ]; then break; fi
+    # Not followed: the redirect lands on a URL signed for GET, which refuses
+    # a HEAD, so the asset's existence is the redirect itself.
+    code="$(curl -sS -I -o /dev/null -w '%{http_code}' "https://github.com/$repo/releases/download/$tag/gateon_${tag#v}_linux_${arch}.tar.gz" || true)"
+    case "$code" in
+      302) echo "$tag"; return 0 ;;
+      404) ;;
+      # Anything else is GitHub or the network failing, not an answer about
+      # the release, and must not quietly move the comparison to an older one.
+      *) echo "check-compat: asking for $tag's tarball returned HTTP $code" >&2; return 1 ;;
+    esac
+    echo "check-compat: $tag has no gateon_${tag#v}_linux_${arch}.tar.gz on its release, so no gateway can run it; passing over it" >&2
+  done < <(git -C "$root" tag --list 'v*' --sort=-v:refname ${merged[@]+"${merged[@]}"})
+  echo "check-compat: found no release with a linux_${arch} tarball among the newest tags${1:+ merged into $1}" >&2
+  return 1
+}
+
+if [ "${1:-}" = "--resolve" ]; then
+  latest_shipped "${2:-}"
+  exit
+fi
 
 if [ "$(go env GOOS)" != "linux" ]; then
   echo "check-compat: releases are built for linux; run this on linux, or set GATEON_COMPAT_PREVIOUS to a binary for this machine" >&2
@@ -68,15 +115,9 @@ previous="${GATEON_COMPAT_PREVIOUS:-}"
 if [ -z "$previous" ]; then
   tag="${GATEON_COMPAT_VERSION:-}"
   if [ -z "$tag" ]; then
-    # The redirect of /releases/latest names the tag, with no API quota to run out of.
-    tag="$(curl -sSfI "https://github.com/$repo/releases/latest" | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/||p')"
-  fi
-  if [ -z "$tag" ]; then
-    echo "check-compat: could not find the latest release of $repo" >&2
-    exit 1
+    tag="$(latest_shipped)"
   fi
   version="${tag#v}"
-  arch="$(go env GOARCH)"
   tarball="gateon_${version}_linux_${arch}.tar.gz"
   base="https://github.com/$repo/releases/download/$tag"
   echo "check-compat: comparing against $tag ($tarball)"

@@ -214,16 +214,30 @@ jobs:
       # that release back after a migration it cannot undo. So the claim is
       # checked here, against that exact tag, before anything is built. The
       # same tag is handed to GoReleaser so the two cannot disagree.
+      # The compat step below builds this checkout as a release, and
+      # internal/ebpf/manager_linux.go does not compile without the bpf2go
+      # bindings. GoReleaser's `before` hook generates them, but only once
+      # GoReleaser runs, which is after this step -- so v1.3.9 and v1.4.0 both
+      # died here on "undefined: loadGateon_ebpf" before building anything, and
+      # v1.3.9 was left as a release with no binaries. The hook regenerates
+      # the same files, so running it twice changes nothing.
+      - name: Generate the eBPF bindings
+        run: make ebpf
+
       - name: The previous release upgrades to this one and rolls back
         env:
           GATEON_TEST_POSTGRES_DSN: postgres://gateon:gateon@localhost:5432/gateon_test?sslmode=disable
           EVENT_NAME: ${{ github.event_name }}
           TAG: ${{ github.ref_name }}
         run: |
+          # The newest earlier release that shipped binaries, not merely the
+          # newest earlier tag: a release with none (v1.3.9) was never
+          # installed, so it is neither what a gateway upgrades from nor
+          # something the upgrade helper could put back.
           if [ "$EVENT_NAME" = "push" ]; then
-            previous="$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^")"
+            previous="$(./scripts/check-compat.sh --resolve "${TAG}^")"
           else
-            previous="$(git describe --tags --abbrev=0 --match 'v*' HEAD)"
+            previous="$(./scripts/check-compat.sh --resolve HEAD)"
           fi
           echo "previous release: $previous"
           echo "GORELEASER_PREVIOUS_TAG=$previous" >> "$GITHUB_ENV"
