@@ -120,6 +120,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0108](./0108-a-crawler-is-who-its-vendor-says-it-is.md) | A crawler is who its vendor says it is | Accepted |
 | [0109](./0109-a-fake-crawler-is-answered-with-a-maze.md) | A fake crawler can be answered with a maze | Accepted |
 | [0110](./0110-a-learned-model-judges-behind-the-advisory-worker.md) | A learned model judges behind the advisory worker | Accepted |
+| [0111](./0111-the-database-is-reached-through-storm-one-table-at-a-time.md) | The database is reached through storm, one table at a time | Accepted (staged) |
 
 ## Conventions
 

@@ -5,6 +5,7 @@ package apitoken
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,13 +14,34 @@ import (
 	"time"
 
 	"github.com/gsoultan/gateon/internal/db"
-	"github.com/gsoultan/gateon/internal/testutil"
+	"github.com/gsoultan/gateon/internal/db/dbtest"
+	"github.com/gsoultan/gateon/internal/db/stormdb"
 )
 
-// newTestStore is a store on a fresh, migrated SQLite database.
-func newTestStore(t *testing.T) *Store {
+func TestMain(m *testing.M) { os.Exit(dbtest.Run(m)) }
+
+// onEachEngine runs test on a store over a fresh, migrated SQLite database
+// and again over a fresh, migrated Postgres one, which skips when
+// GATEON_TEST_POSTGRES_DSN is unset. The store runs on code generated per
+// dialect (ADR 0111), so a test that passes on one engine says nothing about
+// the other.
+func onEachEngine(t *testing.T, test func(t *testing.T, s *Store, database *sql.DB)) {
 	t.Helper()
-	database, dialect, err := db.Open(filepath.Join(t.TempDir(), "tokens.db"))
+	t.Run("sqlite", func(t *testing.T) {
+		s, database := openStore(t, filepath.Join(t.TempDir(), "tokens.db"))
+		test(t, s, database)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		s, database := openStore(t, dbtest.Postgres(t))
+		test(t, s, database)
+	})
+}
+
+// openStore is a store on the database url names, migrated, and that
+// database's handle for a test to look at the table with.
+func openStore(t *testing.T, url string) (*Store, *sql.DB) {
+	t.Helper()
+	database, dialect, err := db.Open(url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +49,12 @@ func newTestStore(t *testing.T) *Store {
 	if err := db.Migrate(database, dialect); err != nil {
 		t.Fatal(err)
 	}
-	return NewStore(database, dialect)
+	storm, err := stormdb.Open(context.Background(), url, database, dialect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(storm.Close)
+	return NewStore(storm), database
 }
 
 func create(t *testing.T, s *Store, p CreateParams) (Token, string) {
@@ -44,12 +71,15 @@ var scrape = CreateParams{Name: "prometheus", Scopes: []string{"metrics:read"}, 
 // TestATokenIsStoredOnlyAsItsHash: the secret is returned once and nothing in
 // the table can be used in its place.
 func TestATokenIsStoredOnlyAsItsHash(t *testing.T) {
-	s := newTestStore(t)
+	onEachEngine(t, testATokenIsStoredOnlyAsItsHash)
+}
+
+func testATokenIsStoredOnlyAsItsHash(t *testing.T, s *Store, database *sql.DB) {
 	_, secret := create(t, s, scrape)
 	if !LooksLikeToken(secret) {
 		t.Fatalf("the secret %q does not have a token's shape", secret)
 	}
-	rows, err := s.db.Query("SELECT id, name, token_hash, hint, scopes, created_by FROM api_tokens")
+	rows, err := database.Query("SELECT id, name, token_hash, hint, scopes, created_by FROM api_tokens")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +103,10 @@ func TestATokenIsStoredOnlyAsItsHash(t *testing.T) {
 // TestVerifyAcceptsOnlyAKnownTokenWithTheScope: the scope is checked, and
 // every refusal is the same ErrInvalid.
 func TestVerifyAcceptsOnlyAKnownTokenWithTheScope(t *testing.T) {
-	s := newTestStore(t)
+	onEachEngine(t, testVerifyAcceptsOnlyAKnownTokenWithTheScope)
+}
+
+func testVerifyAcceptsOnlyAKnownTokenWithTheScope(t *testing.T, s *Store, _ *sql.DB) {
 	tok, secret := create(t, s, scrape)
 	got, err := s.Verify(context.Background(), secret, ScopeMetricsRead)
 	if err != nil || got.ID != tok.ID {
@@ -96,8 +129,9 @@ func TestVerifyAcceptsOnlyAKnownTokenWithTheScope(t *testing.T) {
 }
 
 // TestRevokeStopsATokenAtOnce: nothing caches an accepted token.
-func TestRevokeStopsATokenAtOnce(t *testing.T) {
-	s := newTestStore(t)
+func TestRevokeStopsATokenAtOnce(t *testing.T) { onEachEngine(t, testRevokeStopsATokenAtOnce) }
+
+func testRevokeStopsATokenAtOnce(t *testing.T, s *Store, _ *sql.DB) {
 	tok, secret := create(t, s, scrape)
 	if _, err := s.Verify(context.Background(), secret, ScopeMetricsRead); err != nil {
 		t.Fatal(err)
@@ -116,7 +150,10 @@ func TestRevokeStopsATokenAtOnce(t *testing.T) {
 // TestATokenExpires and its last use is recorded, to the minute, at most once
 // a minute.
 func TestATokenExpiresAndRecordsItsLastUse(t *testing.T) {
-	s := newTestStore(t)
+	onEachEngine(t, testATokenExpiresAndRecordsItsLastUse)
+}
+
+func testATokenExpiresAndRecordsItsLastUse(t *testing.T, s *Store, _ *sql.DB) {
 	now := time.Date(2026, 10, 3, 12, 0, 30, 0, time.UTC)
 	s.SetClock(func() time.Time { return now })
 	tok, secret := create(t, s, CreateParams{Name: "short", Scopes: []string{"metrics:read"}, TTLDays: 1})
@@ -133,6 +170,10 @@ func TestATokenExpiresAndRecordsItsLastUse(t *testing.T) {
 	if want := now.Truncate(time.Minute); !list[0].LastUsedAt.Equal(want) {
 		t.Errorf("last used = %v, want %v", list[0].LastUsedAt, want)
 	}
+	if !list[0].ExpiresAt.Equal(tok.ExpiresAt) || !list[0].CreatedAt.Equal(tok.CreatedAt) {
+		t.Errorf("read back created %v, expires %v; written %v, %v",
+			list[0].CreatedAt, list[0].ExpiresAt, tok.CreatedAt, tok.ExpiresAt)
+	}
 	now = now.Add(24 * time.Hour)
 	if _, err := s.Verify(context.Background(), secret, ScopeMetricsRead); !errors.Is(err, ErrInvalid) {
 		t.Errorf("an expired token: err = %v, want ErrInvalid", err)
@@ -142,7 +183,10 @@ func TestATokenExpiresAndRecordsItsLastUse(t *testing.T) {
 // TestCreateRefusesWhatItCannotIssue: names, scopes and expiries are bounded,
 // and so is the number of tokens.
 func TestCreateRefusesWhatItCannotIssue(t *testing.T) {
-	s := newTestStore(t)
+	onEachEngine(t, testCreateRefusesWhatItCannotIssue)
+}
+
+func testCreateRefusesWhatItCannotIssue(t *testing.T, s *Store, _ *sql.DB) {
 	for name, p := range map[string]CreateParams{
 		"no name":         {Scopes: []string{"metrics:read"}},
 		"a long name":     {Name: strings.Repeat("n", MaxNameLength+1), Scopes: []string{"metrics:read"}},
@@ -184,33 +228,5 @@ func TestShapeAndBearer(t *testing.T) {
 		if _, got := BearerToken(header); got != want {
 			t.Errorf("BearerToken(%q) = %v, want %v", header, got, want)
 		}
-	}
-}
-
-// TestStoreOnPostgres runs the lifecycle on Postgres, whose TIMESTAMP has no
-// zone: the expiry and last use must come back as the instants written.
-func TestStoreOnPostgres(t *testing.T) {
-	dsn := os.Getenv("GATEON_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("GATEON_TEST_POSTGRES_DSN not set")
-	}
-	testutil.LockPostgres(t, dsn)
-	database, dialect, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = database.Close() })
-	if err := db.Migrate(database, dialect); err != nil {
-		t.Fatal(err)
-	}
-	s := NewStore(database, dialect)
-	tok, secret := create(t, s, CreateParams{Name: "pg", Scopes: []string{"metrics:read"}, TTLDays: 2})
-	t.Cleanup(func() { _ = s.Revoke(context.Background(), tok.ID) })
-	got, err := s.Verify(context.Background(), secret, ScopeMetricsRead)
-	if err != nil {
-		t.Fatalf("Verify on Postgres: %v", err)
-	}
-	if !got.ExpiresAt.Equal(tok.ExpiresAt) {
-		t.Errorf("expiry read back as %v, written as %v", got.ExpiresAt, tok.ExpiresAt)
 	}
 }

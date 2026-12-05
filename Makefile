@@ -25,7 +25,7 @@ GOTOOLCHAIN := $(shell go env GOVERSION)
 endif
 export GOTOOLCHAIN
 
-.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-compat ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
+.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
 
 ## proto: regenerate Go bindings from proto/gateon/v1/*.proto using buf
 proto:
@@ -292,6 +292,19 @@ check-config:
 check-folders:
 	go run ./scripts/checkfolders
 
+## storm: regenerate internal/db/gen from the models in internal/db/model, once
+##        per engine (ADR 0111). The output is committed; run this after
+##        editing a model and commit both.
+storm:
+	go tool storm generate internal/db/gen/pg
+	go tool storm generate -dialect sqlite internal/db/gen/sqlite
+
+## check-storm: fail if internal/db/gen is not what `make storm` would write.
+##              Needs no database.
+check-storm:
+	go tool storm verify -stale internal/db/gen/pg
+	go tool storm verify -stale -dialect sqlite internal/db/gen/sqlite
+
 ## check-compat: assert the last release upgrades to this tree and rolls back.
 ##               Downloads the latest release's tarball, checks it against that
 ##               release's checksums, and runs the two binaries as real
@@ -358,7 +371,7 @@ check-coverage:
 	@go test -race -shuffle=on -cover -timeout 20m $$(go list ./... | grep -v 'cmd/gateon') | tee /dev/stderr | go run ./scripts/checkcoverage
 
 ## sec: run the full local security gate (vet + vuln + staticcheck + gosec + invariants)
-sec: vuln staticcheck gosec check-invariants check-config check-auth-nil check-folders
+sec: vuln staticcheck gosec check-invariants check-config check-auth-nil check-folders check-storm
 	go vet ./...
 
 ## lint: run golangci-lint over the whole tree (reports pre-existing debt too)

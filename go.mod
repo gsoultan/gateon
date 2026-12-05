@@ -29,6 +29,7 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	github.com/gsoultan/gwaf v0.7.0
 	github.com/gsoultan/gwaf/schema/openapi v0.0.0-20261117054612-63237ea4699f
+	github.com/gsoultan/storm/v2 v2.1.3
 	github.com/h2non/filetype v1.1.3
 	github.com/hashicorp/consul/api v1.33.7
 	github.com/hashicorp/golang-lru/arc/v2 v2.0.7
@@ -172,6 +173,7 @@ require (
 	github.com/google/gnostic-models v0.7.1 // indirect
 	github.com/google/go-containerregistry v0.21.7 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
+	github.com/gsoultan/caduceus v0.2.2 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
 	github.com/hashicorp/go-hclog v1.6.3 // indirect
@@ -283,6 +285,7 @@ tool (
 	connectrpc.com/connect/cmd/protoc-gen-connect-go
 	github.com/bufbuild/buf/cmd/buf
 	github.com/cilium/ebpf/cmd/bpf2go
+	github.com/gsoultan/storm/v2/cmd/storm
 	google.golang.org/grpc/cmd/protoc-gen-go-grpc
 	google.golang.org/protobuf/cmd/protoc-gen-go
 )

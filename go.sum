@@ -309,10 +309,14 @@ github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 h1:JeSE6pjso5T
 github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePCEX9iuS+cneUwncnw=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:zOBXOsUaBSjKgmH4OGzV1esUpR3oUSCPYVd2cUBjKYY=
+github.com/gsoultan/caduceus v0.2.2 h1:UWDMbFYPIQlzTAV43K8aEA83dL68jqEai3uSipo7cNU=
+github.com/gsoultan/caduceus v0.2.2/go.mod h1:joA4Xx9UohbKpWFMLg6f8+diy4r7vQj4SJTCVuFDJTw=
 github.com/gsoultan/gwaf v0.7.0 h1:Hm+fjL0Rk6RKIZbPXabhmKwMFLu/4sppAt4a+4TzwVc=
 github.com/gsoultan/gwaf v0.7.0/go.mod h1:XFQ7Yg4rG7fcTAcenLZ2/BR+Q0111iadFAoqPO0pvkk=
 github.com/gsoultan/gwaf/schema/openapi v0.0.0-20261117054612-63237ea4699f h1:frp7DE9CrJScPXXkeWFTUh/TcBlATqKc9V+L/B8hGk0=
 github.com/gsoultan/gwaf/schema/openapi v0.0.0-20261117054612-63237ea4699f/go.mod h1:zncuV+AU6DysWt/+nAftTqQOCNSh4JOlELGxAnNN0qE=
+github.com/gsoultan/storm/v2 v2.1.3 h1:KlQEkP9p0CkVi4N2rqCkjtmvbb9ogFOJXj1cU9mg9x0=
+github.com/gsoultan/storm/v2 v2.1.3/go.mod h1:K3Pgrv5ATpMPI2FPJsRI8H7y0Lu40BP2v0wJdFYdkJg=
 github.com/h2non/filetype v1.1.3 h1:FKkx9QbD7HR/zjK1Ia5XiBsq9zdLi5Kf3zGyFTAFkGg=
 github.com/h2non/filetype v1.1.3/go.mod h1:319b3zT68BvV+WRj7cwy856M2ehB3HqNOt6sy1HndBY=
 github.com/hashicorp/consul/api v1.33.7 h1:apLZVzX7O7BLgHyh4pvczcsBzPmYSVXGKZQbOaA1ae0=

@@ -178,3 +178,7 @@ trace_archive/
 # to <data dir>/certs; in a checkout the data directory is the working directory,
 # which is where the e2e suite runs its gateway.
 /certs/
+
+# storm writes a bootstrap program beside the models while it runs and
+# removes it after; one left by an interrupted run must not be committed.
+.storm-bootstrap-*/
