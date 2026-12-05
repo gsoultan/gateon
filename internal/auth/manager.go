@@ -25,6 +25,7 @@ import (
 	"github.com/gsoultan/gateon/internal/auth/lockout"
 	"github.com/gsoultan/gateon/internal/auth/passpolicy"
 	"github.com/gsoultan/gateon/internal/db"
+	"github.com/gsoultan/gateon/internal/db/stormdb"
 	"github.com/gsoultan/gateon/internal/logger"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 	"github.com/pquerna/otp"
@@ -63,12 +64,20 @@ type Manager struct {
 	// comparison and every hash this manager makes takes a slot first.
 	hashes *admission.Gate
 
+	// storm is the executor for the tables on storm (ADR 0111); Close
+	// releases it with db.
+	storm *stormdb.DB
+
 	// tokens holds the scrape credentials (ADR 0050).
 	tokens *apitoken.Store
 
 	// now is the clock TOTP codes are checked against; time.Now but in tests.
 	now func() time.Time
 }
+
+// stormOpenTimeout bounds opening storm's executor. On Postgres that is a
+// second pool to a server db.Open has just reached.
+const stormOpenTimeout = 10 * time.Second
 
 // NewManager creates an auth manager using the given database URL.
 func NewManager(databaseURL, symmetricKey string, l logger.Logger) (*Manager, error) {
@@ -88,6 +97,14 @@ func NewManager(databaseURL, symmetricKey string, l logger.Logger) (*Manager, er
 		return nil, err
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), stormOpenTimeout)
+	defer cancel()
+	storm, err := stormdb.Open(ctx, databaseURL, database, dialect)
+	if err != nil {
+		_ = database.Close()
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+
 	m := &Manager{
 		db:              database,
 		dialect:         dialect,
@@ -97,7 +114,8 @@ func NewManager(databaseURL, symmetricKey string, l logger.Logger) (*Manager, er
 		knownAttempts:   lockout.New(lockout.DefaultBounds),
 		unknownAttempts: lockout.New(lockout.DefaultBounds),
 		hashes:          admission.NewGate(admission.HashConcurrency()),
-		tokens:          apitoken.NewStore(database, dialect),
+		storm:           storm,
+		tokens:          apitoken.NewStore(storm),
 		now:             time.Now,
 	}
 	m.keys.Store(keys)
@@ -1525,6 +1543,7 @@ func (m *Manager) resetFailedAttempts(username string) {
 }
 
 func (m *Manager) Close() error {
+	m.storm.Close()
 	if m.db != nil {
 		return m.db.Close()
 	}
