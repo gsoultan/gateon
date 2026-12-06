@@ -1710,6 +1710,84 @@ func init() {
 		}
 		return addColumns(db, dialect, `ALTER TABLE users ADD COLUMN two_factor_last_step INTEGER NOT NULL DEFAULT 0`)
 	})
+
+	// api_tokens moves onto storm (ADR 0111), whose SQLite code writes every
+	// instant as stormSQLiteTime. modernc wrote them as time.Time.String(),
+	// "2026-12-05 13:01:02 +0000 UTC". SQLite compares the text, and ' '
+	// sorts before 'T', so on the day of an upgrade a token made before it
+	// listed as older than one made after it at an earlier hour. Both forms
+	// read back as the same instant, so the release before this one reads the
+	// rewritten rows; only the order needed one form. Postgres stores an
+	// instant, not text, and has nothing to rewrite.
+	Register(73, "api_tokens_storm_timestamps", func(db *sql.DB, dialect Dialect) error {
+		if dialect.Driver != DriverSQLite {
+			return nil
+		}
+		return rewriteSQLiteTimes(db, "api_tokens", "id", "created_at", "last_used_at", "expires_at")
+	})
+}
+
+// stormSQLiteTime is how storm's SQLite code stores an instant: UTC, fixed
+// width, so text order is time order. Frozen with the migration that uses it;
+// a test holds it to storm's sqlitedrv.TimestampFormat.
+const stormSQLiteTime = "2006-01-02T15:04:05.000000000Z"
+
+// rewriteSQLiteTimes rewrites the instants in table's cols into
+// stormSQLiteTime, in one transaction. key is the table's single-column
+// primary key. A value the driver did not read as an instant -- NULL, or text
+// that is not a time -- is left as it was: a migration does not get to guess.
+// It reads the table into memory, so it is for small tables: api_tokens holds
+// at most apitoken.MaxActive (50) rows.
+func rewriteSQLiteTimes(db *sql.DB, table, key string, cols ...string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Every name is a constant of the migration that calls this.
+	rows, err := tx.Query("SELECT " + key + ", " + strings.Join(cols, ", ") + " FROM " + table) // #nosec G202
+	if err != nil {
+		return fmt.Errorf("read %s: %w", table, err)
+	}
+	type rewrite struct {
+		id   string
+		vals []any
+	}
+	var pending []rewrite
+	for rows.Next() {
+		r := rewrite{vals: make([]any, len(cols))}
+		dest := []any{&r.id}
+		for i := range r.vals {
+			dest = append(dest, &r.vals[i])
+		}
+		if err := rows.Scan(dest...); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("read %s: %w", table, err)
+		}
+		for i, v := range r.vals {
+			if t, ok := v.(time.Time); ok {
+				r.vals[i] = t.UTC().Format(stormSQLiteTime)
+			}
+		}
+		pending = append(pending, r)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	set := make([]string, len(cols))
+	for i, c := range cols {
+		set[i] = c + " = ?"
+	}
+	update := "UPDATE " + table + " SET " + strings.Join(set, ", ") + " WHERE " + key + " = ?" // #nosec G202
+	for _, r := range pending {
+		if _, err := tx.Exec(update, append(r.vals, r.id)...); err != nil {
+			return fmt.Errorf("rewrite %s %s: %w", table, r.id, err)
+		}
+	}
+	return tx.Commit()
 }
 
 // legacyObservedThreatTypes are the types only a control that let the request
