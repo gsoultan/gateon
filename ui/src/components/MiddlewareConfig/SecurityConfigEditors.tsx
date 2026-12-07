@@ -379,10 +379,15 @@ export function WAFConfigFields({ config, updateConfig, global, globalUnreadable
             ? `Gateon will create this file under <data-dir>/audit/waf/, and its folder, if they don't exist.`
             : `Default location: the Gateon data directory under audit/waf/. The folder and log file are created for you on save.`}
         </Text>
+        {/*
+          Unset reads as on, as the route WAF itself reads it (ADR 0112): only
+          "false" logs every request. Showing unset as off had the switch say the
+          opposite of what the WAF did.
+        */}
         <Switch
           label="Relevant Only"
-          description="Only log 'relevant' events (e.g. those that triggered a rule)"
-          checked={config.audit_log_relevant_only === "true"}
+          description="Only log requests that matched a rule or were blocked. Off writes a line for every request this route's WAF inspects."
+          checked={config.audit_log_relevant_only !== "false"}
           onChange={(e) => updateConfig("audit_log_relevant_only", e.currentTarget.checked ? "true" : "false")}
         />
       </Stack>

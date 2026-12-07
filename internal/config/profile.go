@@ -108,6 +108,12 @@ type TierDefaults struct {
 	TraceArchiveRetentionDays int
 	TraceArchiveMaxBytes      int64
 
+	// WAFAuditLogMaxBytes bounds each WAF audit log under <data-dir>/audit/waf,
+	// together with its one rotated generation (ADR 0112). Nothing bounded it
+	// before, and it took a line for every request the WAF saw.
+	// GATEON_WAF_AUDIT_LOG_MAX_MB overrides it; 0 lifts it.
+	WAFAuditLogMaxBytes int64
+
 	// Security threat archive (internal/telemetry/threatarchive): the most disk
 	// archived threats may take; past it the oldest files go first. Off on
 	// every tier until log.security_threat_archive_enabled or
@@ -487,6 +493,7 @@ func DefaultsFor(tier Tier) TierDefaults {
 			AccessLogMaxPerSecond:                   50,
 			TraceArchiveRetentionDays:               7,
 			TraceArchiveMaxBytes:                    256 << 20, // 256 MiB
+			WAFAuditLogMaxBytes:                     32 << 20,  // 32 MiB a log, rotated generation included
 			ThreatArchiveMaxBytes:                   256 << 20, // 256 MiB
 			ArchiveOnRetention:                      false,     // off on every tier
 			MitigationCacheEntries:                  4_000,     // ~2 MiB
@@ -557,10 +564,11 @@ func DefaultsFor(tier Tier) TierDefaults {
 			TraceStoreMaxBytes:                      20 << 30, // 20 GiB
 			AccessLogMaxPerSecond:                   200,
 			TraceArchiveRetentionDays:               365,
-			TraceArchiveMaxBytes:                    20 << 30, // 20 GiB
-			ThreatArchiveMaxBytes:                   10 << 30, // 10 GiB
-			ArchiveOnRetention:                      false,    // off on every tier
-			MitigationCacheEntries:                  100_000,  // ~50 MiB
+			TraceArchiveMaxBytes:                    20 << 30,  // 20 GiB
+			WAFAuditLogMaxBytes:                     512 << 20, // 512 MiB a log, rotated generation included
+			ThreatArchiveMaxBytes:                   10 << 30,  // 10 GiB
+			ArchiveOnRetention:                      false,     // off on every tier
+			MitigationCacheEntries:                  100_000,   // ~50 MiB
 			PathStatsMaxPathsPerHost:                10_000,
 			PathStatsMaxRowsPerDay:                  200_000,
 			DBMaxOpenConns:                          100,
@@ -628,10 +636,11 @@ func DefaultsFor(tier Tier) TierDefaults {
 			TraceStoreMaxBytes:                      2 << 30, // 2 GiB
 			AccessLogMaxPerSecond:                   100,
 			TraceArchiveRetentionDays:               90,
-			TraceArchiveMaxBytes:                    2 << 30, // 2 GiB
-			ThreatArchiveMaxBytes:                   1 << 30, // 1 GiB
-			ArchiveOnRetention:                      false,   // off on every tier
-			MitigationCacheEntries:                  20_000,  // ~10 MiB
+			TraceArchiveMaxBytes:                    2 << 30,   // 2 GiB
+			WAFAuditLogMaxBytes:                     128 << 20, // 128 MiB a log, rotated generation included
+			ThreatArchiveMaxBytes:                   1 << 30,   // 1 GiB
+			ArchiveOnRetention:                      false,     // off on every tier
+			MitigationCacheEntries:                  20_000,    // ~10 MiB
 			PathStatsMaxPathsPerHost:                2_000,
 			PathStatsMaxRowsPerDay:                  20_000,
 			DBMaxOpenConns:                          25,

@@ -479,6 +479,8 @@ export type WafConfig = {
   responseBodyLimit?: number;
   auditLogPath?: string;
   auditLogRelevantOnly?: boolean;
+  /** Log every request the gateway-wide WAF inspects, not only matched ones (ADR 0112). */
+  auditLogAllRequests?: boolean;
   allowedAdminIps?: string[];
   autoUpdateRules?: boolean;
   clamavAddr?: string;

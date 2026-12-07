@@ -10,6 +10,7 @@ environment variables you can tune to control memory and disk usage.
 |-------|---------|-------|----------|
 | Telemetry SQL | SQLite (default), Postgres | Aggregated path/domain stats, security threats, audit rows | `gateon.db` (SQLite) or the configured DSN |
 | Telemetry traces | Pebble (embedded LSM) | Per-request access-log / trace records | `telemetry_pebble/` next to the SQLite DB |
+| WAF audit logs | JSON lines, rotated | Requests the WAF matched or blocked, one file per WAF and its rotated `.1`, bounded by `GATEON_WAF_AUDIT_LOG_MAX_MB` (32 / 128 / 512 MiB by profile, ADR 0112) | `audit/waf/` in the data directory |
 | Trace archive (opt-in) | zstd-compressed NDJSON files | One file per UTC hour of traces and node, kept after the live store lets them go | `trace_archive/` in the data directory |
 | Cache / rate-limit | Redis (optional) | Response cache, distributed rate-limit counters | External Redis |
 

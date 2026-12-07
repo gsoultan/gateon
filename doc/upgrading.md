@@ -11,6 +11,24 @@ here after the fact.
 
 ## Unreleased
 
+### The WAF audit log keeps what matched, and has a size
+
+The WAF audit logs under `<data-dir>/audit/waf/` now hold only requests that
+matched a rule or were blocked (ADR 0112). Before this, an install that never
+set `waf.audit_log_relevant_only` wrote a line for every request, about 1.9 GB
+a day at 100 requests a second, and nothing ever removed it. Each log is also
+bounded now, together with one rotated copy `name.1`: 32 / 128 / 512 MiB by
+profile, set with `GATEON_WAF_AUDIT_LOG_MAX_MB` (`0` lifts it). On the first
+start after the upgrade, a log already over half its bound keeps its newest
+half as `name.1`, drops the rest, and a WARN says how much.
+
+**Who is affected:** anyone who reads clean requests from the WAF audit log, or
+expects the file to keep everything. **What to do:** to log every request
+again, turn on **Audit log every request** in the global WAF settings
+(`waf.audit_log_all_requests: true`). A route that wants it sets
+`audit_log_relevant_only` to `false`. To keep more, raise
+`GATEON_WAF_AUDIT_LOG_MAX_MB`.
+
 ### A fake AI crawler can be sent into a maze
 
 The **AI Crawlers and Agents** setting has a fourth choice, maze (ADR 0109).
