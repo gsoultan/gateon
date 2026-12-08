@@ -209,13 +209,13 @@ export default function AuditLogsPage() {
                       <Card key={log.id} withBorder radius="md" p="sm" onClick={() => { setSelectedLog(log); open(); }} style={{ cursor: 'pointer' }}>
                         <Stack gap={4}>
                           <Group justify="space-between">
-                            <Text size="xs" fw={700} c="dimmed">{formatTimestamp(log.timestamp)}</Text>
+                            <Text size="xs" fw={600} c="dimmed">{formatTimestamp(log.timestamp)}</Text>
                             <ThemeIcon variant="subtle" color={log.signature ? "green" : "gray"} size="xs">
                               {log.signature ? <IconShieldCheck size={14} /> : <IconShieldX size={14} />}
                             </ThemeIcon>
                           </Group>
                           <Group justify="space-between">
-                            <Badge variant="light" color="blue" size="xs">{log.userId}</Badge>
+                            <Badge variant="light" color="brand" size="xs">{log.userId}</Badge>
                             <Badge variant="dot" color={getActionColor(log.action)} size="xs">{log.action}</Badge>
                           </Group>
                           <Text size="xs" truncate style={{ fontFamily: 'var(--mantine-font-family-monospace)' }}>{log.resource}</Text>
@@ -251,7 +251,7 @@ export default function AuditLogsPage() {
                             </Text>
                           </Table.Td>
                           <Table.Td>
-                            <Badge variant="light" color="blue" radius="sm">{log.userId}</Badge>
+                            <Badge variant="light" color="brand" radius="sm">{log.userId}</Badge>
                           </Table.Td>
                           <Table.Td>
                             <Badge variant="dot" color={getActionColor(log.action)} radius="sm">{log.action}</Badge>
@@ -348,7 +348,7 @@ export default function AuditLogsPage() {
                               </ActionIcon>
                               <ActionIcon
                                 variant="subtle"
-                                color="blue"
+                                color="brand"
                                 onClick={() => handleDownloadArchive(archive)}
                               >
                                 <IconDownload size={14} />
@@ -397,7 +397,7 @@ export default function AuditLogsPage() {
                               </Button>
                               <ActionIcon
                                 variant="subtle"
-                                color="blue"
+                                color="brand"
                                 onClick={() => handleDownloadArchive(archive)}
                               >
                                 <IconDownload size={16} />
@@ -429,7 +429,7 @@ export default function AuditLogsPage() {
       <Modal
         opened={opened}
         onClose={close}
-        title={<Group gap="xs"><IconInfoCircle size={20} /><Text fw={700}>Audit Entry Details</Text></Group>}
+        title={<Group gap="xs"><IconInfoCircle size={20} /><Text fw={600}>Audit Entry Details</Text></Group>}
         size="lg"
         radius="md"
       >
@@ -437,11 +437,11 @@ export default function AuditLogsPage() {
           <Stack gap="md">
             <Group justify="space-between">
               <Stack gap={0}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Action</Text>
+                <Text size="xs" c="dimmed" fw={600}>Action</Text>
                 <Badge color={getActionColor(selectedLog.action)} size="lg">{selectedLog.action}</Badge>
               </Stack>
               <Stack gap={0} align="flex-end">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Timestamp</Text>
+                <Text size="xs" c="dimmed" fw={600}>Timestamp</Text>
                 <Text size="sm" fw={500}>{formatTimestamp(selectedLog.timestamp)}</Text>
               </Stack>
             </Group>
@@ -450,15 +450,15 @@ export default function AuditLogsPage() {
 
             <Grid gap="md">
               <Grid.Col span={6}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>User ID</Text>
+                <Text size="xs" c="dimmed" fw={600}>User ID</Text>
                 <Text size="sm">{selectedLog.userId}</Text>
               </Grid.Col>
               <Grid.Col span={6}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>IP Address</Text>
+                <Text size="xs" c="dimmed" fw={600}>IP Address</Text>
                 <Text size="sm">{selectedLog.ipAddress}</Text>
               </Grid.Col>
               <Grid.Col span={12}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Resource</Text>
+                <Text size="xs" c="dimmed" fw={600}>Resource</Text>
                 <Code block style={{ fontSize: '11px' }}>{selectedLog.resource}</Code>
               </Grid.Col>
             </Grid>
@@ -466,7 +466,7 @@ export default function AuditLogsPage() {
             <Divider />
 
             <Stack gap={4}>
-              <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Details</Text>
+              <Text size="xs" c="dimmed" fw={600}>Details</Text>
               <ScrollArea.Autosize mah={200} type="always">
                 <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{selectedLog.details}</Text>
               </ScrollArea.Autosize>
@@ -474,7 +474,7 @@ export default function AuditLogsPage() {
 
             {selectedLog.signature && (
               <Box p="xs" bg="var(--mantine-color-gray-0)" style={{ borderRadius: 'var(--mantine-radius-sm)' }}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700} mb={4}>HMAC Signature</Text>
+                <Text size="xs" c="dimmed" fw={600} mb={4}>HMAC Signature</Text>
                 <Code style={{ fontSize: '10px', wordBreak: 'break-all' }}>{selectedLog.signature}</Code>
               </Box>
             )}
@@ -485,7 +485,7 @@ export default function AuditLogsPage() {
       <Modal
         opened={archiveOpened}
         onClose={closeArchive}
-        title={<Group gap="xs"><IconArchive size={20} /><Text fw={700}>Archive: {currentArchiveName}</Text></Group>}
+        title={<Group gap="xs"><IconArchive size={20} /><Text fw={600}>Archive: {currentArchiveName}</Text></Group>}
         size="90%"
         radius="md"
       >

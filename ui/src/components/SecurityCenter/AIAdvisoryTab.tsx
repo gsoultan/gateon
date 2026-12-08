@@ -156,11 +156,11 @@ export function AIAdvisoryTab() {
         <>
           <Card withBorder shadow="sm" padding="lg" radius="md">
             <Group wrap="nowrap" align="flex-start">
-              <ThemeIcon size={40} radius="md" variant="light" color="blue">
+              <ThemeIcon size={40} radius="md" variant="light" color="gray">
                 <IconBrain size={24} />
               </ThemeIcon>
               <div>
-                <Text fw={700} size="md">Executive Summary</Text>
+                <Text fw={600} size="md">Executive Summary</Text>
                 <Text size="sm" mt={4} style={{ whiteSpace: "pre-wrap" }}>
                   {data.summary}
                 </Text>
@@ -191,14 +191,14 @@ export function AIAdvisoryTab() {
                     <Group gap="xs" wrap="nowrap" align="flex-start">
                       <IconCheck size={16} color="var(--mantine-color-green-6)" style={{ marginTop: 2 }} />
                       <div>
-                        <Text size="xs" fw={700} c="green">Recommendation:</Text>
+                        <Text size="xs" fw={600} c="green">Recommendation:</Text>
                         <Text size="sm">{insight.recommendation}</Text>
                       </div>
                     </Group>
                     {insight.suggestedConfig && (
                       <Stack gap={4}>
-                        <Text size="xs" fw={700} c="dimmed">Suggested Configuration:</Text>
-                        <Code block color="gray.2">
+                        <Text size="xs" fw={600} c="dimmed">Suggested Configuration:</Text>
+                        <Code block>
                           {insight.suggestedConfig}
                         </Code>
                       </Stack>

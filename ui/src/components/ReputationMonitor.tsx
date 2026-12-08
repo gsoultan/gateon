@@ -67,11 +67,11 @@ export function ReputationMonitor() {
     <Card withBorder radius="md" p="md">
       <Group justify="space-between" mb="md">
         <Group>
-          <ThemeIcon variant="light" color="blue" size="lg">
+          <ThemeIcon variant="light" color="gray" size="lg">
             <IconUserExclamation size={20} />
           </ThemeIcon>
           <Stack gap={0}>
-            <Text fw={700}>Actor Reputation Monitor</Text>
+            <Text fw={600}>Actor Reputation Monitor</Text>
             <Text size="xs" c="dimmed">Adaptive trust scores for unique actors (Users/IPs). High trust (≥80%) receive false-positive discounts.</Text>
           </Stack>
         </Group>
@@ -110,7 +110,7 @@ export function ReputationMonitor() {
                   <Table.Td style={{ minWidth: 150 }}>
                     <Stack gap={4}>
                       <Group justify="space-between">
-                        <Text size="xs" fw={700} c={getScoreColor(rep.score)}>
+                        <Text size="xs" fw={600} c={getScoreColor(rep.score)}>
                           {safeToFixed(rep.score, 0)}%
                         </Text>
                         {rep.score >= 80 ? (

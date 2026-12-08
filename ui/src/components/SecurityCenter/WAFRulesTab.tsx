@@ -161,7 +161,7 @@ export function WAFRulesTab() {
         <Group gap={4} justify="right">
           <ActionIcon
             variant="subtle"
-            color="blue"
+            color="brand"
             onClick={() => {
               setEditingRule(rule);
               setOpened(true);

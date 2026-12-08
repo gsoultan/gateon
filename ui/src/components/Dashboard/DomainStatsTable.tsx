@@ -67,7 +67,7 @@ export const DomainStatsTable = memo(function DomainStatsTable({
       <Table.Td>
         <Text
           size="sm"
-          fw={700}
+          fw={600}
           c={
             m.avgLatencySeconds > 1
               ? "red"
@@ -86,7 +86,7 @@ export const DomainStatsTable = memo(function DomainStatsTable({
     <Paper p="lg" radius="md" withBorder shadow="xs">
       <Group justify="space-between" mb="lg">
         <div>
-          <Title order={5} fw={800} style={{ letterSpacing: -0.2 }}>
+          <Title order={5} fw={600} style={{ letterSpacing: -0.2 }}>
             Traffic by Domain
           </Title>
           <Text size="xs" c="dimmed">
@@ -101,36 +101,28 @@ export const DomainStatsTable = memo(function DomainStatsTable({
             <Table.Tr>
               <Table.Th
                 style={{
-                  textTransform: "uppercase",
                   fontSize: "10px",
-                  letterSpacing: "1px",
                 }}
               >
                 Domain
               </Table.Th>
               <Table.Th
                 style={{
-                  textTransform: "uppercase",
                   fontSize: "10px",
-                  letterSpacing: "1px",
                 }}
               >
                 Requests
               </Table.Th>
               <Table.Th
                 style={{
-                  textTransform: "uppercase",
                   fontSize: "10px",
-                  letterSpacing: "1px",
                 }}
               >
                 Bandwidth
               </Table.Th>
               <Table.Th
                 style={{
-                  textTransform: "uppercase",
                   fontSize: "10px",
-                  letterSpacing: "1px",
                 }}
               >
                 Avg Latency

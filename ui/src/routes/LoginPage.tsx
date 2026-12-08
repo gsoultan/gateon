@@ -1,36 +1,14 @@
 // Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-import {
-  TextInput,
-  PasswordInput,
-  Button,
-  Title,
-  Text,
-  rem,
-  Alert,
-  Stack,
-  Box,
-  SimpleGrid,
-  ThemeIcon,
-  Group,
-  Image,
-  Code,
-} from "@mantine/core";
+import { Alert, Box, Button, Code, Group, Image, Paper, PasswordInput, SimpleGrid, Stack, Text, TextInput, Title, rem } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useNavigate } from "@tanstack/react-router";
-import { useState, useEffect, useRef } from "react";
-import {
-  IconLock,
-  IconUser,
-  IconAlertCircle,
-  IconActivity,
-  IconShieldCheck,
-  IconRocket,
-  IconServer,
-} from "@tabler/icons-react";
+import { useEffect, useRef, useState } from "react";
+import { IconAlertCircle } from "@tabler/icons-react";
+import { COPYRIGHT_HOLDER, COPYRIGHT_YEAR } from "../copyright";
+import classes from "./LoginPage.module.css";
 import { COOKIE_SESSION, useAuthStore } from "../store/useAuthStore";
-import { useIsMobile } from "../hooks/useMobile";
 import { getApiBaseUrl } from "../store/useApiConfigStore";
 import type { Enroll2FAResponse } from "../services/gen/gateon/v1/auth_pb";
 import {
@@ -43,9 +21,7 @@ import {
 
 export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
-  const isMobile = useIsMobile();
   const [loading, setLoading] = useState(false);
-  const [activeFeature, setActiveFeature] = useState(0);
   const [step, setStep] = useState<"login" | "2fa" | "2fa-setup">("login");
   const [tempUser, setTempUser] = useState<any>(null);
   // The generated message, which the server writes with protojson: both ends
@@ -60,31 +36,6 @@ export default function LoginPage() {
   const tfaInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const setAuth = useAuthStore((state) => state.setAuth);
-
-  const features = [
-    {
-      icon: <IconShieldCheck size={24} />,
-      title: "Secure Gateway",
-      description: "Enterprise-grade security with JWT and PASETO authentication.",
-    },
-    {
-      icon: <IconRocket size={24} />,
-      title: "High Performance",
-      description: "Ultra-fast Go-based proxy with minimal overhead and latency.",
-    },
-    {
-      icon: <IconServer size={24} />,
-      title: "Modern Management",
-      description: "Real-time dashboard for traffic monitoring and configuration.",
-    },
-  ];
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setActiveFeature((prev) => (prev + 1) % features.length);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
 
   // Move focus to the verification code field when the 2FA step appears so
   // keyboard and screen-reader users land on the only relevant input. This is
@@ -219,357 +170,142 @@ export default function LoginPage() {
     }
   };
 
+  const heading =
+    step === "login" ? "Sign in to Gateon" : step === "2fa-setup" ? "Set up two-factor sign-in" : "Enter your code";
+  const subheading =
+    step === "login"
+      ? "Use your Gateon account."
+      : step === "2fa-setup"
+        ? "Every Gateon account signs in with an authenticator app. Set one up to continue."
+        : "Open your authenticator app and enter the 6-digit code for Gateon.";
+
+  // Enter in the code field submits, as it does on the password step.
+  const submitCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    void handle2FAVerify();
+  };
+
+  const codeInput = (
+    <TextInput
+      label="Verification code"
+      placeholder="000 000"
+      required
+      size="md"
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      value={tfaCode}
+      onChange={(e) => setTfaCode(e.currentTarget.value)}
+      ref={tfaInputRef}
+      styles={{ input: { textAlign: "center", fontSize: rem(20), letterSpacing: rem(6), fontFamily: "var(--mantine-font-family-monospace)" } }}
+    />
+  );
+
   return (
-    <Box style={{ minHeight: "100vh", overflowY: "auto" }}>
-      <SimpleGrid cols={{ base: 1, md: 2 }} spacing={0} style={{ minHeight: "100vh" }}>
-        {/* Left Side: Branding & Features */}
-        <Box
-          className="bg-slate-950 relative overflow-hidden"
-          visibleFrom="md"
-          style={{ 
-            height: "100%", 
-            display: "flex", 
-            flexDirection: "column", 
-            justifyContent: "center", 
-            padding: "60px",
-            color: "white" 
-          }}
-        >
-          {/* Animated Background Elements */}
-          <Box 
-            className="absolute -top-[10%] -left-[10%] w-[60%] h-[60%] rounded-full blur-[120px] opacity-20 bg-indigo-600 animate-pulse" 
-            style={{ animationDuration: '10s' }}
-          />
-          <Box 
-            className="absolute -bottom-[15%] -right-[10%] w-[70%] h-[70%] rounded-full blur-[140px] opacity-10 bg-blue-500 animate-pulse"
-            style={{ animationDuration: '15s' }}
-          />
-          <Box 
-            className="absolute top-1/4 left-1/2 w-[40%] h-[40%] rounded-full blur-[100px] opacity-10 bg-purple-600"
-          />
+    <Box className={classes.page}>
+      <Stack className={classes.column} gap="lg">
+        <Group gap={10} justify="center">
+          <Image src="/gateon-logo.svg" alt="" w={28} h={28} />
+          <Text fw={600} size="lg">
+            Gateon
+          </Text>
+        </Group>
 
-          <Stack gap={40} style={{ position: "relative", zIndex: 1 }}>
-            <Group align="center" gap="md">
-              <Box className="bg-white/10 p-3 rounded-2xl backdrop-blur-md border border-white/20 shadow-xl">
-                <IconActivity size={40} className="text-indigo-400" />
-              </Box>
-              <Box>
-                <Title order={1} fw={900} style={{ fontSize: rem(42), letterSpacing: -1.5, lineHeight: 1 }}>
-                  GATEON
-                </Title>
-                <Text size="xs" fw={700} className="tracking-[0.2em] text-indigo-400/80 uppercase">
-                  Enterprise Proxy
-                </Text>
-              </Box>
-            </Group>
-
-            <Box>
-              <Title order={2} fw={800} mb="md" style={{ fontSize: rem(36), lineHeight: 1.2 }}>
-                The next generation of <br />
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-blue-400">
-                  API management.
-                </span>
-              </Title>
-              <Text size="lg" c="gray.4" maw={480} style={{ lineHeight: 1.6 }}>
-                Secure, scale, and monitor your infrastructure with our lightning-fast, 
-                cloud-native gateway. Designed for modern DevOps teams.
-              </Text>
-            </Box>
-
-            <Stack gap="lg">
-              {features.map((feature, index) => (
-                <Box
-                  key={index}
-                  p="lg"
-                  className="group"
-                  style={{
-                    borderRadius: "16px",
-                    background: index === activeFeature ? "rgba(255, 255, 255, 0.05)" : "transparent",
-                    border: index === activeFeature ? "1px solid rgba(255, 255, 255, 0.1)" : "1px solid transparent",
-                    backdropFilter: index === activeFeature ? "blur(10px)" : "none",
-                    transition: "all 0.5s cubic-bezier(0.4, 0, 0.2, 1)",
-                    transform: index === activeFeature ? "translateX(12px)" : "none",
-                    opacity: index === activeFeature ? 1 : 0.4,
-                  }}
-                >
-                  <Group align="flex-start" wrap="nowrap">
-                    <ThemeIcon 
-                      variant="gradient" 
-                      gradient={{ from: 'indigo', to: 'blue' }}
-                      size={44}
-                      radius="md"
-                      className="shadow-lg shadow-indigo-500/20"
-                    >
-                      {feature.icon}
-                    </ThemeIcon>
-                    <Box>
-                      <Text fw={700} size="lg" color="white" mb={4}>{feature.title}</Text>
-                      <Text size="sm" color="gray.4" style={{ lineHeight: 1.5 }}>{feature.description}</Text>
-                    </Box>
-                  </Group>
-                </Box>
-              ))}
-            </Stack>
+        <Paper className={classes.card} withBorder radius="lg" p={32}>
+          <Stack gap={4} mb="xl">
+            <Title order={1} fz={20} fw={600}>
+              {heading}
+            </Title>
+            <Text size="sm" c="dimmed">
+              {subheading}
+            </Text>
           </Stack>
 
-          <Box mt="auto" pt={40} style={{ position: "relative", zIndex: 1 }}>
-            <Group justify="space-between" className="border-t border-white/10 pt-6">
-              <Text size="xs" color="gray.5">
-                &copy; {new Date().getFullYear()} Gateon Systems. All rights reserved.
-              </Text>
-              <Group gap="xs">
-                <Text size="xs" className="text-gray-500 hover:text-gray-300 cursor-pointer transition-colors">Documentation</Text>
-                <Box className="w-1 h-1 rounded-full bg-gray-700" />
-                <Text size="xs" className="text-gray-500 hover:text-gray-300 cursor-pointer transition-colors">Support</Text>
-              </Group>
-            </Group>
-          </Box>
-        </Box>
+          {error && (
+            <Alert icon={<IconAlertCircle size="1.1rem" />} color="red" variant="light" mb="lg">
+              {error}
+            </Alert>
+          )}
 
-        {/* Right Side: Sign-in Form */}
-        <Box
-          className="bg-white dark:bg-slate-950"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: isMobile ? "24px 16px" : "40px",
-          }}
-        >
-          <Box maw={420} w="100%">
-            <Box mb={isMobile ? 30 : 50}>
-              <Box hiddenFrom="md" mb={24}>
-                 <Group gap="xs">
-                    <IconActivity size={32} className="text-indigo-600" />
-                    <Title order={3} fw={900} className="tracking-tight">GATEON</Title>
-                 </Group>
-              </Box>
-              <Title order={2} fw={900} style={{ fontSize: rem(32), letterSpacing: -1 }}>
-                {step === "login"
-                  ? "Sign In"
-                  : step === "2fa-setup"
-                    ? "Set Up Two-Factor"
-                    : "Verify Identity"}
-              </Title>
-              <Text c="dimmed" size="md" mt={8}>
-                {step === "login"
-                  ? "Welcome back! Please enter your details."
-                  : step === "2fa-setup"
-                    ? "Every Gateon account signs in with two-factor authentication. Set up an authenticator app to continue."
-                    : "Enter the code from your authenticator app."}
-              </Text>
-            </Box>
-
-            {error && (
-              <Alert
-                icon={<IconAlertCircle size="1.1rem" />}
-                color="red"
-                variant="light"
-                radius="lg"
-                mb="xl"
-                className="border border-red-100 dark:border-red-900/30"
-              >
-                {error}
-              </Alert>
-            )}
-
-            {step === "login" ? (
-              <form onSubmit={form.onSubmit(handleSubmit)}>
-                <Stack gap="xl">
-                  <TextInput
-                    label="Username"
-                    placeholder="Enter your username"
-                    required
-                    size="lg"
-                    radius="lg"
-                    leftSection={<IconUser size={20} stroke={1.5} className="text-gray-400" />}
-                    {...form.getInputProps("username")}
-                    styles={{
-                      input: {
-                        transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
-                        '&:focus': {
-                          borderColor: 'var(--mantine-color-indigo-filled)',
-                        }
-                      },
-                      label: {
-                        marginBottom: 8,
-                        fontWeight: 600
-                      }
-                    }}
-                  />
-                  <Box>
-                    <Group justify="space-between" mb={8}>
-                       <Text size="sm" fw={600} component="label">Password</Text>
-                       <Text size="xs" fw={600} className="text-indigo-600 hover:text-indigo-700 cursor-pointer">
-                         Forgot password?
-                       </Text>
-                    </Group>
-                    <PasswordInput
-                      placeholder="••••••••"
-                      required
-                      size="lg"
-                      radius="lg"
-                      leftSection={<IconLock size={20} stroke={1.5} className="text-gray-400" />}
-                      {...form.getInputProps("password")}
-                      styles={{
-                        input: {
-                          transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
-                          '&:focus': {
-                            borderColor: 'var(--mantine-color-indigo-filled)',
-                          }
-                        }
-                      }}
-                    />
-                  </Box>
-
-                  <Button
-                    fullWidth
-                    type="submit"
-                    loading={loading}
-                    size="lg"
-                    radius="lg"
-                    className="bg-indigo-600 hover:bg-indigo-700 transition-all duration-200 shadow-lg shadow-indigo-600/20 active:scale-[0.98]"
-                    style={{ height: rem(54) }}
-                  >
-                    Continue to Dashboard
-                  </Button>
-                </Stack>
-              </form>
-            ) : step === "2fa-setup" ? (
-              <Stack gap="lg">
-                {enrollData && (
-                  <>
-                    <Text size="sm" fw={600}>
-                      1. Scan this QR code with your authenticator app
-                    </Text>
-                    <Group justify="center">
-                      <Image
-                        src={enrollData.qrCodeUrl}
-                        maw={180}
-                        mx="auto"
-                        fit="contain"
-                        alt="2FA QR code"
-                      />
-                    </Group>
-                    <Text size="xs" c="dimmed" ta="center">
-                      Or enter this secret manually: <Code>{enrollData.secret}</Code>
-                    </Text>
-                    {enrollData.recoveryCodes?.length > 0 && (
-                      <>
-                        <Text size="sm" fw={600}>
-                          2. Save your recovery codes
-                        </Text>
-                        <Alert color="blue" variant="light" radius="md">
-                          <Text size="xs">
-                            Store these somewhere safe. If you lose your device, they
-                            are the only way back into your account.
-                          </Text>
-                        </Alert>
-                        <SimpleGrid cols={2} spacing="xs">
-                          {enrollData.recoveryCodes.map((c) => (
-                            <Code key={c} block>
-                              {c}
-                            </Code>
-                          ))}
-                        </SimpleGrid>
-                      </>
-                    )}
-                    <Text size="sm" fw={600}>
-                      3. Enter the 6-digit code to finish enrollment
-                    </Text>
-                  </>
-                )}
+          {step === "login" ? (
+            <form onSubmit={form.onSubmit(handleSubmit)}>
+              <Stack gap="md">
                 <TextInput
-                  label="Verification Code"
-                  placeholder="000 000"
+                  label="Username"
                   required
-                  size="lg"
-                  radius="lg"
-                  value={tfaCode}
-                  onChange={(e) => setTfaCode(e.currentTarget.value)}
-                  ref={tfaInputRef}
-                  styles={{
-                    input: {
-                      textAlign: "center",
-                      fontSize: rem(24),
-                      letterSpacing: rem(8),
-                      fontWeight: 700,
-                    },
-                    label: { marginBottom: 8, fontWeight: 600 },
-                  }}
+                  size="md"
+                  autoComplete="username"
+                  {...form.getInputProps("username")}
                 />
-                <Button
-                  fullWidth
-                  onClick={handle2FAVerify}
-                  loading={loading}
-                  size="lg"
-                  radius="lg"
-                  className="bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-600/20 active:scale-[0.98]"
-                  style={{ height: rem(54) }}
-                >
-                  Verify & Enable
-                </Button>
-                <Button
-                  variant="subtle"
-                  color="gray"
-                  fullWidth
-                  onClick={restartSignIn}
-                  radius="lg"
-                >
-                  Back to login
+                <PasswordInput
+                  label="Password"
+                  required
+                  size="md"
+                  autoComplete="current-password"
+                  {...form.getInputProps("password")}
+                />
+                <Button fullWidth type="submit" loading={loading} size="md" mt="xs">
+                  Sign in
                 </Button>
               </Stack>
-            ) : (
-              <Stack gap="xl">
-                <TextInput
-                  label="Verification Code"
-                  placeholder="000 000"
-                  required
-                  size="lg"
-                  radius="lg"
-                  value={tfaCode}
-                  onChange={(e) => setTfaCode(e.currentTarget.value)}
-                  ref={tfaInputRef}
-                  className="text-center tracking-[0.5em] font-mono"
-                  styles={{
-                    input: {
-                      textAlign: 'center',
-                      fontSize: rem(24),
-                      letterSpacing: rem(8),
-                      fontWeight: 700
-                    },
-                    label: {
-                      marginBottom: 8,
-                      fontWeight: 600
-                    }
-                  }}
-                />
-                <Button
-                  fullWidth
-                  onClick={handle2FAVerify}
-                  loading={loading}
-                  size="lg"
-                  radius="lg"
-                  className="bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-600/20 active:scale-[0.98]"
-                  style={{ height: rem(54) }}
-                >
-                  Verify & Sign in
-                </Button>
-                <Button variant="subtle" color="gray" fullWidth onClick={restartSignIn} radius="lg">
-                  Back to login
-                </Button>
-              </Stack>
-            )}
+            </form>
+          ) : step === "2fa-setup" ? (
+            <Stack gap="md" component="form" onSubmit={submitCode}>
+              {enrollData && (
+                <>
+                  <Text size="sm" fw={500}>
+                    1. Scan this code with your authenticator app
+                  </Text>
+                  <Image src={enrollData.qrCodeUrl} maw={168} mx="auto" fit="contain" alt="QR code for your authenticator app" />
+                  <Text size="xs" c="dimmed" ta="center">
+                    Or enter this key by hand: <Code>{enrollData.secret}</Code>
+                  </Text>
+                  {enrollData.recoveryCodes?.length > 0 && (
+                    <>
+                      <Text size="sm" fw={500}>
+                        2. Save your recovery codes
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        Keep them somewhere safe. If you lose your device, they are the only way back into your account.
+                      </Text>
+                      <SimpleGrid cols={2} spacing="xs">
+                        {enrollData.recoveryCodes.map((c) => (
+                          <Code key={c} block ta="center">
+                            {c}
+                          </Code>
+                        ))}
+                      </SimpleGrid>
+                    </>
+                  )}
+                  <Text size="sm" fw={500}>
+                    {enrollData.recoveryCodes?.length > 0 ? "3" : "2"}. Enter the 6-digit code to finish
+                  </Text>
+                </>
+              )}
+              {codeInput}
+              <Button fullWidth type="submit" loading={loading} size="md">
+                Verify and turn on
+              </Button>
+              <Button variant="subtle" color="gray" fullWidth onClick={restartSignIn}>
+                Back to sign in
+              </Button>
+            </Stack>
+          ) : (
+            <Stack gap="md" component="form" onSubmit={submitCode}>
+              {codeInput}
+              <Button fullWidth type="submit" loading={loading} size="md">
+                Verify and sign in
+              </Button>
+              <Button variant="subtle" color="gray" fullWidth onClick={restartSignIn}>
+                Back to sign in
+              </Button>
+            </Stack>
+          )}
+        </Paper>
 
-            <Box mt={60} className="text-center">
-               <Text size="xs" color="dimmed">
-                 Trusted by thousands of developers worldwide.
-               </Text>
-            </Box>
-          </Box>
-        </Box>
-      </SimpleGrid>
+        <Text size="xs" c="dimmed" ta="center">
+          © {COPYRIGHT_YEAR} {COPYRIGHT_HOLDER}. All rights reserved.
+        </Text>
+      </Stack>
     </Box>
   );
 }
-

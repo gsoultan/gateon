@@ -135,7 +135,7 @@ export function AppHeader(props: AppHeaderProps) {
         </Tooltip>
         <Link to="/" className={classes.brand} aria-label="Gateon overview">
           <img src="/gateon-logo.svg" alt="" width={26} height={26} style={{ display: "block" }} />
-          <span className={classes.brandName}>GATEON</span>
+          <span className={classes.brandName}>Gateon</span>
         </Link>
       </Group>
 

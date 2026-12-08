@@ -326,14 +326,14 @@ export default function SetupPage() {
         {/* Header / Branding */}
         <Stack align="center" gap="xs" mb="xl">
           <Group gap="sm">
-            <ThemeIcon size={48} radius="md" variant="light" color="indigo">
+            <ThemeIcon size={48} radius="md" variant="light" color="gray">
               <IconRocket size={28} />
             </ThemeIcon>
-            <Title order={1} fw={900} style={{ letterSpacing: -1 }}>
+            <Title order={1} fw={600} style={{ letterSpacing: -1 }}>
               GATEON
             </Title>
           </Group>
-          <Badge size="lg" variant="light" color="indigo">
+          <Badge size="lg" variant="light" color="brand">
             First run
           </Badge>
           <Text c="dimmed" size="sm" ta="center" maw={520}>
@@ -385,7 +385,7 @@ export default function SetupPage() {
               <Stepper.Step label="Account">
                 <Stack gap="lg" mt="md">
                   <Box>
-                    <Text size="xs" fw={700} c="dimmed" mb={10} style={{ textTransform: 'uppercase', letterSpacing: 1 }}>
+                    <Text size="xs" fw={600} c="dimmed" mb={10}>
                       Administrator Account
                     </Text>
                     <Stack gap="md">
@@ -463,7 +463,7 @@ export default function SetupPage() {
                 <Stack gap="lg" mt="md">
                   {status && dbConfigured ? (
                     <Alert
-                      color="blue"
+                      color="brand"
                       icon={<IconInfoCircle size={rem(18)} />}
                       title="Database already configured"
                       data-testid="setup-database-configured"
@@ -480,7 +480,7 @@ export default function SetupPage() {
                     </Alert>
                   ) : (
                   <Box>
-                    <Text size="xs" fw={700} c="dimmed" mb={10} style={{ textTransform: 'uppercase', letterSpacing: 1 }}>
+                    <Text size="xs" fw={600} c="dimmed" mb={10}>
                       Database Selection
                     </Text>
                     <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -558,7 +558,7 @@ export default function SetupPage() {
                   )}
                   <Divider label="Where the logs go" labelPosition="left" />
                   {status && dbConfigured ? (
-                    <Alert color="blue" icon={<IconInfoCircle size={rem(18)} />} title="Logging database already configured">
+                    <Alert color="brand" icon={<IconInfoCircle size={rem(18)} />} title="Logging database already configured">
                       <Text size="sm">
                         Audit and security logs stay where the configuration puts them:{" "}
                         <Code>{configuredLoggingLabel(status)}</Code>.
@@ -566,7 +566,7 @@ export default function SetupPage() {
                     </Alert>
                   ) : (
                   <Box>
-                    <Text size="xs" fw={700} c="dimmed" mb={10} style={{ textTransform: 'uppercase', letterSpacing: 1 }}>
+                    <Text size="xs" fw={600} c="dimmed" mb={10}>
                       Logging Database
                     </Text>
                     <Text size="xs" c="dimmed" mb="md">
@@ -710,7 +710,7 @@ export default function SetupPage() {
                   </Paper>
                   <Divider label="Session key" labelPosition="left" />
                   {keyFromEnv ? (
-                    <Alert color="blue" icon={<IconInfoCircle size={rem(18)} />} title="Session key from the environment">
+                    <Alert color="brand" icon={<IconInfoCircle size={rem(18)} />} title="Session key from the environment">
                       <Text size="sm">
                         This gateway's session key comes from its environment (<Code>GATEON_SESSION_KEY</Code>).
                         Setup keeps it, so no key is generated here. Every replica and every restart uses that key.
@@ -719,7 +719,7 @@ export default function SetupPage() {
                   ) : (
                   <Box>
                     <Group justify="space-between" mb={10}>
-                      <Text size="xs" fw={700} c="dimmed" style={{ textTransform: 'uppercase', letterSpacing: 1 }}>
+                      <Text size="xs" fw={600} c="dimmed">
                         Security Configuration
                       </Text>
                       <Tooltip label="Required for PASETO token encryption">
@@ -763,7 +763,7 @@ export default function SetupPage() {
                   )}
                   <Divider label="Management address" labelPosition="left" />
                   <Box>
-                    <Text size="xs" fw={700} c="dimmed" mb={10} style={{ textTransform: 'uppercase', letterSpacing: 1 }}>
+                    <Text size="xs" fw={600} c="dimmed" mb={10}>
                       Management Entrypoint
                     </Text>
                     <Alert color="orange" icon={<IconAlertCircle size={rem(18)} />} mb="md">
@@ -773,7 +773,7 @@ export default function SetupPage() {
                       <Text size="xs" mt={4}>
                         If you set an IP that you cannot reach, you will be locked out of the dashboard.
                         Use <Code>0.0.0.0</Code> to allow access from any IP (recommended for initial remote setup).
-                        <Text fw={700} span> Note: Changes take effect after system restart.</Text>
+                        <Text fw={600} span> Note: Changes take effect after system restart.</Text>
                       </Text>
                     </Alert>
                     <SimpleGrid cols={{ base: 1, sm: 2 }}>

@@ -13,10 +13,11 @@ import { useIsMobile } from "../hooks/useMobile";
 import { useAuthStore } from "../store/useAuthStore";
 import { usePreferencesStore } from "../store/usePreferencesStore";
 import { CommandPaletteProvider } from "./CommandPalette";
-import { AppHeader, AppNavbar, MobileTabBar, layoutClasses as classes, navSections } from "./layout";
+import { AppHeader, MobileTabBar, layoutClasses as classes, navSections } from "./layout";
+import { Sidebar } from "./layout/Sidebar";
 
-const NAVBAR_WIDTH = 248;
-const NAVBAR_COLLAPSED_WIDTH = 72;
+const NAVBAR_WIDTH = 240;
+const NAVBAR_COLLAPSED_WIDTH = 64;
 
 export function Shell() {
   const [mobileOpened, { toggle: toggleMobile, close: closeMobile }] = useDisclosure();
@@ -43,36 +44,53 @@ export function Shell() {
   return (
     <CommandPaletteProvider>
       <AppShell
-        header={{ height: 60 }}
+        // No top bar on a computer: the sidebar holds search, health and the
+        // account. A phone keeps a slim bar for the menu button.
+        header={{ height: 56, collapsed: !isMobile }}
         navbar={{
           width: expanded ? NAVBAR_WIDTH : NAVBAR_COLLAPSED_WIDTH,
           breakpoint: "sm",
           collapsed: { mobile: !mobileOpened },
         }}
         footer={{ height: 60, collapsed: !isMobile }}
-        padding={{ base: "md", md: "xl" }}
+        padding={0}
         classNames={{ header: classes.header, navbar: classes.navbar, main: classes.main }}
       >
         <a href="#main-content" className="skip-to-content">
           Skip to main content
         </a>
-        <AppShell.Header>
-          <AppHeader
-            mobileOpened={mobileOpened}
-            onToggleMobile={toggleMobile}
-            sidebarExpanded={!sidebarCollapsed}
-            onToggleSidebar={toggleSidebar}
-            username={user?.username}
-            role={user?.role}
-            version={status?.version}
-            refreshing={isFetching}
-            onRefresh={() => void refetch()}
-            onSignOut={() => void signOut()}
-          />
-        </AppShell.Header>
+        {isMobile && (
+          <AppShell.Header>
+            <AppHeader
+              mobileOpened={mobileOpened}
+              onToggleMobile={toggleMobile}
+              sidebarExpanded={!sidebarCollapsed}
+              onToggleSidebar={toggleSidebar}
+              username={user?.username}
+              role={user?.role}
+              version={status?.version}
+              refreshing={isFetching}
+              onRefresh={() => void refetch()}
+              onSignOut={() => void signOut()}
+            />
+          </AppShell.Header>
+        )}
 
         <AppShell.Navbar>
-          <AppNavbar sections={sections} expanded={expanded} isMobile={isMobile} version={status?.version} />
+          <Sidebar
+            sections={sections}
+            expanded={expanded}
+            isMobile={isMobile}
+            onToggleSidebar={toggleSidebar}
+            account={{
+              username: user?.username,
+              role: user?.role,
+              version: status?.version,
+              refreshing: isFetching,
+              onRefresh: () => void refetch(),
+              onSignOut: () => void signOut(),
+            }}
+          />
         </AppShell.Navbar>
 
         {isMobile && (
@@ -82,13 +100,15 @@ export function Shell() {
         )}
 
         <AppShell.Main id="main-content">
+          <div className={classes.panel}>
           <div className={classes.content}>
             {isViewer && (
-              <Alert mb="lg" color="blue" variant="light" icon={<IconEye size={18} />} title="View only">
+              <Alert mb="lg" color="brand" variant="light" icon={<IconEye size={18} />} title="View only">
                 You have read-only access. Create, edit, and delete actions are restricted.
               </Alert>
             )}
             <Outlet />
+          </div>
           </div>
         </AppShell.Main>
       </AppShell>

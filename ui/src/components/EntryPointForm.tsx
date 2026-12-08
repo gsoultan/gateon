@@ -173,7 +173,7 @@ export function EntryPointForm({
       <Stack gap="lg">
         <Alert
           icon={<IconInfoCircle size={18} />}
-          color="blue"
+          color="brand"
           variant="light"
           radius="md"
           title="Listener changes apply after a restart"
@@ -223,7 +223,7 @@ export function EntryPointForm({
           {isL4 && (
             <Alert
               icon={<IconInfoCircle size={18} />}
-              color="blue"
+              color="brand"
               variant="light"
               radius="md"
               title="L4 TCP/UDP proxy"

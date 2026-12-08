@@ -92,7 +92,7 @@ export function GlobalHealthBar({ wrap = false }: { wrap?: boolean }) {
             }}
           >
             <Icon size={12} color={color} stroke={2.5} />
-            <Text size="xs" fw={700} lh={1} className="tabular-nums">
+            <Text size="xs" fw={600} lh={1} className="tabular-nums">
               {value}
             </Text>
           </Group>

@@ -185,7 +185,7 @@ export function GeoIPSettingsCard({ config, onChange, disabled }: GeoIPSettingsC
         <Divider />
 
         {status && status.exists && (
-          <Alert color="blue" icon={<IconCheck size={16} />}>
+          <Alert color="brand" icon={<IconCheck size={16} />}>
             <Text size="sm"><b>Active Database:</b> {status.info}</Text>
             <Text size="xs" color="dimmed">Path: {status.path}</Text>
           </Alert>

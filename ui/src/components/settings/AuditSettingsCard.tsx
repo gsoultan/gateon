@@ -75,7 +75,7 @@ export const AuditSettingsCard: React.FC<AuditSettingsCardProps> = ({
       <Stack gap="xl">
         <Group justify="space-between">
           <Group>
-            <ThemeIcon size="xl" radius="md" variant="light" color="grape">
+            <ThemeIcon size="xl" radius="md" variant="light" color="gray">
               <IconHistory size={24} />
             </ThemeIcon>
             <Stack gap={0}>

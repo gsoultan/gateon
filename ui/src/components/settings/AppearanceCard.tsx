@@ -42,7 +42,7 @@ export function AppearanceCard({ colorScheme, setColorScheme }: AppearanceCardPr
             <IconPalette size={20} color="white" />
           </Paper>
           <div>
-            <Title order={4} fw={700}>
+            <Title order={4} fw={600}>
               {t("appearance.title")}
             </Title>
             <Text c="dimmed" size="xs">
@@ -51,7 +51,7 @@ export function AppearanceCard({ colorScheme, setColorScheme }: AppearanceCardPr
           </div>
         </Group>
         <Stack gap="xs">
-          <Text size="sm" fw={700}>
+          <Text size="sm" fw={600}>
             {t("appearance.themeMode")}
           </Text>
           <SegmentedControl
@@ -92,7 +92,7 @@ export function AppearanceCard({ colorScheme, setColorScheme }: AppearanceCardPr
           />
         </Stack>
         <Stack gap="xs">
-          <Text size="sm" fw={700}>
+          <Text size="sm" fw={600}>
             {t("appearance.tableDensity")}
           </Text>
           <Text c="dimmed" size="xs">
@@ -129,7 +129,7 @@ export function AppearanceCard({ colorScheme, setColorScheme }: AppearanceCardPr
           />
         </Stack>
         <Stack gap="xs">
-          <Text size="sm" fw={700}>
+          <Text size="sm" fw={600}>
             {t("common.language")}
           </Text>
           <Text c="dimmed" size="xs">

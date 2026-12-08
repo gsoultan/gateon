@@ -73,9 +73,9 @@ test('the wizard tests the database it is given, and saves the one it submits', 
   expect(global.auth?.database_config).toMatchObject({ driver: 'sqlite', sqlite_path: 'wizard.db' });
 
   // And the administrator the wizard created can sign in.
-  await page.getByPlaceholder('Enter your username').fill(admin);
-  await page.getByPlaceholder('••••••••').fill(password);
-  await page.getByRole('button', { name: /Continue to Dashboard/i }).click();
+  await page.getByRole('textbox', { name: 'Username' }).fill(admin);
+  await page.getByLabel(/^Password/).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await finishSignInPage(page, admin);
   await expect(page.getByRole('heading', { name: /^Overview$/ })).toBeVisible({ timeout: 60_000 });
 });

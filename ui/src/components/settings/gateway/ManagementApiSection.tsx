@@ -22,7 +22,7 @@ export function ManagementApiSection({ management, onChange, disabled: formDisab
         label={
           <Group gap={4}>
             <IconServer size={14} />
-            <Text size="xs" fw={800}>
+            <Text size="xs" fw={600}>
               MANAGEMENT API
             </Text>
           </Group>

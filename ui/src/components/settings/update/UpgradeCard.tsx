@@ -149,7 +149,7 @@ export function UpgradeCard() {
     <Card withBorder radius="md" p="xl" shadow="sm">
       <Stack gap="lg">
         <Group wrap="nowrap" align="flex-start">
-          <ThemeIcon size="xl" radius="md" variant="light" color="grape">
+          <ThemeIcon size="xl" radius="md" variant="light" color="gray">
             <IconDownload size={24} />
           </ThemeIcon>
           <Stack gap={2}>

@@ -98,7 +98,7 @@ test.describe('Metrics', () => {
       await route.fulfill({ response: res, json: snap });
     });
     await page.goto('/metrics-dashboard');
-    await expect(page.getByRole('heading', { name: 'Metrics', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Metrics', level: 1 })).toBeVisible();
 
     // Inside the Golden Signals card: the per-route table further down has an
     // "Error Rate" column of its own.

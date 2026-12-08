@@ -25,7 +25,7 @@ export function RoutePreview({ values, height = 300 }: RoutePreviewProps) {
   return (
     <Stack gap="xs" h="100%">
       <Group justify="space-between" align="center">
-        <Text fw={800} size="xs" c="dimmed" style={{ letterSpacing: 0.5 }}>
+        <Text fw={600} size="xs" c="dimmed">
           CONFIGURATION PREVIEW
         </Text>
         <SegmentedControl
@@ -47,7 +47,7 @@ export function RoutePreview({ values, height = 300 }: RoutePreviewProps) {
         style={{ flex: 1, display: "flex", flexDirection: "column" }}
       >
         <ScrollArea h={height} offsetScrollbars type="auto">
-          <Code block bg="transparent" c="indigo.3" style={{ fontSize: 11, lineHeight: 1.4 }}>
+          <Code block bg="transparent" style={{ fontSize: 11, lineHeight: 1.4 }}>
             {previewFormat === "yaml"
               ? yamlStringify(values, { indent: 2 })
               : JSON.stringify(values, null, 2)}

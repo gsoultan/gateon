@@ -30,21 +30,21 @@ test.describe('Gateon Comprehensive E2E', () => {
     console.log('Navigating to Security...');
     try {
         await page.getByRole('link', { name: 'Security', exact: true }).click();
-        await expect(page.getByRole('heading', { name: 'Security', level: 2 })).toBeVisible({ timeout: 40000 });
+        await expect(page.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible({ timeout: 40000 });
     } catch (e) {
         console.warn('Security navigation via click failed, trying goto...');
         await page.goto('/security', { waitUntil: 'domcontentloaded', timeout: 40000 });
-        await expect(page.getByRole('heading', { name: 'Security', level: 2 })).toBeVisible({ timeout: 20000 });
+        await expect(page.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible({ timeout: 20000 });
     }
     
     // Diagnostics
     console.log('Navigating to Diagnostics...');
     try {
         await page.getByRole('link', { name: /Diagnostics/i }).click();
-        await expect(page.getByRole('heading', { name: 'Diagnostics', level: 2 })).toBeVisible({ timeout: 30000 });
+        await expect(page.getByRole('heading', { name: 'Diagnostics', level: 1 })).toBeVisible({ timeout: 30000 });
     } catch (e) {
         await navigate('/diagnostics');
-        await expect(page.getByRole('heading', { name: 'Diagnostics', level: 2 })).toBeVisible({ timeout: 20000 });
+        await expect(page.getByRole('heading', { name: 'Diagnostics', level: 1 })).toBeVisible({ timeout: 20000 });
     }
 
     // Traces

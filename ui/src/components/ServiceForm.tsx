@@ -273,7 +273,7 @@ export function ServiceForm({
           children={(backendType) => (
             <Alert
               icon={<IconInfoCircle size={18} />}
-              color="indigo"
+              color="brand"
               variant="light"
               radius="md"
               title={

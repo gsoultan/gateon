@@ -156,14 +156,14 @@ export default function RoutesPage() {
     <Stack gap="lg">
       <PageHeader
         title="Routes"
-        description="Manage your API gateway routes and their policies."
+        description="Which requests go where, and through which policies."
         actions={
           canWrite && (
             <Button
               leftSection={<IconPlus size={18} />}
               onClick={handleCreate}
             >
-              Create Route
+              New route
             </Button>
           )
         }

@@ -99,14 +99,14 @@ const AnomalyMap: React.FC<AnomalyMapProps> = ({ anomalies, onTrace }) => {
                     <ThemeIcon variant="light" color={a.severity.toLowerCase() === 'critical' ? 'red' : a.severity.toLowerCase() === 'high' ? 'orange' : 'yellow'} size="xs">
                       {getIcon(a.type)}
                     </ThemeIcon>
-                    <Text fw={700} size="xs" style={{ textTransform: "uppercase" }}>{(a.type || "unknown").replace(/_/g, " ")}</Text>
+                    <Text fw={600} size="xs">{(a.type || "unknown").replace(/_/g, " ")}</Text>
                   </Group>
                   <Text size="xs" maw={200}>{a.description}</Text>
                   <Group justify="space-between">
                     <Badge color={a.severity.toLowerCase() === 'critical' ? 'red' : a.severity.toLowerCase() === 'high' ? 'orange' : 'yellow'} size="xs">{a.severity}</Badge>
                     <Text size="10px" c="dimmed">{a.countryCode} - {a.source}</Text>
                   </Group>
-                  <Text size="10px" c="blue" fw={700} ta="center" mt={4} style={{ cursor: "pointer" }}>Click marker to trace IP route</Text>
+                  <Text size="10px" c="blue" fw={600} ta="center" mt={4} style={{ cursor: "pointer" }}>Click marker to trace IP route</Text>
                 </Stack>
               </Popup>
             </CircleMarker>
@@ -119,15 +119,15 @@ const AnomalyMap: React.FC<AnomalyMapProps> = ({ anomalies, onTrace }) => {
         <Group gap="sm">
           <Group gap={4}>
             <Box style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#fa5252" }} />
-            <Text size="10px" c={isDark ? "white" : "dark"} fw={700}>Critical</Text>
+            <Text size="10px" c={isDark ? "white" : "dark"} fw={600}>Critical</Text>
           </Group>
           <Group gap={4}>
             <Box style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#fd7e14" }} />
-            <Text size="10px" c={isDark ? "white" : "dark"} fw={700}>High</Text>
+            <Text size="10px" c={isDark ? "white" : "dark"} fw={600}>High</Text>
           </Group>
           <Group gap={4}>
             <Box style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#fab005" }} />
-            <Text size="10px" c={isDark ? "white" : "dark"} fw={700}>Medium</Text>
+            <Text size="10px" c={isDark ? "white" : "dark"} fw={600}>Medium</Text>
           </Group>
         </Group>
       </Box>

@@ -61,7 +61,7 @@ function PostureStatusCards() {
       <Card withBorder radius="md" padding="md">
         <Group justify="space-between" wrap="nowrap">
           <Stack gap={2}>
-            <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+            <Text size="xs" c="dimmed" fw={600}>
               WAF
             </Text>
             <Tooltip label={waf.detail} multiline w={280}>
@@ -79,7 +79,7 @@ function PostureStatusCards() {
       <Card withBorder radius="md" padding="md">
         <Group justify="space-between" wrap="nowrap">
           <Stack gap={2}>
-            <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+            <Text size="xs" c="dimmed" fw={600}>
               Signature engine
             </Text>
             <Tooltip label={sig.detail} multiline w={280}>
@@ -97,7 +97,7 @@ function PostureStatusCards() {
       <Card withBorder radius="md" padding="md">
         <Group justify="space-between" wrap="nowrap">
           <Stack gap={2}>
-            <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+            <Text size="xs" c="dimmed" fw={600}>
               SIEM export
             </Text>
             {siem.enabled ? (
@@ -133,7 +133,7 @@ function PostureStatusCards() {
           <Card withBorder radius="md" padding="md">
             <Group justify="space-between" wrap="nowrap">
               <Stack gap={2}>
-                <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+                <Text size="xs" c="dimmed" fw={600}>
                   ClamAV
                 </Text>
                 <Badge color={color} variant="light">
@@ -172,14 +172,14 @@ export function IncidentsTab() {
       <Card withBorder radius="md">
         <Group justify="space-between" mb="md">
           <Stack gap={2}>
-            <Text fw={700}>Correlated Incidents</Text>
+            <Text fw={600}>Correlated Incidents</Text>
             <Text size="xs" c="dimmed">
               Higher-level findings raised when multiple related detections from one
               source cross a threshold, annotated with MITRE ATT&amp;CK techniques.
             </Text>
           </Stack>
           {data && (
-            <Badge variant="light" color="blue">
+            <Badge variant="light" color="brand">
               {data.totalSeen} total · {data.retained} retained
             </Badge>
           )}
@@ -213,7 +213,7 @@ export function IncidentsTab() {
         {!isLoading && !error && incidents.length === 0 && (
           <Center py="xl">
             <Stack align="center" gap="xs">
-              <ThemeIcon color="teal" variant="light" size="xl" radius="md">
+              <ThemeIcon color="gray" variant="light" size="xl" radius="md">
                 <IconShieldCheck size={28} />
               </ThemeIcon>
               <Text fw={500}>No correlated incidents</Text>
@@ -256,7 +256,7 @@ export function IncidentsTab() {
                         <Code>{inc.sourceIp || inc.sourceKey}</Code>
                         {inc.sourceIps && inc.sourceIps.length > 1 && (
                           <Tooltip label={inc.sourceIps.join(", ")}>
-                            <Text size="xs" c="blue" fw={700} style={{ cursor: 'help' }}>
+                            <Text size="xs" c="blue" fw={600} style={{ cursor: 'help' }}>
                               +{inc.sourceIps.length - 1} more IPs
                             </Text>
                           </Tooltip>

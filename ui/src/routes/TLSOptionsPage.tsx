@@ -248,12 +248,10 @@ export default function TLSOptionsPage({ embedded = false }: { embedded?: boolea
                   <Table.Tr key={opt.id}>
                     <Table.Td>
                       <Stack gap={2}>
-                        <Text fw={700} size="sm">
+                        <Text fw={600} size="sm">
                           {opt.name || "Unnamed"}
                         </Text>
                         <Code
-                          color="blue"
-                          variant="light"
                           style={{ fontSize: 10 }}
                         >
                           {opt.id}
@@ -304,7 +302,7 @@ export default function TLSOptionsPage({ embedded = false }: { embedded?: boolea
                           <Tooltip label="Edit">
                             <ActionIcon
                               variant="subtle"
-                              color="blue"
+                              color="brand"
                               onClick={() => startEdit(opt)}
                               aria-label={`Edit TLS option ${opt.name || opt.id}`}
                             >

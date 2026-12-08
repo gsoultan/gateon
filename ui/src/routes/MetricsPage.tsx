@@ -175,10 +175,10 @@ function GoldenSignalsSection({ gs }: { gs: GoldenSignals }) {
     <Card shadow="sm" padding="lg" radius="lg" withBorder>
       <Group justify="space-between" mb="md">
         <Group gap="xs">
-          <ThemeIcon variant="light" color="indigo" size="md" radius="md">
+          <ThemeIcon variant="light" color="gray" size="md" radius="md">
             <IconChartBar size={16} />
           </ThemeIcon>
-          <Title order={5} fw={700}>
+          <Title order={5} fw={600}>
             Golden Signals
           </Title>
         </Group>
@@ -211,12 +211,11 @@ function GoldenSignalsSection({ gs }: { gs: GoldenSignals }) {
                 <Text
                   size="xs"
                   c="dimmed"
-                  fw={700}
-                  style={{ textTransform: "uppercase", letterSpacing: 0.5 }}
+                  fw={600}
                 >
                   {c.label}
                 </Text>
-                <Text size="xl" fw={800} c={`${c.color}.6`}>
+                <Text size="xl" fw={600} c={`${c.color}.6`}>
                   {c.value}
                 </Text>
                 <Text size="xs" c="dimmed" lineClamp={1} title={c.description}>
@@ -243,10 +242,10 @@ function LatencyPercentilesCard({ gs }: { gs: GoldenSignals }) {
   return (
     <Card shadow="sm" padding="lg" radius="lg" withBorder>
       <Group gap="xs" mb="md">
-        <ThemeIcon variant="light" color="orange" size="md" radius="md">
+        <ThemeIcon variant="light" color="gray" size="md" radius="md">
           <IconGauge size={16} />
         </ThemeIcon>
-        <Title order={5} fw={700}>
+        <Title order={5} fw={600}>
           Latency Distribution
         </Title>
       </Group>
@@ -257,7 +256,7 @@ function LatencyPercentilesCard({ gs }: { gs: GoldenSignals }) {
               <Text size="sm" fw={600}>
                 {item.label}
               </Text>
-              <Text size="sm" fw={700} c={`${item.color}.6`}>
+              <Text size="sm" fw={600} c={`${item.color}.6`}>
                 {formatLatency(item.value)}
               </Text>
             </Group>
@@ -306,10 +305,10 @@ function RouteMetricsSection({ routes }: { routes: RouteMetric[] | null }) {
   return (
     <Card shadow="sm" padding="lg" radius="lg" withBorder>
       <Group gap="xs" mb="md">
-        <ThemeIcon variant="light" color="blue" size="md" radius="md">
+        <ThemeIcon variant="light" color="gray" size="md" radius="md">
           <IconNetwork size={16} />
         </ThemeIcon>
-        <Title order={5} fw={700}>
+        <Title order={5} fw={600}>
           Per-Route Metrics
         </Title>
         <Badge size="sm" variant="light" color="gray">
@@ -483,7 +482,7 @@ function MiddlewareCard({
         <ThemeIcon variant="light" color={color} size="sm" radius="md">
           <Icon size={14} />
         </ThemeIcon>
-        <Text size="sm" fw={700}>
+        <Text size="sm" fw={600}>
           {title}
         </Text>
       </Group>
@@ -536,10 +535,10 @@ function MiddlewareMetricsSection({ mw }: { mw: MiddlewareMetrics }) {
     <Card shadow="sm" padding="lg" radius="lg" withBorder>
       <Group gap="xs" mb="md" justify="space-between">
         <Group gap="xs">
-          <ThemeIcon variant="light" color="grape" size="md" radius="md">
+          <ThemeIcon variant="light" color="gray" size="md" radius="md">
             <IconShield size={16} />
           </ThemeIcon>
-          <Title order={5} fw={700}>
+          <Title order={5} fw={600}>
             Performance Middleware
           </Title>
         </Group>
@@ -557,7 +556,7 @@ function MiddlewareMetricsSection({ mw }: { mw: MiddlewareMetrics }) {
                 <Text size="xs" c="dimmed">
                   Hit Rate
                 </Text>
-                <Text size="sm" fw={700} c="teal">
+                <Text size="sm" fw={600} c="teal">
                   {safeToFixed(mw.cacheHitRate, 1)}%
                 </Text>
               </Group>
@@ -579,20 +578,20 @@ function MiddlewareMetricsSection({ mw }: { mw: MiddlewareMetrics }) {
         </MiddlewareCard>
 
 
-        <MiddlewareCard title="Compression" icon={IconCloud} color="blue">
+        <MiddlewareCard title="Compression" icon={IconCloud} color="brand">
           {mw.compressBytesIn > 0 ? (
             <Stack gap="xs">
               <Group justify="space-between">
                 <Text size="xs" c="dimmed">
                   Ratio
                 </Text>
-                <Text size="sm" fw={700} c="blue">
+                <Text size="sm" fw={600} c="blue">
                   {safeToFixed(mw.compressionRatio, 1)}%
                 </Text>
               </Group>
               <Progress
                 value={mw.compressionRatio}
-                color="blue"
+                color="brand"
                 size="sm"
                 radius="md"
               />
@@ -650,7 +649,7 @@ function MiddlewareMetricsSection({ mw }: { mw: MiddlewareMetrics }) {
           <Text size="xs" c="dimmed">
             Config Reloads:
           </Text>
-          <Badge size="xs" variant="light" color="blue">
+          <Badge size="xs" variant="light" color="brand">
             {formatNumber(mw.configReloads)}
           </Badge>
         </Group>
@@ -675,7 +674,7 @@ function TLSCertificatesSection({ certs }: { certs: TLSCertMetric[] | null }) {
           <ThemeIcon variant="light" color="green" size="md" radius="md">
             <IconCertificate size={16} />
           </ThemeIcon>
-          <Title order={5} fw={700}>
+          <Title order={5} fw={600}>
             TLS Certificates
           </Title>
         </Group>
@@ -696,7 +695,7 @@ function TLSCertificatesSection({ certs }: { certs: TLSCertMetric[] | null }) {
           <ThemeIcon variant="light" color="green" size="md" radius="md">
             <IconCertificate size={16} />
           </ThemeIcon>
-          <Title order={5} fw={700}>
+          <Title order={5} fw={600}>
             TLS Certificates
           </Title>
           <Badge size="sm" variant="light" color="gray">
@@ -728,7 +727,7 @@ function TLSCertificatesSection({ certs }: { certs: TLSCertMetric[] | null }) {
             <Paper key={`${cert.domain}-${cert.certName}`} p="md" radius="md" withBorder>
               <Group justify="space-between" mb="xs">
                 <div style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={700} lineClamp={1}>
+                  <Text size="sm" fw={600} lineClamp={1}>
                     {cert.domain || cert.certName}
                   </Text>
                   {cert.domain && cert.certName && cert.domain !== cert.certName && (
@@ -751,7 +750,7 @@ function TLSCertificatesSection({ certs }: { certs: TLSCertMetric[] | null }) {
                     },
                   ]}
                   label={
-                    <Text ta="center" size="xs" fw={700} c={color}>
+                    <Text ta="center" size="xs" fw={600} c={color}>
                       {Math.floor(cert.daysRemaining)}
                     </Text>
                   }
@@ -768,7 +767,7 @@ function TLSCertificatesSection({ certs }: { certs: TLSCertMetric[] | null }) {
                 fullWidth
               >
                 {cert.daysRemaining < 0
-                  ? "EXPIRED"
+                  ? "Expired"
                   : `${Math.floor(cert.daysRemaining)} days remaining`}
               </Badge>
             </Paper>
@@ -785,10 +784,10 @@ function TargetHealthSection({ targets }: { targets: TargetMetric[] | null }) {
     return (
       <Card shadow="sm" padding="lg" radius="lg" withBorder>
         <Group gap="xs" mb="md">
-          <ThemeIcon variant="light" color="teal" size="md" radius="md">
+          <ThemeIcon variant="light" color="gray" size="md" radius="md">
             <IconHeartbeat size={16} />
           </ThemeIcon>
-          <Title order={5} fw={700}>
+          <Title order={5} fw={600}>
             Target Health
           </Title>
         </Group>
@@ -807,10 +806,10 @@ function TargetHealthSection({ targets }: { targets: TargetMetric[] | null }) {
     <Card shadow="sm" padding="lg" radius="lg" withBorder>
       <Group justify="space-between" mb="md">
         <Group gap="xs">
-          <ThemeIcon variant="light" color="teal" size="md" radius="md">
+          <ThemeIcon variant="light" color="gray" size="md" radius="md">
             <IconHeartbeat size={16} />
           </ThemeIcon>
-          <Title order={5} fw={700}>
+          <Title order={5} fw={600}>
             Target Health
           </Title>
           <Badge size="sm" variant="light" color="gray">
@@ -918,10 +917,10 @@ function SystemMetricsSection({ sys }: { sys: SystemMetrics }) {
   return (
     <Card shadow="sm" padding="lg" radius="lg" withBorder>
       <Group gap="xs" mb="md">
-        <ThemeIcon variant="light" color="blue" size="md" radius="md">
+        <ThemeIcon variant="light" color="gray" size="md" radius="md">
           <IconCpu size={16} />
         </ThemeIcon>
-        <Title order={5} fw={700}>
+        <Title order={5} fw={600}>
           System Metrics
         </Title>
       </Group>
@@ -938,7 +937,7 @@ function SystemMetricsSection({ sys }: { sys: SystemMetrics }) {
             >
               <item.icon size={18} />
             </ThemeIcon>
-            <Text size="lg" fw={800} c={`${item.color}.6`}>
+            <Text size="lg" fw={600} c={`${item.color}.6`}>
               {item.value}
             </Text>
             <Text size="xs" fw={600} c="dimmed" mt={2}>

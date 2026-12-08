@@ -91,7 +91,7 @@ export const SecurityAdvancedSettingsCard: React.FC<SecurityAdvancedSettingsCard
       <Stack gap="xl">
         <Group justify="space-between">
           <Group>
-            <ThemeIcon size="xl" radius="md" variant="light" color="blue">
+            <ThemeIcon size="xl" radius="md" variant="light" color="gray">
               <IconShieldLock size={24} />
             </ThemeIcon>
             <Stack gap={0}>

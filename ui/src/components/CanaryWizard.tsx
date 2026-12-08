@@ -110,7 +110,7 @@ export function CanaryWizard({ service, onSuccess }: CanaryWizardProps) {
           </Table.Tbody>
         </Table>
         <Group justify="flex-end">
-           <Text size="xs" fw={700} c={totalWeight === 100 ? 'green' : 'orange'}>
+           <Text size="xs" fw={600} c={totalWeight === 100 ? 'green' : 'orange'}>
              Total Weight: {totalWeight} {totalWeight !== 100 && '(Recommended: 100)'}
            </Text>
         </Group>

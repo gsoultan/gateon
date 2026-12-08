@@ -4,7 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 /**
- * The Security views no spec opened: the incidents under Blocks, the trends
+ * The Security views no spec opened: the Incidents tab, the trends
  * under Threats and the AI Advisory panel. Each is checked against the
  * gateway's own answer -- what the page renders has to be what the endpoint
  * returned -- and against a failing endpoint. Incidents and attack sources are
@@ -16,7 +16,7 @@ const HOSTILE = '<img src=x onerror=alert(1)>';
 
 /** Opens the Security page at one of its views; each is named in the URL. */
 async function openTab(page: Page, view: 'incidents' | 'trends' | 'advisory') {
-  const search = { incidents: '?tab=blocks', trends: '?tab=threats&view=trends', advisory: '?advisory=1' }[view];
+  const search = { incidents: '?tab=incidents', trends: '?tab=threats&view=trends', advisory: '?advisory=1' }[view];
   await page.goto(`/security${search}`);
 }
 
@@ -29,7 +29,7 @@ function trapDialogs(page: Page): string[] {
   return dialogs;
 }
 
-test.describe('Security: incidents under Blocks', () => {
+test.describe('Security: Incidents tab', () => {
   test("shows the gateway's incident totals and its posture", async ({ page }) => {
     const incidents = page.waitForResponse((r) => new URL(r.url()).pathname === '/v1/security/incidents');
     const posture = page.waitForResponse((r) => new URL(r.url()).pathname === '/v1/security/posture');
@@ -142,6 +142,57 @@ test.describe('Security: incidents list', () => {
     await openTab(page, 'incidents');
     await expect(page.getByText('Failed to load incidents.')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('No correlated incidents')).toHaveCount(0);
+  });
+});
+
+test.describe('Security: ATT&CK matrix', () => {
+  // Technique names come from the gateway's own mapping, but a mapping can
+  // change; whatever arrives is text, and a link is built only from an ID of
+  // the documented shape.
+  test('places techniques under their tactic, counted per incident, as text', async ({ page }) => {
+    const dialogs = trapDialogs(page);
+    const incident = (id: string, techniques: { id: string; name: string; tactic: string }[]) => ({
+      id,
+      sourceKey: id,
+      sourceIp: '',
+      firstSeen: new Date().toISOString(),
+      lastSeen: new Date().toISOString(),
+      severity: 'high',
+      score: 1,
+      signalCount: 1,
+      signalTypes: [],
+      techniques,
+    });
+    await page.route('**/v1/security/incidents*', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          totalSeen: 2,
+          retained: 2,
+          generatedAt: new Date().toISOString(),
+          incidents: [
+            incident('a', [{ id: 'T1595', name: 'Active Scanning', tactic: 'Reconnaissance' }]),
+            incident('b', [
+              { id: 'T1595', name: 'Active Scanning', tactic: 'Reconnaissance' },
+              { id: HOSTILE, name: HOSTILE, tactic: 'Impact' },
+            ]),
+          ],
+        }),
+      }),
+    );
+    await openTab(page, 'incidents');
+    const recon = page.getByRole('region', { name: 'Reconnaissance' });
+    await expect(recon).toContainText('T1595');
+    await expect(recon).toContainText('Active Scanning');
+    await expect(recon).toContainText('2');
+    await expect(recon.getByRole('link', { name: 'T1595' })).toHaveAttribute('href', 'https://attack.mitre.org/techniques/T1595/');
+    const impact = page.getByRole('region', { name: 'Impact' });
+    await expect(impact).toContainText(HOSTILE);
+    await expect(impact.getByRole('link')).toHaveCount(0);
+    await expect(page.getByText('2 of 14 tactics observed')).toBeVisible();
+    await expect(page.locator('img[src="x"]')).toHaveCount(0);
+    expect(dialogs, 'a technique name ran as script').toEqual([]);
   });
 });
 

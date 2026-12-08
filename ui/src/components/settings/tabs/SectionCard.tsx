@@ -20,7 +20,7 @@ export function SectionCard({ title, description, children }: SectionCardProps) 
     <Card withBorder padding="xl" radius="lg" shadow="xs">
       <Stack gap="lg">
         <div>
-          <Title order={4} fw={700}>
+          <Title order={4} fw={600}>
             {title}
           </Title>
           <Text c="dimmed" size="xs">
