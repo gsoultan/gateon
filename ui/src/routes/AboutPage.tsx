@@ -9,10 +9,8 @@ import { installKindLabel, updateView, type UpdateView } from "../components/set
 import type { StatusState } from "../components/status";
 import { useGateonStatus } from "../hooks/useGateon";
 import { useUpdateStatus } from "../hooks/useUpdateStatus";
+import { COPYRIGHT_EMAIL, COPYRIGHT_HOLDER, COPYRIGHT_YEAR } from "../copyright";
 
-export const COPYRIGHT_HOLDER = "Gembit Soultan Shirazi";
-export const COPYRIGHT_EMAIL = "gembit.soultan@gmail.com";
-export const COPYRIGHT_YEAR = 2026;
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
