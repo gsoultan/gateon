@@ -8,16 +8,16 @@ import type { RouteProblem } from "../hooks/useRouteProblems";
 /** What the route list says about a route that cannot serve as configured. */
 export function routeProblemLabel(kind: RouteProblem["kind"]): { label: string; color: string; summary: string } {
   if (kind === "matches_nothing") {
-    return { label: "MATCHES NOTHING", color: "orange", summary: "Its rule does not parse, so no request reaches it." };
+    return { label: "Matches nothing", color: "orange", summary: "Its rule does not parse, so no request reaches it." };
   }
   if (kind === "middleware_off") {
     return {
-      label: "MIDDLEWARE OFF",
+      label: "Middleware off",
       color: "yellow",
       summary: "It serves requests, but without a middleware it names until that middleware is fixed.",
     };
   }
-  return { label: "REFUSES REQUESTS", color: "red", summary: "It answers every request 503 until fixed." };
+  return { label: "Refuses requests", color: "red", summary: "It answers every request 503 until fixed." };
 }
 
 /**

@@ -14,16 +14,16 @@ interface StatTileProps {
 /** One number with its name, the same size and weight everywhere it appears. */
 export function StatTile({ label, value, hint }: StatTileProps) {
   return (
-    <Paper withBorder p="md" radius="md">
+    <Paper withBorder px="md" py={14} radius="lg">
       <Stack gap={2}>
-        <Text size="xs" c="dimmed" fw={600} tt="uppercase" style={{ letterSpacing: "0.04em" }}>
+        <Text size="sm" c="dimmed">
           {label}
         </Text>
-        <Text size="xl" fw={700} style={{ fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+        <Text fz={24} fw={600} style={{ fontVariantNumeric: "tabular-nums", lineHeight: 1.25, letterSpacing: "-0.01em" }}>
           {value}
         </Text>
         {hint && (
-          <Text size="xs" c="dimmed">
+          <Text size="sm" c="dimmed">
             {hint}
           </Text>
         )}

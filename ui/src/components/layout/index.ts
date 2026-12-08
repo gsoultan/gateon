@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 export { AppHeader } from "./AppHeader";
-export { AppNavbar } from "./AppNavbar";
 export { PageHeader } from "./PageHeader";
 export { FieldGrid, FormSection } from "./FormSection";
 export { FormDrawer, type FormDrawerWidth } from "./FormDrawer";

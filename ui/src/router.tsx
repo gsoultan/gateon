@@ -31,6 +31,7 @@ const MiddlewaresPage = lazy(() => import("./routes/MiddlewaresPage"));
 const SettingsPage = lazy(() => import("./routes/SettingsPage"));
 const ProfilePage = lazy(() => import("./routes/ProfilePage"));
 const DocsPage = lazy(() => import("./routes/DocsPage"));
+const AboutPage = lazy(() => import("./routes/AboutPage"));
 const LoginPage = lazy(() => import("./routes/LoginPage"));
 const SetupPage = lazy(() => import("./routes/SetupPage"));
 const SecurityCommandCenter = lazy(() => import("./routes/SecurityCommandCenter"));
@@ -193,6 +194,12 @@ const docsRoute = createRoute({
   component: () => <DocsPage />,
 });
 
+const aboutRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/about",
+  component: () => <AboutPage />,
+});
+
 const securityRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/security",
@@ -309,6 +316,7 @@ const routeTree = rootRoute.addChildren([
     diagnosticsRoute,
     profileRoute,
     docsRoute,
+    aboutRoute,
     ...legacyRoutes,
   ]),
 ]);

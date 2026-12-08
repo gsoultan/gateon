@@ -494,7 +494,7 @@ export default function TrafficTab() {
         }}
       >
         <Group justify="space-between" mb="md">
-          <Title order={5} fw={700} c="dimmed" style={{ letterSpacing: 1 }}>
+          <Title order={5} fw={600} c="dimmed">
             TRAFFIC METRICS
           </Title>
           {requestRateHistory.length >= 2 && (
@@ -530,7 +530,7 @@ export default function TrafficTab() {
         }}
       >
         <Group justify="space-between" mb="md" wrap="wrap">
-          <Title order={5} fw={700} c="dimmed" style={{ letterSpacing: 1 }}>
+          <Title order={5} fw={600} c="dimmed">
             TRAFFIC BREAKDOWN
           </Title>
           <Text size="xs" c="dimmed" fw={600}>
@@ -541,7 +541,7 @@ export default function TrafficTab() {
         <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
           {groupedTrafficCharts.map((chart) => (
             <Paper key={chart.title} p="md" radius="md" withBorder>
-              <Text size="sm" fw={700}>
+              <Text size="sm" fw={600}>
                 {chart.title}
               </Text>
               <Text size="xs" c="dimmed" mb="sm">
@@ -583,7 +583,7 @@ export default function TrafficTab() {
         }}
       >
         <Group justify="space-between" mb="md" wrap="wrap">
-          <Title order={5} fw={700} c="dimmed" style={{ letterSpacing: 1 }}>
+          <Title order={5} fw={600} c="dimmed">
             BANDWIDTH BREAKDOWN
           </Title>
           <Text size="xs" c="dimmed" fw={600}>
@@ -594,7 +594,7 @@ export default function TrafficTab() {
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
           {groupedBandwidthCharts.map((chart) => (
             <Paper key={chart.title} p="md" radius="md" withBorder>
-              <Text size="sm" fw={700}>
+              <Text size="sm" fw={600}>
                 {chart.title}
               </Text>
               <Text size="xs" c="dimmed" mb="sm">
@@ -636,7 +636,7 @@ export default function TrafficTab() {
         }}
       >
         <Group justify="space-between" mb="md" wrap="wrap">
-          <Title order={5} fw={700} c="dimmed" style={{ letterSpacing: 1 }}>
+          <Title order={5} fw={600} c="dimmed">
             IP & GEOGRAPHIC DISTRIBUTION
           </Title>
           <Text size="xs" c="dimmed" fw={600}>
@@ -670,7 +670,7 @@ export default function TrafficTab() {
             title="Protocols"
             subtitle="HTTP/1.1 vs HTTP/2 vs HTTP/3"
             data={protocolDistributionData}
-            color="indigo.6"
+            color="brand.6"
           />
         </SimpleGrid>
 
@@ -716,7 +716,7 @@ export default function TrafficTab() {
         }}
       >
         <Group justify="space-between" mb="md" wrap="wrap">
-          <Title order={5} fw={700} c="dimmed" style={{ letterSpacing: 1 }}>
+          <Title order={5} fw={600} c="dimmed">
             TRAFFIC OVER TIME
           </Title>
           <Text size="xs" c="dimmed" fw={600}>
@@ -824,7 +824,7 @@ export default function TrafficTab() {
 
         <Stack mt="lg" gap="md">
           <Group justify="space-between" wrap="wrap">
-            <Text size="sm" fw={700}>
+            <Text size="sm" fw={600}>
               BANDWIDTH OVER TIME
             </Text>
             <Text size="xs" c="dimmed">
@@ -835,7 +835,7 @@ export default function TrafficTab() {
           <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
             {bandwidthSummaries.map((summary: any) => (
               <Paper key={summary.label} p="sm" radius="md" withBorder>
-                <Text size="xs" fw={700} c="dimmed" style={{ letterSpacing: 0.5 }}>
+                <Text size="xs" fw={600} c="dimmed">
                   {summary.label}
                 </Text>
                 <Text size="xs" c="dimmed">

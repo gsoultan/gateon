@@ -53,7 +53,7 @@ const TraceVisualizer: React.FC<TraceVisualizerProps> = ({ opened, onClose, targ
       title={
         <Group>
           <IconMap2 size={20} color="var(--mantine-color-blue-6)" />
-          <Text fw={700}>Visual Trace: {targetIp}</Text>
+          <Text fw={600}>Visual Trace: {targetIp}</Text>
         </Group>
       }
       size="xl"
@@ -146,7 +146,7 @@ const TraceVisualizer: React.FC<TraceVisualizerProps> = ({ opened, onClose, targ
                     bullet={i === 0 ? <IconWorld size={12}/> : i === hops.length - 1 ? <IconMapPin size={12}/> : i + 1}
                     title={
                       <Group justify="space-between">
-                        <Text size="sm" fw={700}>{h.ip}</Text>
+                        <Text size="sm" fw={600}>{h.ip}</Text>
                         <Badge size="xs" variant="light">{String(h.rttMs)}ms</Badge>
                       </Group>
                     }

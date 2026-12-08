@@ -42,7 +42,7 @@ export function PageHeader({ title, description, actions, variant = "page" }: Pa
   return (
     <Group justify="space-between" align="flex-end" gap="md" wrap="wrap">
       <Stack gap={4} style={{ minWidth: 0, flex: "1 1 320px" }}>
-        <Title order={2} style={{ letterSpacing: "-0.02em" }}>
+        <Title order={1} fz={22} fw={600} style={{ letterSpacing: "-0.01em" }}>
           {title}
         </Title>
         {description && (

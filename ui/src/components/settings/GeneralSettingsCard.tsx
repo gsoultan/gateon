@@ -29,7 +29,7 @@ export function GeneralSettingsCard({
             <IconAdjustments size={20} color="white" />
           </Paper>
           <div>
-            <Title order={4} fw={700}>
+            <Title order={4} fw={600}>
               Dashboard connection
             </Title>
             <Text c="dimmed" size="xs">

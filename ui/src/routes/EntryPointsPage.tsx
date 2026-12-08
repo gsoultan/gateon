@@ -130,8 +130,6 @@ export default function EntryPointsPage() {
             <Button
               leftSection={<IconPlus size={18} />}
               onClick={handleCreate}
-              variant="gradient"
-              gradient={{ from: "blue", to: "cyan" }}
               fullWidth={isMobile}
             >
               Create listener
@@ -143,19 +141,18 @@ export default function EntryPointsPage() {
       <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
         <Paper p="md" radius="lg" withBorder shadow="xs">
           <Group>
-            <ActionIcon variant="light" color="blue" size="xl" radius="md">
+            <ActionIcon variant="light" color="brand" size="xl" radius="md">
               <IconAccessPoint size={24} />
             </ActionIcon>
             <div>
               <Text
                 size="xs"
                 c="dimmed"
-                fw={800}
-                style={{ textTransform: "uppercase", letterSpacing: 1 }}
+                fw={600}
               >
                 Total
               </Text>
-              <Text fw={800} size="xl">
+              <Text fw={600} size="xl">
                 {stats.total}
               </Text>
             </div>
@@ -170,12 +167,11 @@ export default function EntryPointsPage() {
               <Text
                 size="xs"
                 c="dimmed"
-                fw={800}
-                style={{ textTransform: "uppercase", letterSpacing: 1 }}
+                fw={600}
               >
                 Web Services
               </Text>
-              <Text fw={800} size="xl">
+              <Text fw={600} size="xl">
                 {stats.http}
               </Text>
             </div>
@@ -183,19 +179,18 @@ export default function EntryPointsPage() {
         </Paper>
         <Paper p="md" radius="lg" withBorder shadow="xs">
           <Group>
-            <ActionIcon variant="light" color="indigo" size="xl" radius="md">
+            <ActionIcon variant="light" color="brand" size="xl" radius="md">
               <IconShieldLock size={24} />
             </ActionIcon>
             <div>
               <Text
                 size="xs"
                 c="dimmed"
-                fw={800}
-                style={{ textTransform: "uppercase", letterSpacing: 1 }}
+                fw={600}
               >
                 TLS Enabled
               </Text>
-              <Text fw={800} size="xl">
+              <Text fw={600} size="xl">
                 {stats.tls}
               </Text>
             </div>
@@ -233,11 +228,11 @@ export default function EntryPointsPage() {
                     <Stack gap="xs">
                       <Group justify="space-between" align="flex-start">
                         <Group gap="sm" wrap="nowrap">
-                          <ActionIcon variant="light" color="indigo" radius="md">
+                          <ActionIcon variant="light" color="brand" radius="md">
                             <IconAccessPoint size={16} />
                           </ActionIcon>
                           <Stack gap={0}>
-                            <Text fw={700} size="sm" truncate>
+                            <Text fw={600} size="sm" truncate>
                               {ep.name || ep.id}
                             </Text>
                             <Text size="xs" c="dimmed" ff="monospace" truncate>
@@ -274,15 +269,15 @@ export default function EntryPointsPage() {
                       <Divider variant="dashed" />
                       <SimpleGrid cols={2} spacing="xs">
                         <Box>
-                          <Text size="xs" c="dimmed" fw={700} style={{ textTransform: "uppercase" }}>Address</Text>
-                          <Text size="xs" ff="monospace" fw={700}>{ep.address}</Text>
+                          <Text size="xs" c="dimmed" fw={600}>Address</Text>
+                          <Text size="xs" ff="monospace" fw={600}>{ep.address}</Text>
                         </Box>
                         <Box>
-                          <Text size="xs" c="dimmed" fw={700} style={{ textTransform: "uppercase" }}>Protocol</Text>
+                          <Text size="xs" c="dimmed" fw={600}>Protocol</Text>
                           <Badge size="xs" color={ep.protocol === 1 ? "orange" : "blue"}>{ep.protocol === 1 ? "UDP" : "TCP"}</Badge>
                         </Box>
                         <Box>
-                          <Text size="xs" c="dimmed" fw={700} style={{ textTransform: "uppercase" }}>Security</Text>
+                          <Text size="xs" c="dimmed" fw={600}>Security</Text>
                           {ep.tls?.enabled ? (
                             <Badge variant="filled" color="teal" size="xs" leftSection={<IconLock size={10} />}>TLS</Badge>
                           ) : (
@@ -290,7 +285,7 @@ export default function EntryPointsPage() {
                           )}
                         </Box>
                         <Box>
-                          <Text size="xs" c="dimmed" fw={700} style={{ textTransform: "uppercase" }}>Logs</Text>
+                          <Text size="xs" c="dimmed" fw={600}>Logs</Text>
                           <Badge size="xs" color={ep.accessLogEnabled ? "blue" : "gray"}>{ep.accessLogEnabled ? "Active" : "Disabled"}</Badge>
                         </Box>
                       </SimpleGrid>
@@ -324,11 +319,11 @@ export default function EntryPointsPage() {
                     <Table.Tr key={ep.id}>
                       <Table.Td>
                         <Group gap="sm">
-                          <ActionIcon variant="light" color="indigo" radius="md">
+                          <ActionIcon variant="light" color="brand" radius="md">
                             <IconAccessPoint size={16} />
                           </ActionIcon>
                           <Stack gap={0}>
-                            <Text fw={700} size="sm">
+                            <Text fw={600} size="sm">
                               {ep.name || ep.id}
                             </Text>
                             <Text size="xs" c="dimmed" ff="monospace">
@@ -338,7 +333,7 @@ export default function EntryPointsPage() {
                         </Group>
                       </Table.Td>
                       <Table.Td>
-                        <Code color="blue" variant="light" fw={700}>
+                        <Code fw={600}>
                           {ep.address}
                         </Code>
                       </Table.Td>

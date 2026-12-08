@@ -48,7 +48,7 @@ export function AutoInstallCard({ config, onChange, disabled: formDisabled }: Au
     <Card withBorder radius="md" p="xl" shadow="sm">
       <Stack gap="lg">
         <Group wrap="nowrap" align="flex-start">
-          <ThemeIcon size="xl" radius="md" variant="light" color="orange">
+          <ThemeIcon size="xl" radius="md" variant="light" color="gray">
             <IconClockPlay size={24} />
           </ThemeIcon>
           <Stack gap={2}>

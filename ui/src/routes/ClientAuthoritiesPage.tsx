@@ -202,7 +202,7 @@ export default function ClientAuthoritiesPage({ embedded = false }: { embedded?:
         </Alert>
       )}
 
-      <Alert icon={<IconInfoCircle size={16} />} color="blue" variant="light" radius="md">
+      <Alert icon={<IconInfoCircle size={16} />} color="brand" variant="light" radius="md">
         These CA certificates are used when the gateway or a specific route requires client certificate authentication.
       </Alert>
 
@@ -245,7 +245,7 @@ export default function ClientAuthoritiesPage({ embedded = false }: { embedded?:
                       {canUploadCerts && (
                         <Group gap="xs" justify="flex-end">
                           <Tooltip label="Edit">
-                            <ActionIcon variant="subtle" color="blue" onClick={() => startEdit(ca)} aria-label={`Edit client authority ${ca.name || ca.id}`}>
+                            <ActionIcon variant="subtle" color="brand" onClick={() => startEdit(ca)} aria-label={`Edit client authority ${ca.name || ca.id}`}>
                               <IconLockCheck size={16} />
                             </ActionIcon>
                           </Tooltip>
@@ -302,7 +302,7 @@ export default function ClientAuthoritiesPage({ embedded = false }: { embedded?:
               <Group gap={4} mr={4} wrap="nowrap">
                 <BuiltinCAPicker use="client-ca" onSelect={(ref) => editingCA && setEditingCA({ ...editingCA, caFile: ref })} />
                 <Tooltip label="Paste CA Certificate">
-                  <ActionIcon variant="subtle" color="blue" onClick={openPaste} aria-label="Paste CA certificate">
+                  <ActionIcon variant="subtle" color="brand" onClick={openPaste} aria-label="Paste CA certificate">
                     <IconClipboard size={16} />
                   </ActionIcon>
                 </Tooltip>

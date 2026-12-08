@@ -204,7 +204,7 @@ export function ThreatExplorerTab({ view }: { view?: ThreatView } = {}) {
             <Center py="xl">
               <Stack align="center" gap="xs">
                 <IconShieldCheck size={48} color="var(--mantine-color-teal-6)" style={{ opacity: 0.5 }} />
-                <Text fw={700} c="dimmed">No threats found</Text>
+                <Text fw={600} c="dimmed">No threats found</Text>
                 <Text size="xs" c="dimmed">Everything looks quiet for this selection.</Text>
               </Stack>
             </Center>
@@ -222,7 +222,7 @@ export function ThreatExplorerTab({ view }: { view?: ThreatView } = {}) {
         </Table.Td>
         <Table.Td>
           <Group gap={4}>
-            <Text size="sm" fw={700} ff="monospace">{threat.source}</Text>
+            <Text size="sm" fw={600} ff="monospace">{threat.source}</Text>
             <Tooltip label="Trace Visualizer">
               <ActionIcon variant="subtle" size="xs" onClick={(e) => handleTraceClick(e, threat.source)}>
                 <IconMap2 size={12} />
@@ -255,7 +255,7 @@ export function ThreatExplorerTab({ view }: { view?: ThreatView } = {}) {
               {getThreatIcon(threat.type || '', threat.category)}
             </ThemeIcon>
             <Stack gap={0}>
-              <Text size="xs" fw={700} style={{ textTransform: 'uppercase' }}>
+              <Text size="xs" fw={600}>
                 {threat.type?.replace(/_/g, ' ')}
               </Text>
               <Text size="xs" c="dimmed">{threat.category}</Text>
@@ -416,7 +416,7 @@ export function ThreatExplorerTab({ view }: { view?: ThreatView } = {}) {
       <Modal
         opened={pendingAllow !== null}
         onClose={() => setPendingAllow(null)}
-        title={<Text fw={700}>Allow this source again?</Text>}
+        title={<Text fw={600}>Allow this source again?</Text>}
         centered
         size="sm"
       >

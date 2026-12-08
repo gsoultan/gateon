@@ -109,7 +109,7 @@ export const AlertingSettingsCard: React.FC<AlertingSettingsCardProps> = ({
       <Stack gap="xl">
         <Group justify="space-between">
           <Group>
-            <ThemeIcon size="xl" radius="md" variant="light" color="orange">
+            <ThemeIcon size="xl" radius="md" variant="light" color="gray">
               <IconBell size={24} />
             </ThemeIcon>
             <Stack gap={0}>
@@ -142,7 +142,7 @@ export const AlertingSettingsCard: React.FC<AlertingSettingsCardProps> = ({
                       </div>
                     </Group>
                     <Group gap={4}>
-                      <ActionIcon variant="subtle" color="blue" onClick={() => { setEditingDispatcher(d); setDispatcherModalOpen(true); }}>
+                      <ActionIcon variant="subtle" color="brand" onClick={() => { setEditingDispatcher(d); setDispatcherModalOpen(true); }}>
                         <IconEdit size={16} />
                       </ActionIcon>
                       <ActionIcon variant="subtle" color="red" onClick={() => deleteDispatcher(d.id)}>
@@ -170,7 +170,7 @@ export const AlertingSettingsCard: React.FC<AlertingSettingsCardProps> = ({
                 <Paper key={pb.id} withBorder p="md" radius="md">
                   <Group justify="space-between">
                     <Group gap="lg">
-                      <ThemeIcon variant="light" color="cyan">
+                      <ThemeIcon variant="light" color="gray">
                         <IconPlayerPlay size={18} />
                       </ThemeIcon>
                       <div>
@@ -178,12 +178,12 @@ export const AlertingSettingsCard: React.FC<AlertingSettingsCardProps> = ({
                         <Group gap="xs" mt={4}>
                           <Badge size="xs" variant="outline">{pb.eventType}</Badge>
                           <Badge size="xs" color="orange">Score ≥ {pb.threshold}</Badge>
-                          <Badge size="xs" color="indigo">{pb.action}</Badge>
+                          <Badge size="xs" color="brand">{pb.action}</Badge>
                         </Group>
                       </div>
                     </Group>
                     <Group gap={4}>
-                      <ActionIcon variant="subtle" color="blue" onClick={() => { setEditingPlaybook(pb); setPlaybookModalOpen(true); }}>
+                      <ActionIcon variant="subtle" color="brand" onClick={() => { setEditingPlaybook(pb); setPlaybookModalOpen(true); }}>
                         <IconEdit size={16} />
                       </ActionIcon>
                       <ActionIcon variant="subtle" color="red" onClick={() => deletePlaybook(pb.id)}>

@@ -22,7 +22,7 @@ export function UpdateNotice() {
       to="/settings"
       search={linkSearch({ tab: "updates" })}
       variant="light"
-      color="blue"
+      color="brand"
       size="lg"
       radius="xl"
       tt="none"

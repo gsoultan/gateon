@@ -37,7 +37,7 @@ export function AuthSection({ auth, onChange, disabled: formDisabled }: AuthSect
     <Box>
       <Divider
         label={
-          <Text size="xs" fw={800}>
+          <Text size="xs" fw={600}>
             SECURITY (PASETO + Database)
           </Text>
         }
@@ -73,7 +73,7 @@ export function AuthSection({ auth, onChange, disabled: formDisabled }: AuthSect
             <AuthDatabaseFields auth={auth} onChange={onChange} disabled={disabled} />
             <Alert
               icon={<IconInfoCircle size={16} />}
-              color="blue"
+              color="brand"
               variant="light"
               radius="md"
             >

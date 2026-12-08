@@ -119,7 +119,7 @@ export function RoutingConfig({ form, entryPointOptions }: RoutingConfigProps) {
             return (
               <Alert
                 icon={<IconInfoCircle size={18} />}
-                color="blue"
+                color="brand"
                 variant="light"
                 title="TCP/UDP: No rule required"
               >

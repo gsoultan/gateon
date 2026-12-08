@@ -28,7 +28,7 @@ function waitForRouteSave(page: Page) {
 }
 
 async function openRowMenu(page: Page, name: string) {
-  await page.getByPlaceholder('Search ID, name, rule, service...').fill(name);
+  await page.getByRole('textbox', { name: 'Search routes' }).fill(name);
   await page.getByRole('button', { name: `Manage route ${name}` }).click();
 }
 
@@ -63,7 +63,7 @@ test.describe('Routes', () => {
     await page.goto('/routes');
 
     // Create.
-    await page.getByRole('button', { name: 'Create Route' }).click();
+    await page.getByRole('button', { name: 'New route' }).click();
     const create = page.getByRole('dialog', { name: 'Create New Route' });
     await create.getByLabel('Friendly Name').fill(NAME);
     await create.getByRole('button', { name: 'Add first condition' }).click();
@@ -84,7 +84,7 @@ test.describe('Routes', () => {
     await edit.getByLabel('Friendly Name').fill(RENAMED);
     const edited = await finishForm(page, 'Edit Route');
     expect(edited).toMatchObject({ id: routeId, name: RENAMED, rule: `PathPrefix(\`${PREFIX}\`)` });
-    await page.getByPlaceholder('Search ID, name, rule, service...').fill(RENAMED);
+    await page.getByRole('textbox', { name: 'Search routes' }).fill(RENAMED);
     await expect(page.getByRole('row').filter({ hasText: RENAMED })).toContainText(routeId);
 
     // Pause: kept, but no longer served.
@@ -93,7 +93,7 @@ test.describe('Routes', () => {
     await page.getByRole('menuitem', { name: 'Pause' }).click();
     expect((await paused).status()).toBe(200);
     await expect(page.getByText(`"${RENAMED}" is now paused.`)).toBeVisible();
-    await expect(page.getByRole('row').filter({ hasText: RENAMED })).toContainText('PAUSED');
+    await expect(page.getByRole('row').filter({ hasText: RENAMED })).toContainText('Paused');
     await expectProxyStatus(request, 404, 'a paused route is still served');
 
     // Resume.

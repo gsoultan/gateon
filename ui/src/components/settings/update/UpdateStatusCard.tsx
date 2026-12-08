@@ -71,7 +71,7 @@ export function UpdateStatusCard() {
       <Stack gap="lg">
         <Group justify="space-between" wrap="nowrap" align="flex-start">
           <Group wrap="nowrap" align="flex-start">
-            <ThemeIcon size="xl" radius="md" variant="light" color="blue">
+            <ThemeIcon size="xl" radius="md" variant="light" color="gray">
               <IconArrowUpCircle size={24} />
             </ThemeIcon>
             <Stack gap={2}>

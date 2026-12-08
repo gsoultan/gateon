@@ -29,7 +29,7 @@ export const DistributionCard = memo(function DistributionCard({
     <Paper p="md" radius="md" withBorder>
       <Group justify="space-between" mb="xs">
         <div>
-          <Text size="sm" fw={700}>
+          <Text size="sm" fw={600}>
             {title}
           </Text>
           <Text size="xs" c="dimmed">

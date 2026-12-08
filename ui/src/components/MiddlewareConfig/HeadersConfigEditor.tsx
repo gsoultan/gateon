@@ -23,7 +23,7 @@ export function HeadersConfigEditor({ config, onChange }: HeadersConfigEditorPro
 
   return (
     <Stack gap="md">
-      <Text size="sm" fw={600} c="dimmed" tt="uppercase">
+      <Text size="sm" fw={600} c="dimmed">
         HSTS (Traefik-style)
       </Text>
       <Group grow>

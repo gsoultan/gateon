@@ -24,7 +24,7 @@ test.describe('RBAC: Administrator', () => {
 
   test('can manage WAF rules', async ({ page }) => {
     await page.goto('/security', { timeout: 60000 });
-    await expect(page.getByRole('heading', { name: 'Security', level: 2 })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible({ timeout: 30000 });
     
     await page.getByRole('tab', { name: 'Rules' }).click();
     // Enabled, not visible: the button renders for every role and is disabled

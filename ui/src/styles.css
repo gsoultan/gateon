@@ -1,5 +1,41 @@
 @import "tailwindcss";
 
+/*
+ * The redesign's few shared surfaces, on top of the Mantine theme. One soft
+ * border colour everywhere, one canvas behind the page panel, one hover fill.
+ */
+:root[data-mantine-color-scheme="light"] {
+  --gateon-canvas: #f5f6f8;
+  --gateon-hover: rgba(21, 23, 28, 0.045);
+  --mantine-color-default-border: #e8eaee;
+  --mantine-color-dimmed: #5b6170;
+  --mantine-color-anchor: #1f4fc0;
+}
+:root[data-mantine-color-scheme="dark"] {
+  --gateon-canvas: #0c0d10;
+  --gateon-hover: rgba(233, 234, 238, 0.06);
+  --mantine-color-default-border: #25282e;
+  --mantine-color-dimmed: #a0a5b1;
+  --mantine-color-anchor: #a9c3fb;
+  --mantine-color-body: #141619;
+}
+
+/* Numbers line up in every table and tile. */
+.mantine-Table-td,
+.mantine-Text-root[data-numeric] {
+  font-variant-numeric: tabular-nums;
+}
+.mantine-Table-th {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+}
+.mantine-Tabs-list::before {
+  border-color: var(--mantine-color-default-border);
+}
+
+
 html, body, #root {
   height: 100%;
   overflow-x: hidden;
@@ -143,4 +179,13 @@ body {
   .mantine-ActionIcon-root {
     min-width: 44px;
   }
+}
+
+/* Inline code is an identifier, not a highlight: mono and quiet. Blocks keep
+   their background because they hold configuration or captured payloads. */
+.mantine-Code-root:not([data-block]) {
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
 }

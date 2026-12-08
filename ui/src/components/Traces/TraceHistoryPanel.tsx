@@ -354,7 +354,7 @@ function HistoryRow({ trace, showNode, onOpen }: HistoryRowProps) {
         <Text size="xs" style={{ whiteSpace: "nowrap" }}>{formatWhen(trace.timestamp)}</Text>
       </Table.Td>
       <Table.Td>
-        <Badge variant="outline" color="blue" size="xs">{trace.method || "-"}</Badge>
+        <Badge variant="outline" color="brand" size="xs">{trace.method || "-"}</Badge>
       </Table.Td>
       <Table.Td>
         <Tooltip label={trace.path} multiline maw={400} withArrow openDelay={300}>

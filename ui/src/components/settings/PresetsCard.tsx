@@ -38,7 +38,7 @@ export function PresetsCard({ config, disabled, onApply }: PresetsCardProps) {
             <IconRocket size={20} color="white" />
           </Paper>
           <div>
-            <Title order={4} fw={700}>
+            <Title order={4} fw={600}>
               Presets
             </Title>
             <Text c="dimmed" size="xs">

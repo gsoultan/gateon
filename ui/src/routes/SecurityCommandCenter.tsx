@@ -32,6 +32,7 @@ import {
   IconAlertTriangle,
   IconCode,
   IconBan,
+  IconTopologyRing,
 } from '@tabler/icons-react';
 import { useGateonStatus, apiFetch, useMetricsSnapshot, installClamav, uninstallClamav } from '../hooks/useGateon';
 import { notifications } from '@mantine/notifications';
@@ -45,6 +46,8 @@ import { safeFormatDate } from '../utils/format';
 import { OverviewTab } from '../components/SecurityCenter/OverviewTab';
 import { ThreatExplorerTab } from '../components/SecurityCenter/ThreatExplorerTab';
 import { IncidentsTab } from '../components/SecurityCenter/IncidentsTab';
+import { MitreMatrix } from '../components/SecurityCenter/MitreMatrix';
+import { AttackSourcesView } from '../components/SecurityCenter/AttackSourcesView';
 import { AnomalyEngineTab } from '../components/SecurityCenter/AnomalyEngineTab';
 import { AnalyticsTab } from '../components/SecurityCenter/AnalyticsTab';
 import { AIAdvisoryTab } from '../components/SecurityCenter/AIAdvisoryTab';
@@ -57,8 +60,8 @@ import { threatTypeBreakdown } from '../utils/security';
 import { resolveTrafficRangeBounds, DAY_MS } from '../utils/dashboard';
 import type { TrafficRangePreset } from '../utils/dashboard';
 
-const SECURITY_TABS = ["posture", "threats", "blocks", "rules"] as const;
-const THREAT_VIEWS = ["live", "anomalies", "history", "trends", "archive"] as const;
+const SECURITY_TABS = ["posture", "threats", "incidents", "blocks", "rules"] as const;
+const THREAT_VIEWS = ["live", "map", "anomalies", "history", "trends", "archive"] as const;
 
 const TREND_RANGE_OPTIONS = [
   { value: 'last24h', label: 'Last 24 hours' },
@@ -374,7 +377,7 @@ export default function SecurityCommandCenter() {
               <Group gap="sm">
                 <Menu shadow="md" width={200} position="bottom-start">
                   <Menu.Target>
-                    <Button variant="white" size="xs" leftSection={installing ? <Loader size={14} color="blue" /> : <IconDownload size={14} />} rightSection={<IconChevronDown size={14} />} disabled={installing || !canWrite}>
+                    <Button variant="white" size="xs" leftSection={installing ? <Loader size={14} color="brand" /> : <IconDownload size={14} />} rightSection={<IconChevronDown size={14} />} disabled={installing || !canWrite}>
                       Install Now
                     </Button>
                   </Menu.Target>
@@ -393,6 +396,7 @@ export default function SecurityCommandCenter() {
           <Tabs.List mb="lg">
             <Tabs.Tab value="posture" leftSection={<IconShieldCheck size={16} />}>Posture</Tabs.Tab>
             <Tabs.Tab value="threats" leftSection={<IconAlertTriangle size={16} />}>Threats</Tabs.Tab>
+            <Tabs.Tab value="incidents" leftSection={<IconTopologyRing size={16} />}>Incidents</Tabs.Tab>
             <Tabs.Tab value="blocks" leftSection={<IconBan size={16} />}>Blocks</Tabs.Tab>
             <Tabs.Tab value="rules" leftSection={<IconCode size={16} />}>Rules</Tabs.Tab>
           </Tabs.List>
@@ -414,6 +418,7 @@ export default function SecurityCommandCenter() {
                   onChange={(v) => setFilters({ view: v === "live" ? undefined : v })}
                   data={[
                     { value: "live", label: "Live" },
+                    { value: "map", label: "Map" },
                     { value: "anomalies", label: "Anomalies" },
                     { value: "history", label: "History" },
                     { value: "trends", label: "Trends" },
@@ -434,6 +439,12 @@ export default function SecurityCommandCenter() {
                 )}
               </Group>
               {threatView === "live" && <ThreatExplorerTab view="detected" />}
+              {threatView === "map" && (
+                <AttackSourcesView
+                  countries={metrics?.security?.threatsByCountry}
+                  hitters={metrics?.security?.heavyHitters}
+                />
+              )}
               {threatView === "anomalies" && <AnomalyEngineTab />}
               {threatView === "history" && <ThreatExplorerTab view="all" />}
               {threatView === "trends" && (
@@ -454,11 +465,15 @@ export default function SecurityCommandCenter() {
             </Stack>
           </Tabs.Panel>
 
-          <Tabs.Panel value="blocks">
-            <Stack gap="xl">
-              <ThreatExplorerTab view="mitigated" />
+          <Tabs.Panel value="incidents">
+            <Stack gap="lg">
+              <MitreMatrix />
               <IncidentsTab />
             </Stack>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="blocks">
+            <ThreatExplorerTab view="mitigated" />
           </Tabs.Panel>
 
           <Tabs.Panel value="rules">

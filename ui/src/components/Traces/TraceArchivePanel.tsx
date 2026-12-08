@@ -131,7 +131,7 @@ function ArchiveStatusCard({ status, newest }: { status: TraceArchiveStatus | nu
         </Group>
 
         {!status.enabled && (
-          <Alert color="blue" variant="light" radius="md">
+          <Alert color="brand" variant="light" radius="md">
             <Group justify="space-between" wrap="wrap" gap="xs">
               <Text size="sm">
                 Archiving is off. When it is on, every hour of traces is kept in a compressed file after the live store
@@ -261,7 +261,7 @@ function SegmentTable({ segments, showNode, onViewHour }: SegmentTableProps) {
               {(i === 0 || day(segments[i - 1].periodStart) !== day(s.periodStart)) && (
                 <Table.Tr>
                   <Table.Td colSpan={showNode ? 7 : 6} bg="var(--mantine-color-default-hover)">
-                    <Text size="xs" fw={700}>{day(s.periodStart)}</Text>
+                    <Text size="xs" fw={600}>{day(s.periodStart)}</Text>
                   </Table.Td>
                 </Table.Tr>
               )}

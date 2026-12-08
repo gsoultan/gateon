@@ -20,7 +20,7 @@ test.describe('RBAC: Viewer', () => {
 
   test('can see security hub', async ({ page }) => {
     await page.goto('/security', { timeout: 60000 });
-    await expect(page.getByRole('heading', { name: 'Security', level: 2 })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible({ timeout: 30000 });
   });
 
   test('cannot manage WAF rules or users', async ({ page }) => {

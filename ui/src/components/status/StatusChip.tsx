@@ -25,11 +25,11 @@ export function StatusChip({ state, label, reason, size = "sm", ...rest }: Statu
   const badge = (
     <Badge
       size={size}
-      radius="sm"
+      radius="xl"
       color={chip.color}
       variant={chip.variant}
       aria-label={reason ? `${text}: ${reason}` : text}
-      styles={{ root: { textTransform: "none", fontWeight: 600, letterSpacing: 0 } }}
+      styles={{ root: { textTransform: "none", fontWeight: 500, letterSpacing: 0 } }}
       leftSection={
         <span
           aria-hidden="true"

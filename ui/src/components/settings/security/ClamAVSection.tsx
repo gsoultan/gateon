@@ -61,7 +61,7 @@ export function ClamAVSection({
                   <Button 
                     variant="white" 
                     size="xs" 
-                    leftSection={installing ? <Loader size={14} color="blue" /> : <IconDownload size={14} />}
+                    leftSection={installing ? <Loader size={14} color="brand" /> : <IconDownload size={14} />}
                     rightSection={<IconChevronDown size={14} />}
                     disabled={installing}
                   >

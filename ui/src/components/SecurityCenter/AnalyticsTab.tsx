@@ -60,7 +60,7 @@ export function AnalyticsTab({ metrics, trendData, countryData, threatTypeData, 
             <Title order={4}>Attack Trends ({rangeLabel})</Title>
             <Text size="xs" c="dimmed">Threats recorded per hour, or per day for longer ranges, within what the store retains.</Text>
           </Stack>
-          <ThemeIcon variant="light" color="blue">
+          <ThemeIcon variant="light" color="gray">
             <IconActivity size={18} />
           </ThemeIcon>
         </Group>
@@ -134,7 +134,7 @@ export function AnalyticsTab({ metrics, trendData, countryData, threatTypeData, 
                         <Box w={10} h={10} style={{ borderRadius: '50%', backgroundColor: `var(--mantine-color-${baseColor}-${shade})` }} />
                         <Text size="xs" fw={500}>{item.name}</Text>
                       </Group>
-                      <Text size="xs" fw={700}>{item.value}</Text>
+                      <Text size="xs" fw={600}>{item.value}</Text>
                     </Group>
                   );
                 })}
@@ -171,7 +171,7 @@ export function AnalyticsTab({ metrics, trendData, countryData, threatTypeData, 
                         <Group gap="sm">
                           <Avatar size="sm" radius="xl" color="red"><IconMapPin size={14} /></Avatar>
                           <Stack gap={0}>
-                            <Text size="sm" fw={700}>{s.label}</Text>
+                            <Text size="sm" fw={600}>{s.label}</Text>
                             <Text size="xs" c="dimmed">ASN: {s.subtext || 'Unknown'}</Text>
                           </Stack>
                         </Group>
@@ -217,8 +217,8 @@ export function AnalyticsTab({ metrics, trendData, countryData, threatTypeData, 
                     <Table.Tr key={s.ip}>
                       <Table.Td>
                         <Group gap="sm">
-                          <ThemeIcon size="sm" radius="xl" color="teal" variant="light"><IconCpu size={14} /></ThemeIcon>
-                          <Text size="sm" fw={700} ff="monospace">{s.ip}</Text>
+                          <ThemeIcon size="sm" radius="xl" color="gray" variant="light"><IconCpu size={14} /></ThemeIcon>
+                          <Text size="sm" fw={600} ff="monospace">{s.ip}</Text>
                         </Group>
                       </Table.Td>
                       <Table.Td ta="right">
@@ -262,7 +262,7 @@ export function AnalyticsTab({ metrics, trendData, countryData, threatTypeData, 
                         <IconTarget size={14} />
                       </ThemeIcon>
                       <Stack gap={0}>
-                        <Text size="sm" fw={700} ff="monospace">{h.network}</Text>
+                        <Text size="sm" fw={600} ff="monospace">{h.network}</Text>
                         <Text size="xs" c="dimmed">{h.count} threats</Text>
                       </Stack>
                     </Group>

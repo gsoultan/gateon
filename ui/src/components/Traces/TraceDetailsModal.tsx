@@ -49,7 +49,7 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
   } = useTrace(traceId || undefined, timestamp || undefined);
 
   return (
-    <Modal opened={opened} onClose={onClose} title={<Text fw={700}>Trace Details</Text>} size="lg">
+    <Modal opened={opened} onClose={onClose} title={<Text fw={600}>Trace Details</Text>} size="lg">
       {isError && !isNotFound(error) ? (
         <QueryError error={error} what="this trace" onRetry={() => refetch()} />
       ) : isFullTraceLoading ? (
@@ -67,21 +67,21 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
         <Stack gap="md">
           <Paper withBorder p="sm" bg="light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-6))">
             <Group justify="space-between">
-              <Text size="sm" fw={700} c="dimmed">TRACE ID</Text>
-              <Code color="blue" variant="light">{fullTrace.id}</Code>
+              <Text size="sm" fw={600} c="dimmed">TRACE ID</Text>
+              <Code>{fullTrace.id}</Code>
             </Group>
           </Paper>
 
           <Grid columns={2}>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">METHOD</Text>
-                <Badge variant="filled" color="blue">{fullTrace.method || "N/A"}</Badge>
+                <Text size="xs" fw={600} c="dimmed">METHOD</Text>
+                <Badge variant="filled" color="brand">{fullTrace.method || "N/A"}</Badge>
               </Stack>
             </Grid.Col>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">STATUS</Text>
+                <Text size="xs" fw={600} c="dimmed">STATUS</Text>
                 <Badge 
                   variant="filled" 
                   color={getStatusColor(fullTrace.status)}
@@ -93,7 +93,7 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
           </Grid>
 
           <Stack gap={4}>
-            <Text size="xs" fw={700} c="dimmed">REQUEST URI</Text>
+            <Text size="xs" fw={600} c="dimmed">REQUEST URI</Text>
             <Paper withBorder p="xs" bg="light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-6))">
               <Text size="sm" style={{ wordBreak: 'break-all' }}>
                 {fullTrace.requestUri || fullTrace.path}
@@ -106,13 +106,13 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
           <Grid columns={2}>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">SOURCE IP</Text>
+                <Text size="xs" fw={600} c="dimmed">SOURCE IP</Text>
                 <Text size="sm" ff="monospace">{fullTrace.sourceIp || "-"}</Text>
               </Stack>
             </Grid.Col>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">DURATION</Text>
+                <Text size="xs" fw={600} c="dimmed">DURATION</Text>
                 <Text size="sm">{safeToFixed(fullTrace.durationMs, 3)} ms</Text>
               </Stack>
             </Grid.Col>
@@ -120,7 +120,7 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
 
           {fullTrace.reputation !== undefined && (
             <Stack gap={4}>
-              <Text size="xs" fw={700} c="dimmed">TRUST SCORE</Text>
+              <Text size="xs" fw={600} c="dimmed">TRUST SCORE</Text>
               <Badge
                 variant="light"
                 size="lg"
@@ -131,30 +131,30 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
             </Stack>
           )}
 
-          <Divider label="TIMING BREAKDOWN" labelPosition="center" />
+          <Divider label="Timing breakdown" labelPosition="center" />
 
           <Grid columns={4}>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">ENTRYPOINT</Text>
+                <Text size="xs" fw={600} c="dimmed">ENTRYPOINT</Text>
                 <Text size="sm">{safeToFixed(fullTrace.entrypointDelayMs, 3)} ms</Text>
               </Stack>
             </Grid.Col>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">ROUTING</Text>
+                <Text size="xs" fw={600} c="dimmed">ROUTING</Text>
                 <Text size="sm">{safeToFixed(fullTrace.routeDelayMs, 3)} ms</Text>
               </Stack>
             </Grid.Col>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">MIDDLEWARE</Text>
+                <Text size="xs" fw={600} c="dimmed">MIDDLEWARE</Text>
                 <Text size="sm">{safeToFixed(fullTrace.middlewareDelayMs, 3)} ms</Text>
               </Stack>
             </Grid.Col>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">SERVICE</Text>
+                <Text size="xs" fw={600} c="dimmed">SERVICE</Text>
                 <Text size="sm">{safeToFixed(fullTrace.serviceDelayMs, 3)} ms</Text>
               </Stack>
             </Grid.Col>
@@ -163,7 +163,7 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
           <Divider />
 
           <Stack gap={4}>
-            <Text size="xs" fw={700} c="dimmed">USER AGENT</Text>
+            <Text size="xs" fw={600} c="dimmed">USER AGENT</Text>
             <Text size="sm" c="dimmed" style={{ wordBreak: 'break-all' }}>
               {fullTrace.userAgent || "N/A"}
             </Text>
@@ -172,27 +172,27 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
           <Grid columns={2}>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">TLS JA4 FINGERPRINT</Text>
+                <Text size="xs" fw={600} c="dimmed">TLS JA4 FINGERPRINT</Text>
                 <Text size="xs" ff="monospace" c="dimmed">{fullTrace.ja4 || "N/A"}</Text>
               </Stack>
             </Grid.Col>
             <Grid.Col span={1}>
               <Stack gap={4}>
-                <Text size="xs" fw={700} c="dimmed">HTTP JA4H FINGERPRINT</Text>
+                <Text size="xs" fw={600} c="dimmed">HTTP JA4H FINGERPRINT</Text>
                 <Text size="xs" ff="monospace" c="dimmed">{fullTrace.ja4h || "N/A"}</Text>
               </Stack>
             </Grid.Col>
           </Grid>
 
           <Stack gap={4}>
-            <Text size="xs" fw={700} c="dimmed">REFERER</Text>
+            <Text size="xs" fw={600} c="dimmed">REFERER</Text>
             <Text size="sm" c="dimmed" style={{ wordBreak: 'break-all' }}>
               {fullTrace.referer || "N/A"}
             </Text>
           </Stack>
 
           <Stack gap={4}>
-            <Text size="xs" fw={700} c="dimmed">TIMESTAMP</Text>
+            <Text size="xs" fw={600} c="dimmed">TIMESTAMP</Text>
             <Text size="sm">{new Date(fullTrace.timestamp).toLocaleString()}</Text>
           </Stack>
 
@@ -200,7 +200,7 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
             <Paper withBorder p="sm" radius="md" style={{ borderLeft: '4px solid var(--mantine-color-blue-6)', backgroundColor: 'light-dark(var(--mantine-color-blue-0), rgba(34, 139, 230, 0.1))' }}>
               <Group gap="xs" mb={4}>
                 <IconInfoCircle size={16} color="var(--mantine-color-blue-6)" />
-                <Text size="sm" fw={700} c="blue.7">SMART RECOMMENDATION</Text>
+                <Text size="sm" fw={600} c="blue.7">SMART RECOMMENDATION</Text>
               </Group>
               <Text size="sm" c="blue.9" fw={500}>{fullTrace.recommendation}</Text>
             </Paper>
@@ -210,12 +210,12 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
 
           {fullTrace.requestHeaders && Object.keys(fullTrace.requestHeaders).length > 0 && (
             <Stack gap={4}>
-              <Text size="xs" fw={700} c="dimmed">REQUEST HEADERS</Text>
+              <Text size="xs" fw={600} c="dimmed">REQUEST HEADERS</Text>
               <Paper withBorder p="xs" bg="light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-6))">
                 <Stack gap={2}>
                   {Object.entries(fullTrace.requestHeaders || {}).map(([key, value]) => (
                     <Group key={key} gap="xs" wrap="nowrap" align="flex-start">
-                      <Text size="xs" fw={700} style={{ minWidth: 120 }}>{key}:</Text>
+                      <Text size="xs" fw={600} style={{ minWidth: 120 }}>{key}:</Text>
                       <Text size="xs" style={{ wordBreak: 'break-all' }}>{value}</Text>
                     </Group>
                   ))}
@@ -226,7 +226,7 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
 
           {fullTrace.requestBody && (
             <Stack gap={4}>
-              <Text size="xs" fw={700} c="dimmed">REQUEST BODY</Text>
+              <Text size="xs" fw={600} c="dimmed">REQUEST BODY</Text>
               <ScrollArea.Autosize mah={200}>
                 <Code block style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                   {fullTrace.requestBody}
@@ -237,12 +237,12 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
 
           {fullTrace.responseHeaders && Object.keys(fullTrace.responseHeaders).length > 0 && (
             <Stack gap={4}>
-              <Text size="xs" fw={700} c="dimmed">RESPONSE HEADERS</Text>
+              <Text size="xs" fw={600} c="dimmed">RESPONSE HEADERS</Text>
               <Paper withBorder p="xs" bg="light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-6))">
                 <Stack gap={2}>
                   {Object.entries(fullTrace.responseHeaders || {}).map(([key, value]) => (
                     <Group key={key} gap="xs" wrap="nowrap" align="flex-start">
-                      <Text size="xs" fw={700} style={{ minWidth: 120 }}>{key}:</Text>
+                      <Text size="xs" fw={600} style={{ minWidth: 120 }}>{key}:</Text>
                       <Text size="xs" style={{ wordBreak: 'break-all' }}>{value}</Text>
                     </Group>
                   ))}
@@ -253,7 +253,7 @@ export default function TraceDetailsModal({ traceId, timestamp, opened, onClose 
 
           {fullTrace.responseBody && (
             <Stack gap={4}>
-              <Text size="xs" fw={700} c="dimmed">RESPONSE BODY</Text>
+              <Text size="xs" fw={600} c="dimmed">RESPONSE BODY</Text>
               <ScrollArea.Autosize mah={200}>
                 <Code block style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                   {fullTrace.responseBody}
