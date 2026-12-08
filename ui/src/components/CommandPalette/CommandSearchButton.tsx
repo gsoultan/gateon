@@ -6,56 +6,51 @@ import { useOs } from "@mantine/hooks";
 import { IconSearch } from "@tabler/icons-react";
 import { useCommandPalette } from "./CommandPalette";
 
+interface CommandSearchButtonProps {
+  /** Icon only: the collapsed sidebar and the phone's top bar. */
+  compact?: boolean;
+}
+
 /**
- * CommandSearchButton is the header affordance that opens the ⌘K palette. On
- * wide screens it shows a search box with the platform shortcut hint; on small
- * screens it collapses to an icon-only button.
+ * Opens the ⌘K palette. In the sidebar it is a full-width search field with
+ * the platform's shortcut; collapsed, or on a phone, it is an icon.
  */
-export function CommandSearchButton() {
+export function CommandSearchButton({ compact = false }: CommandSearchButtonProps) {
   const { open } = useCommandPalette();
   const os = useOs();
   const modKey = os === "macos" ? "⌘" : "Ctrl";
 
-  return (
-    <>
-      <UnstyledButton
-        onClick={open}
-        visibleFrom="md"
-        aria-label="Open command palette"
-        px="sm"
-        py={6}
-        style={{
-          borderRadius: "var(--mantine-radius-md)",
-          border: "1px solid var(--mantine-color-default-border)",
-          backgroundColor: "var(--mantine-color-default)",
-          minWidth: 220,
-        }}
-      >
-        <Group justify="space-between" wrap="nowrap" gap="sm">
-          <Group gap={6} wrap="nowrap">
-            <IconSearch size={16} />
-            <Text size="sm" c="dimmed">
-              Search…
-            </Text>
-          </Group>
-          <Group gap={4} wrap="nowrap">
-            <Kbd>{modKey}</Kbd>
-            <Kbd>K</Kbd>
-          </Group>
-        </Group>
-      </UnstyledButton>
-      <Tooltip label="Search (⌘K)">
-        <ActionIcon
-          onClick={open}
-          hiddenFrom="md"
-          variant="default"
-          size="md"
-          radius="md"
-          aria-label="Open command palette"
-        >
-          <IconSearch size={18} />
+  if (compact) {
+    return (
+      <Tooltip label={`Search (${modKey} K)`} position="right">
+        <ActionIcon onClick={open} variant="default" size="lg" radius="md" aria-label="Open command palette" style={{ alignSelf: "center" }}>
+          <IconSearch size={16} />
         </ActionIcon>
       </Tooltip>
-    </>
+    );
+  }
+  return (
+    <UnstyledButton
+      onClick={open}
+      aria-label="Open command palette"
+      px={10}
+      h={34}
+      w="100%"
+      style={{
+        borderRadius: "var(--mantine-radius-md)",
+        border: "1px solid var(--mantine-color-default-border)",
+        backgroundColor: "var(--mantine-color-body)",
+      }}
+    >
+      <Group justify="space-between" wrap="nowrap" gap="sm">
+        <Group gap={8} wrap="nowrap">
+          <IconSearch size={15} color="var(--mantine-color-dimmed)" />
+          <Text size="sm" c="dimmed">
+            Search or jump to
+          </Text>
+        </Group>
+        <Kbd size="xs">{modKey} K</Kbd>
+      </Group>
+    </UnstyledButton>
   );
 }

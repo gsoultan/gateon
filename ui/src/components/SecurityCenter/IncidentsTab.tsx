@@ -61,7 +61,7 @@ function PostureStatusCards() {
       <Card withBorder radius="md" padding="md">
         <Group justify="space-between" wrap="nowrap">
           <Stack gap={2}>
-            <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+            <Text size="xs" c="dimmed" fw={700}>
               WAF
             </Text>
             <Tooltip label={waf.detail} multiline w={280}>
@@ -79,7 +79,7 @@ function PostureStatusCards() {
       <Card withBorder radius="md" padding="md">
         <Group justify="space-between" wrap="nowrap">
           <Stack gap={2}>
-            <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+            <Text size="xs" c="dimmed" fw={700}>
               Signature engine
             </Text>
             <Tooltip label={sig.detail} multiline w={280}>
@@ -97,7 +97,7 @@ function PostureStatusCards() {
       <Card withBorder radius="md" padding="md">
         <Group justify="space-between" wrap="nowrap">
           <Stack gap={2}>
-            <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+            <Text size="xs" c="dimmed" fw={700}>
               SIEM export
             </Text>
             {siem.enabled ? (
@@ -133,7 +133,7 @@ function PostureStatusCards() {
           <Card withBorder radius="md" padding="md">
             <Group justify="space-between" wrap="nowrap">
               <Stack gap={2}>
-                <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+                <Text size="xs" c="dimmed" fw={700}>
                   ClamAV
                 </Text>
                 <Badge color={color} variant="light">

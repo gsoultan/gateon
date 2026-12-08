@@ -185,7 +185,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
         <Paper withBorder p="md" radius="md" bg="var(--mantine-color-default-hover)">
           <Group justify="space-between" align="flex-start" wrap="nowrap">
             <Stack gap={4}>
-              <Text size="xs" c="dimmed" fw={700} tt="uppercase">
+              <Text size="xs" c="dimmed" fw={700}>
                 Incident Type
               </Text>
               <Group gap="xs">

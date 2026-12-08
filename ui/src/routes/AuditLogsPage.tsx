@@ -437,11 +437,11 @@ export default function AuditLogsPage() {
           <Stack gap="md">
             <Group justify="space-between">
               <Stack gap={0}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Action</Text>
+                <Text size="xs" c="dimmed" fw={700}>Action</Text>
                 <Badge color={getActionColor(selectedLog.action)} size="lg">{selectedLog.action}</Badge>
               </Stack>
               <Stack gap={0} align="flex-end">
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Timestamp</Text>
+                <Text size="xs" c="dimmed" fw={700}>Timestamp</Text>
                 <Text size="sm" fw={500}>{formatTimestamp(selectedLog.timestamp)}</Text>
               </Stack>
             </Group>
@@ -450,15 +450,15 @@ export default function AuditLogsPage() {
 
             <Grid gap="md">
               <Grid.Col span={6}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>User ID</Text>
+                <Text size="xs" c="dimmed" fw={700}>User ID</Text>
                 <Text size="sm">{selectedLog.userId}</Text>
               </Grid.Col>
               <Grid.Col span={6}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>IP Address</Text>
+                <Text size="xs" c="dimmed" fw={700}>IP Address</Text>
                 <Text size="sm">{selectedLog.ipAddress}</Text>
               </Grid.Col>
               <Grid.Col span={12}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Resource</Text>
+                <Text size="xs" c="dimmed" fw={700}>Resource</Text>
                 <Code block style={{ fontSize: '11px' }}>{selectedLog.resource}</Code>
               </Grid.Col>
             </Grid>
@@ -466,7 +466,7 @@ export default function AuditLogsPage() {
             <Divider />
 
             <Stack gap={4}>
-              <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Details</Text>
+              <Text size="xs" c="dimmed" fw={700}>Details</Text>
               <ScrollArea.Autosize mah={200} type="always">
                 <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{selectedLog.details}</Text>
               </ScrollArea.Autosize>
@@ -474,7 +474,7 @@ export default function AuditLogsPage() {
 
             {selectedLog.signature && (
               <Box p="xs" bg="var(--mantine-color-gray-0)" style={{ borderRadius: 'var(--mantine-radius-sm)' }}>
-                <Text size="xs" c="dimmed" tt="uppercase" fw={700} mb={4}>HMAC Signature</Text>
+                <Text size="xs" c="dimmed" fw={700} mb={4}>HMAC Signature</Text>
                 <Code style={{ fontSize: '10px', wordBreak: 'break-all' }}>{selectedLog.signature}</Code>
               </Box>
             )}

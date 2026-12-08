@@ -91,7 +91,7 @@ export function SecurityPostureCard({ posture, isLoading, error }: {
     <Card withBorder radius="md" p="md" className="hover:shadow-lg transition-all duration-300">
       <Group justify="space-between">
         <Stack gap={0}>
-          <Text size="xs" c="dimmed" fw={700} tt="uppercase">Security Posture</Text>
+          <Text size="xs" c="dimmed" fw={700}>Security Posture</Text>
           {isLoading ? (
             <Skeleton height={28} width={60} mt={4} />
           ) : score ? (
@@ -142,7 +142,7 @@ function ReputationCard() {
     <Card withBorder radius="md" p="md" className="hover:shadow-lg transition-all duration-300">
       <Group justify="space-between">
         <Stack gap={0}>
-          <Text size="xs" c="dimmed" fw={700} tt="uppercase">Client Reputation</Text>
+          <Text size="xs" c="dimmed" fw={700}>Client Reputation</Text>
           {isLoading ? (
             <Skeleton height={28} width={80} mt={4} />
           ) : view ? (
@@ -363,7 +363,7 @@ export function OverviewTab({
         <Card withBorder radius="md" p="md" className="hover:shadow-lg transition-all duration-300">
           <Group justify="space-between">
             <Stack gap={0}>
-              <Text size="xs" c="dimmed" fw={700} tt="uppercase">Kernel Protection</Text>
+              <Text size="xs" c="dimmed" fw={700}>Kernel Protection</Text>
               <Title order={3}>{posture?.ebpf?.attached ? 'Active' : 'Inactive'}</Title>
             </Stack>
             <ThemeIcon color={posture?.ebpf?.attached ? 'teal' : 'gray'} variant="light" size="lg" radius="md">
@@ -378,7 +378,7 @@ export function OverviewTab({
         <Card withBorder radius="md" p="md" className="hover:shadow-lg transition-all duration-300">
           <Group justify="space-between">
             <Stack gap={0}>
-              <Text size="xs" c="dimmed" fw={700} tt="uppercase">Mitigated Today</Text>
+              <Text size="xs" c="dimmed" fw={700}>Mitigated Today</Text>
               <AnimatedTitle value={metrics?.security?.mitigatedToday ?? 0} />
             </Stack>
             <ThemeIcon color="teal" variant="light" size="lg" radius="md">

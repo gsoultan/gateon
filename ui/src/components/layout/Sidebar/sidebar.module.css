@@ -1,0 +1,84 @@
+/* Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+   SPDX-License-Identifier: MIT */
+
+/*
+ * The sidebar sits on the canvas, the same colour as the margin around the
+ * page panel, so the page is the only raised surface on screen.
+ */
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 12px 8px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 6px;
+  color: var(--mantine-color-text);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.brand img {
+  display: block;
+}
+.navArea {
+  padding: 4px 12px 8px;
+}
+.sectionTitle {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mantine-color-dimmed);
+  padding: 0 10px;
+  margin: 16px 0 4px;
+}
+.link {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--mantine-radius-md);
+  font-size: 13.5px;
+  color: var(--mantine-color-dimmed);
+  background: transparent;
+}
+.link:hover {
+  background-color: var(--gateon-hover);
+  color: var(--mantine-color-text);
+}
+.link[data-active],
+.link[data-active]:hover {
+  background-color: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--mantine-color-default-border);
+}
+.link [class*="NavLink-label"] {
+  font-weight: inherit;
+}
+.linkIcon {
+  margin-right: 10px;
+}
+.linkCollapsed {
+  justify-content: center;
+  padding: 0;
+}
+.linkCollapsed .linkIcon {
+  margin-right: 0;
+}
+.footer {
+  padding: 10px 12px 14px;
+}
+.account {
+  padding-top: 10px;
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+.accountLink {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: inherit;
+  text-decoration: none;
+}

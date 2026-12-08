@@ -220,7 +220,7 @@ function CommandList({ commands, activeIndex, onHover, onSelect }: CommandListPr
         return (
           <Box key={cmd.id}>
             {showHeader && (
-              <Text size="xs" fw={700} c="dimmed" px="sm" pt="xs" pb={4} tt="uppercase">
+              <Text size="xs" fw={700} c="dimmed" px="sm" pt="xs" pb={4}>
                 {cmd.group}
               </Text>
             )}
