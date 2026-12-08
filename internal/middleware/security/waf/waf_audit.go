@@ -7,16 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gsoultan/gateon/internal/config"
 	"github.com/gsoultan/gateon/internal/logger"
 	"github.com/gsoultan/gateon/internal/middleware/kind"
+	"github.com/gsoultan/gateon/internal/middleware/security/waf/auditfile"
 	"github.com/gsoultan/gateon/internal/security/redact"
 	"github.com/gsoultan/gwaf"
 	"github.com/gsoultan/gwaf/types"
@@ -107,16 +109,32 @@ type auditException struct {
 // both is how a log becomes an injection vector of its own.
 const maxMatchedBytes = 256
 
-// auditLog appends WAF decisions to a file.
+// auditLog appends WAF decisions to a size-bounded file (auditfile).
 //
-// Writes are serialised through a mutex rather than a channel: the volume is
-// bounded by the number of requests that actually match a rule, which on
-// ordinary traffic is a rounding error, and a channel would add a goroutine and
-// a queue whose overflow behaviour would then have to be designed.
+// Writes are serialised through the file's mutex rather than a channel: the
+// volume is bounded by the number of requests that actually match a rule,
+// which on ordinary traffic is a rounding error, and a channel would add a
+// goroutine and a queue whose overflow behaviour would then have to be
+// designed. That holds only while relevantOnly is set, which is why it is
+// the default (ADR 0112): with it off, every request takes the lock and a
+// write(2).
 type auditLog struct {
-	mu           sync.Mutex
-	file         *os.File
+	file         *auditfile.File
 	relevantOnly bool
+}
+
+// envAuditLogMaxMB overrides the tier's WAFAuditLogMaxBytes, in MiB; 0 lifts
+// the bound.
+const envAuditLogMaxMB = "GATEON_WAF_AUDIT_LOG_MAX_MB"
+
+// auditLogLimit is the most bytes one WAF audit log and its rotated
+// generation may hold together: GATEON_WAF_AUDIT_LOG_MAX_MB when it is a
+// non-negative integer, else the profile's WAFAuditLogMaxBytes.
+func auditLogLimit() int64 {
+	if n, err := strconv.ParseInt(strings.TrimSpace(os.Getenv(envAuditLogMaxMB)), 10, 64); err == nil && n >= 0 {
+		return n << 20
+	}
+	return config.CurrentTierDefaults().WAFAuditLogMaxBytes
 }
 
 // The audit log records no header or argument *values*, only rule identity,
@@ -150,16 +168,29 @@ func newAuditLog(cfg WAFConfig) (*auditLog, error) {
 	if err := ensureAuditLogFile(path); err != nil {
 		return nil, err
 	}
-	// 0600, not 0640. This file is captured attack traffic — request paths,
-	// headers and matched payloads — so group-readable is a wider audience
-	// than it needs. The process writes and reads it as the same user.
-	// #nosec G304 -- the audit log path is operator configuration, not request
-	// input; ensureAuditLogFile creates it under that configured directory.
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	// 0600, not 0640 (auditfile): this file is captured attack traffic --
+	// request paths, headers and matched payloads -- so group-readable is a
+	// wider audience than it needs.
+	f, err := openBoundedAuditLog(auditfile.OSDir{}, path, nil)
 	if err != nil {
-		return nil, fmt.Errorf("open audit log %q: %w", path, err)
+		return nil, err
 	}
 	return &auditLog{file: f, relevantOnly: cfg.AuditLogRelevantOnly}, nil
+}
+
+// openBoundedAuditLog opens name in dir under the profile's bound, and says
+// so when an existing log had to be cut down to fit it.
+func openBoundedAuditLog(dir auditfile.Dir, name string, closer io.Closer) (*auditfile.File, error) {
+	f, dropped, err := auditfile.Open(dir, name, auditfile.Options{Limit: auditLogLimit(), Closer: closer})
+	if err != nil {
+		return nil, err
+	}
+	if dropped > 0 {
+		logger.L.LogWarn("WAF audit log was over its size bound; kept its newest part as "+
+			name+auditfile.RotatedSuffix+" and dropped the rest (ADR 0112)",
+			"log", name, "dropped_bytes", dropped, "limit_bytes", auditLogLimit())
+	}
+	return f, nil
 }
 
 // record writes one decision.
@@ -205,8 +236,6 @@ func (a *auditLog) record(d gwaf.Decision, matches []gwaf.Match, o wafObservatio
 		return
 	}
 
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	if _, err := a.file.Write(append(line, '\n')); err != nil {
 		logger.L.LogWarn("could not write the WAF audit log", "error", err)
 	}
@@ -217,8 +246,6 @@ func (a *auditLog) Close() error {
 	if a == nil || a.file == nil {
 		return nil
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	return a.file.Close()
 }
 
@@ -321,7 +348,7 @@ func confineRouteAuditLog(c *WAFConfig, own string) {
 // openConfinedAuditLog opens path, a file under auditLogDir, through an
 // os.Root on that directory, so neither a ".." nor a symlink -- in a parent
 // or in the file itself -- reaches outside it.
-func openConfinedAuditLog(path string) (*os.File, error) {
+func openConfinedAuditLog(path string) (*auditfile.File, error) {
 	base := auditLogDir()
 	rel, err := routeAuditLogPath(path)
 	if err != nil {
@@ -334,16 +361,18 @@ func openConfinedAuditLog(path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open audit log dir %q: %w", base, err)
 	}
-	defer root.Close()
 	if dir := filepath.Dir(rel); dir != "." {
 		if err := root.MkdirAll(dir, 0o750); err != nil {
+			_ = root.Close()
 			return nil, fmt.Errorf("create audit log dir %q: %w", dir, err)
 		}
 	}
-	// 0600 for the reason newAuditLog gives: this is captured attack traffic.
-	f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	// The root stays open for the log's life: rotation renames through it, so
+	// a symlink planted later cannot redirect the rotated generation either.
+	f, err := openBoundedAuditLog(root, rel, root)
 	if err != nil {
-		return nil, fmt.Errorf("open audit log %q: %w", rel, err)
+		_ = root.Close()
+		return nil, err
 	}
 	return f, nil
 }

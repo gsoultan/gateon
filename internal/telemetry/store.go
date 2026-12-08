@@ -1089,6 +1089,32 @@ func ensureIncrementalAutoVacuum(ctx context.Context, database *sql.DB) error {
 	return nil
 }
 
+// traceBlockSize is the uncompressed size of one block of the trace store.
+//
+// The open used to say traces were compressed with zstd, and nothing set a
+// compression: they were Snappy in Pebble's default 4 KiB blocks, about three
+// traces a block, so the compressor saw too little to find what repeats
+// between traces -- the same headers, routes and user agents. Measured on
+// 200,000 traces (ADR 0113): 517 bytes a trace on disk then, 258 in 32 KiB
+// blocks, so the same TraceStoreMaxBytes holds twice the history. Larger
+// blocks also cost less CPU to write and to scan; a point read of one trace
+// decodes 32 KiB instead of 4, about 21 us against 13.
+const traceBlockSize = 32 << 10
+
+// traceLevels is the trace store's level options: Snappy in traceBlockSize
+// blocks. One entry, as Pebble's default is: Options.Level applies the last
+// entry to every deeper level and doubles its target file size each time, so
+// file sizes stay what they were.
+//
+// Not zstd, though it is smaller still (174 bytes a trace): in this CGO-free
+// build Pebble v1.1.5 decodes zstd through a path that fails reads with
+// "decompressed into unexpected buffer" and panics releasing its buffer pool.
+// The trace budget's own tests found it, and the previous release, which
+// carries the same Pebble, could not have read those tables on a rollback.
+func traceLevels() []pebble.LevelOptions {
+	return []pebble.LevelOptions{{BlockSize: traceBlockSize, Compression: pebble.SnappyCompression}}
+}
+
 func initStore(databaseURL string, retentionDays int) error {
 	database, dialect, err := db.Open(databaseURL)
 	if err != nil {
@@ -1111,9 +1137,9 @@ func initStore(databaseURL string, retentionDays int) error {
 	// every local account to read.
 	_ = os.MkdirAll(pebbleDir, 0o750)
 	// Size Pebble's in-memory structures by resource profile (default Pebble uses
-	// an 8 MiB cache + generous memtables) and compress trace blobs with Zstd
-	// (Pebble defaults to Snappy) for a smaller on-disk trace footprint. The cache
-	// is created with refcount 1; Open takes its own ref, so we drop ours after.
+	// an 8 MiB cache + generous memtables) and write traces in large blocks
+	// (traceLevels). The cache is created with refcount 1; Open takes
+	// its own ref, so we drop ours after.
 	td := config.CurrentTierDefaults()
 	cache := pebble.NewCache(td.PebbleCacheBytes)
 	defer cache.Unref()
@@ -1121,6 +1147,7 @@ func initStore(databaseURL string, retentionDays int) error {
 		Cache:        cache,
 		MemTableSize: uint64(td.PebbleMemTableBytes),
 		MaxOpenFiles: td.PebbleMaxOpenFiles,
+		Levels:       traceLevels(),
 	}
 	guard := tracebudget.NewGuard(pebbleDir, td.PebbleMemTableBytes)
 	guard.Configure(pebbleOpts)
