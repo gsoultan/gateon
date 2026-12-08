@@ -37,14 +37,14 @@ async function freshPage(browser: Browser): Promise<Page> {
 
 async function submitPassword(page: Page) {
   await page.goto('/login');
-  await page.getByPlaceholder('Enter your username').fill(USER);
-  await page.getByPlaceholder('••••••••').fill(PASSWORD);
-  await page.getByRole('button', { name: /Continue to Dashboard/i }).click();
+  await page.getByRole('textbox', { name: 'Username' }).fill(USER);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
 /** Submits the code and returns the body the page sent to the second step. */
 async function submitCode(page: Page, code: string, button: RegExp) {
-  await page.getByLabel('Verification Code').fill(code);
+  await page.getByLabel('Verification code').fill(code);
   const sent = page.waitForRequest((r) => new URL(r.url()).pathname === '/v1/auth/2fa/verify');
   await page.getByRole('button', { name: button }).click();
   return (await sent).postDataJSON() as { id?: string; code?: string; challenge?: string };
@@ -90,7 +90,7 @@ test.describe('two-factor sign-in', () => {
     secret = (await page.getByText('Or enter this secret manually').locator('code').innerText()).trim();
     expect(secret).toMatch(/^[A-Z2-7]+=*$/);
 
-    const sent = await submitCode(page, await nextCode(USER, secret), /Verify & Enable/);
+    const sent = await submitCode(page, await nextCode(USER, secret), /Verify and turn on/);
     expect(sent.challenge ?? '', 'the enrolment step carried no challenge').toMatch(/^v4\.local\./);
     userId = sent.id ?? '';
     await expectSignedInWithoutStoredChallenge(page);
@@ -101,9 +101,9 @@ test.describe('two-factor sign-in', () => {
     test.skip(!secret, 'needs the enrolment above');
     const page = await freshPage(browser);
     await submitPassword(page);
-    await expect(page.getByLabel('Verification Code')).toBeVisible();
+    await expect(page.getByLabel('Verification code')).toBeVisible();
 
-    const sent = await submitCode(page, await nextCode(USER, secret), /Verify & Sign in/);
+    const sent = await submitCode(page, await nextCode(USER, secret), /Verify and sign in/);
     expect(sent.challenge ?? '', 'the code step carried no challenge').toMatch(/^v4\.local\./);
     await expectSignedInWithoutStoredChallenge(page);
     await page.context().close();

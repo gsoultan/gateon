@@ -30,8 +30,8 @@ test.describe('RBAC: Operator', () => {
     // the REST middleware), so what an operator can see is the stream
     // connecting and delivering lines, not the page shell.
     await page.goto('/logs', { timeout: 60000 });
-    const card = page.locator('.mantine-Card-root').filter({ has: page.getByRole('heading', { name: 'Live Logs' }) });
-    await expect(card.getByText('LIVE', { exact: true }), 'the operator was refused the log stream').toBeVisible({ timeout: 30000 });
+    const card = page.locator('.mantine-Card-root').filter({ has: page.getByRole('heading', { name: 'Logs', exact: true }) });
+    await expect(card.getByText('Live', { exact: true }), 'the operator was refused the log stream').toBeVisible({ timeout: 30000 });
     await expect(card.getByText(/level=(DEBUG|INFO|WARN|ERROR)/).first()).toBeVisible({ timeout: 30000 });
   });
 

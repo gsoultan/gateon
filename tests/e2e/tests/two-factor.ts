@@ -80,26 +80,26 @@ export async function nextCode(username: string, secret: string): Promise<string
  * enrols an authenticator the first time, answers a code after that.
  */
 export async function finishSignInPage(page: Page, username: string): Promise<void> {
-  const code = page.getByLabel('Verification Code');
+  const code = page.getByLabel('Verification code');
   await expect(code).toBeVisible({ timeout: 60000 });
   if (await page.getByRole('heading', { name: 'Set Up Two-Factor' }).isVisible()) {
     const secret = (await page.getByText('Or enter this secret manually').locator('code').innerText()).trim();
     saveSecret(username, secret);
     await code.fill(await nextCode(username, secret));
-    await page.getByRole('button', { name: /Verify & Enable/ }).click();
+    await page.getByRole('button', { name: /Verify and turn on/ }).click();
     return;
   }
   const secret = loadSecret(username);
   expect(secret, `no authenticator was saved for ${username}`).not.toBe('');
   await code.fill(await nextCode(username, secret));
-  await page.getByRole('button', { name: /Verify & Sign in/ }).click();
+  await page.getByRole('button', { name: /Verify and sign in/ }).click();
 }
 
 /** Fills the login form, submits it and finishes the sign-in. */
 export async function signInPage(page: Page, username: string, password: string): Promise<void> {
-  await page.getByPlaceholder('Enter your username').fill(username);
-  await page.getByPlaceholder('••••••••').fill(password);
-  await page.getByRole('button', { name: /Continue to Dashboard/i }).click();
+  await page.getByRole('textbox', { name: 'Username' }).fill(username);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await finishSignInPage(page, username);
 }
 

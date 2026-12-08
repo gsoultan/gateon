@@ -22,9 +22,9 @@ test('a browser sign-in gets the session only as the HttpOnly cookie', async ({ 
   const loginResponse = page.waitForResponse(
     (r) => new URL(r.url()).pathname === '/v1/login' && r.request().method() === 'POST',
   );
-  await page.getByPlaceholder('Enter your username').fill('admin');
-  await page.getByPlaceholder('••••••••').fill('e2e-horse-battery-42');
-  await page.getByRole('button', { name: /Continue to Dashboard/i }).click();
+  await page.getByRole('textbox', { name: 'Username' }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill('e2e-horse-battery-42');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
   const res = await loginResponse;
   expect(res.status()).toBe(200);

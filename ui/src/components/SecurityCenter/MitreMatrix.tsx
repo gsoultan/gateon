@@ -73,13 +73,13 @@ export function MitreMatrix() {
         </Alert>
       ) : (
         <ScrollArea type="auto" offsetScrollbars>
-          <div className={classes.grid} role="table" aria-label="ATT&CK techniques by tactic">
+          <div className={classes.grid} aria-label="ATT&CK techniques by tactic">
             {columns.map((col) => (
-              <div key={col.tactic} className={classes.column} role="row" data-empty={col.techniques.length === 0 || undefined}>
-                <div className={classes.tactic} role="columnheader">
+              <section key={col.tactic} className={classes.column} aria-label={col.tactic} data-empty={col.techniques.length === 0 || undefined}>
+                <div className={classes.tactic}>
                   {col.tactic}
                 </div>
-                <Stack gap={6} role="cell">
+                <Stack gap={6}>
                   {col.techniques.length === 0 ? (
                     <Text size="xs" c="dimmed">
                       Not observed
@@ -88,7 +88,7 @@ export function MitreMatrix() {
                     col.techniques.map((t) => <TechniqueCell key={t.id} technique={t} />)
                   )}
                 </Stack>
-              </div>
+              </section>
             ))}
           </div>
         </ScrollArea>

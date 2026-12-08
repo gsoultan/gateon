@@ -63,7 +63,7 @@ test.describe('Routes', () => {
     await page.goto('/routes');
 
     // Create.
-    await page.getByRole('button', { name: 'Create Route' }).click();
+    await page.getByRole('button', { name: 'New route' }).click();
     const create = page.getByRole('dialog', { name: 'Create New Route' });
     await create.getByLabel('Friendly Name').fill(NAME);
     await create.getByRole('button', { name: 'Add first condition' }).click();
@@ -93,7 +93,7 @@ test.describe('Routes', () => {
     await page.getByRole('menuitem', { name: 'Pause' }).click();
     expect((await paused).status()).toBe(200);
     await expect(page.getByText(`"${RENAMED}" is now paused.`)).toBeVisible();
-    await expect(page.getByRole('row').filter({ hasText: RENAMED })).toContainText('PAUSED');
+    await expect(page.getByRole('row').filter({ hasText: RENAMED })).toContainText('Paused');
     await expectProxyStatus(request, 404, 'a paused route is still served');
 
     // Resume.

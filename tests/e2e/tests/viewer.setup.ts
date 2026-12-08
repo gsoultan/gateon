@@ -14,9 +14,9 @@ setup('authenticate viewer', async ({ page }) => {
   execSync('go run wait_for_port/main.go localhost:8080');
   
   await page.goto('/login');
-  await page.getByPlaceholder('Enter your username').fill('viewer');
-  await page.getByPlaceholder('••••••••').fill('e2e-horse-battery-42');
-  await page.getByRole('button', { name: /Continue to Dashboard/i }).click();
+  await page.getByRole('textbox', { name: 'Username' }).fill('viewer');
+  await page.getByLabel('Password', { exact: true }).fill('e2e-horse-battery-42');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await finishSignInPage(page, 'viewer');
 
   // Wait for dashboard to load

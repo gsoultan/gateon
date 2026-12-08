@@ -28,7 +28,7 @@ const HOSTILE = '<img src=x onerror=alert(1)>';
 const CLIENT = '203.0.113.41';
 
 function logCard(page: Page): Locator {
-  return page.locator('.mantine-Card-root').filter({ has: page.getByRole('heading', { name: 'Live Logs' }) });
+  return page.locator('.mantine-Card-root').filter({ has: page.getByRole('heading', { name: 'Logs', exact: true }) });
 }
 
 /** The access-log line for one request, found by a path fragment unique to the test. */
@@ -40,7 +40,7 @@ function accessLine(card: Locator, marker: string): Locator {
 async function openLiveLogs(page: Page): Promise<Locator> {
   await page.goto('/logs');
   const card = logCard(page);
-  await expect(card.getByText('LIVE', { exact: true }), 'the log stream never connected').toBeVisible();
+  await expect(card.getByText('Live', { exact: true }), 'the log stream never connected').toBeVisible();
   // The gateway sends its recent history first, and only after subscribing
   // this connection, so a line on screen means anything logged from now on
   // reaches this page as it happens.
@@ -104,7 +104,7 @@ test.describe('Logs page', () => {
     // Freeze the view: the dashboard's own API calls are logged too, and the
     // page keeps only the newest hundred lines.
     await card.getByRole('button', { name: 'Pause' }).click();
-    await expect(card.getByText('PAUSED', { exact: true })).toBeVisible();
+    await expect(card.getByText('Paused', { exact: true })).toBeVisible();
 
     const search = card.getByPlaceholder('Text search...');
     const status = card.getByPlaceholder('Status (e.g. 200, 5xx)');
@@ -151,10 +151,10 @@ test.describe('Logs page', () => {
     const marker = `logs-pause-${Date.now()}`;
 
     await card.getByRole('button', { name: 'Pause' }).click();
-    await expect(card.getByText('PAUSED', { exact: true })).toBeVisible();
+    await expect(card.getByText('Paused', { exact: true })).toBeVisible();
     await served(request, `/${marker}-while-paused`);
     await card.getByRole('button', { name: 'Resume' }).click();
-    await expect(card.getByText('PAUSED', { exact: true })).toHaveCount(0);
+    await expect(card.getByText('Paused', { exact: true })).toHaveCount(0);
     await served(request, `/${marker}-after-resume`);
 
     // The stream is ordered, so once the later line is here the earlier one
