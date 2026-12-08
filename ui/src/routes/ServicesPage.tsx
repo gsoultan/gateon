@@ -118,12 +118,12 @@ export default function ServicesPage() {
       <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
         <Paper p="md" radius="lg" withBorder>
           <Group>
-            <ActionIcon variant="light" color="blue" size="lg" radius="md">
+            <ActionIcon variant="light" color="brand" size="lg" radius="md">
               <IconServer size={20} />
             </ActionIcon>
             <div>
-              <Text size="xs" c="dimmed" fw={800} style={{ textTransform: 'uppercase', letterSpacing: 1 }}>Total Services</Text>
-              <Text fw={700} size="xl">{totalCount}</Text>
+              <Text size="xs" c="dimmed" fw={600}>Total Services</Text>
+              <Text fw={600} size="xl">{totalCount}</Text>
             </div>
           </Group>
         </Paper>
@@ -133,8 +133,8 @@ export default function ServicesPage() {
               <IconActivity size={20} />
             </ActionIcon>
             <div>
-              <Text size="xs" c="dimmed" fw={800} style={{ textTransform: 'uppercase', letterSpacing: 1 }}>Active Targets</Text>
-              <Text fw={700} size="xl">
+              <Text size="xs" c="dimmed" fw={600}>Active Targets</Text>
+              <Text fw={600} size="xl">
                 {data?.services?.reduce((acc, s) => acc + s.weightedTargets.length, 0) || 0}
               </Text>
             </div>
@@ -191,7 +191,7 @@ export default function ServicesPage() {
                     <Stack gap="xs">
                       <Group justify="space-between" align="flex-start">
                         <Stack gap={2}>
-                          <Text fw={700} size="sm" c="indigo.3">{s.id}</Text>
+                          <Text fw={600} size="sm" c="indigo.3">{s.id}</Text>
                           <Text size="xs" c="dimmed">{s.name}</Text>
                         </Stack>
                         <Group gap={4}>
@@ -203,7 +203,7 @@ export default function ServicesPage() {
                               </Menu.Target>
                               <Menu.Dropdown>
                                 <Menu.Item leftSection={<IconEdit size={14} />} onClick={() => handleEdit(s)}>Edit</Menu.Item>
-                                <Menu.Item leftSection={<IconRocket size={14} />} color="blue" onClick={() => handleCanary(s)}>Canary Deployment</Menu.Item>
+                                <Menu.Item leftSection={<IconRocket size={14} />} color="brand" onClick={() => handleCanary(s)}>Canary Deployment</Menu.Item>
                                 <Menu.Divider />
                                 <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => setPendingDelete(s)}>Delete</Menu.Item>
                               </Menu.Dropdown>
@@ -213,7 +213,7 @@ export default function ServicesPage() {
                       </Group>
                       
                       <Box>
-                        <Text size="xs" c="dimmed" fw={700} style={{ textTransform: 'uppercase' }}>Targets ({s.weightedTargets.length})</Text>
+                        <Text size="xs" c="dimmed" fw={600}>Targets ({s.weightedTargets.length})</Text>
                         <Stack gap={4} mt={4}>
                           {s.weightedTargets.slice(0, 3).map((t, i) => (
                             <Group key={i} gap="xs" wrap="nowrap">
@@ -287,7 +287,7 @@ export default function ServicesPage() {
                         </Table.Td>
                         <Table.Td>
                           <Stack gap={2}>
-                            <Text fw={700} size="sm" c="indigo.3">{s.id}</Text>
+                            <Text fw={600} size="sm" c="indigo.3">{s.id}</Text>
                             <Text size="xs" c="dimmed">{s.name}</Text>
                           </Stack>
                         </Table.Td>
@@ -299,7 +299,7 @@ export default function ServicesPage() {
                               </Text>
                             </Tooltip>
                             {hasMore && (
-                              <Badge variant="light" color="blue" size="xs">
+                              <Badge variant="light" color="brand" size="xs">
                                 +{targets.length - 1} more
                               </Badge>
                             )}
@@ -326,7 +326,7 @@ export default function ServicesPage() {
                               <Menu.Dropdown>
                                 <Menu.Label>Actions</Menu.Label>
                                 <Menu.Item leftSection={<IconEdit size={14} />} onClick={() => handleEdit(s)}>Edit</Menu.Item>
-                                <Menu.Item leftSection={<IconRocket size={14} />} color="blue" onClick={() => handleCanary(s)}>Canary Deployment</Menu.Item>
+                                <Menu.Item leftSection={<IconRocket size={14} />} color="brand" onClick={() => handleCanary(s)}>Canary Deployment</Menu.Item>
                                 <Menu.Divider />
                                 <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => setPendingDelete(s)}>Delete</Menu.Item>
                               </Menu.Dropdown>

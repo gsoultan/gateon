@@ -93,7 +93,7 @@ export function AISettingsCard({ config, onChange, disabled: formDisabled }: AIS
       <Stack gap="lg">
         <Group justify="space-between" wrap="nowrap" align="flex-start">
           <Group wrap="nowrap" align="flex-start">
-            <ThemeIcon size="xl" radius="md" variant="light" color="violet">
+            <ThemeIcon size="xl" radius="md" variant="light" color="gray">
               <IconSparkles size={24} />
             </ThemeIcon>
             <Stack gap={2}>

@@ -16,7 +16,7 @@ export function OpenTelemetrySection({ otel, onChange, disabled }: OpenTelemetry
     <Box>
       <Divider
         label={
-          <Text size="xs" fw={800}>
+          <Text size="xs" fw={600}>
             OPENTELEMETRY
           </Text>
         }

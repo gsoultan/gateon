@@ -130,7 +130,7 @@ const CORSValidator: React.FC = () => {
                 Test how Gateon will handle CORS requests for a specific URL and Origin.
               </Text>
             </Stack>
-            <ThemeIcon size={44} radius="md" variant="light" color="blue">
+            <ThemeIcon size={44} radius="md" variant="light" color="gray">
               <IconWorld size={24} />
             </ThemeIcon>
           </Group>
@@ -224,7 +224,7 @@ const CORSValidator: React.FC = () => {
             variant="light"
           >
             <Stack gap="sm">
-               <Text fw={700} size="lg" style={{ whiteSpace: 'pre-wrap' }}>{result.message}</Text>
+               <Text fw={600} size="lg" style={{ whiteSpace: 'pre-wrap' }}>{result.message}</Text>
                <Group gap="xs">
                  <Button 
                    variant="subtle" 
@@ -248,7 +248,7 @@ const CORSValidator: React.FC = () => {
             <Alert
               icon={<IconBolt size={20} />}
               title="Gateon Smart Analysis"
-              color="blue"
+              color="brand"
               radius="lg"
               variant="light"
             >
@@ -285,7 +285,7 @@ const CORSValidator: React.FC = () => {
                 size="sm"
                 center
                 icon={
-                  <ThemeIcon color="teal" size={20} radius="xl">
+                  <ThemeIcon color="gray" size={20} radius="xl">
                     <IconCheck size={12} />
                   </ThemeIcon>
                 }
@@ -315,7 +315,7 @@ const CORSValidator: React.FC = () => {
                     <Stack gap="xs">
                       {Object.entries(result.responseHeaders).map(([k, v]) => (
                         <Group key={k} justify="space-between" wrap="nowrap">
-                          <Text size="xs" fw={700} style={{ fontFamily: "monospace" }}>{k}</Text>
+                          <Text size="xs" fw={600} style={{ fontFamily: "monospace" }}>{k}</Text>
                           <Badge variant="dot" size="sm" style={{ textTransform: "none", fontFamily: "monospace" }}>{v}</Badge>
                         </Group>
                       ))}
@@ -331,7 +331,7 @@ const CORSValidator: React.FC = () => {
                       <Stack gap="xs">
                         {Object.entries(result.middlewareConfig).map(([k, v]) => (
                           <Group key={k} justify="space-between" wrap="nowrap">
-                            <Text size="xs" fw={700}>{k.replace(/_/g, " ").toUpperCase()}</Text>
+                            <Text size="xs" fw={600}>{k.replace(/_/g, " ").toUpperCase()}</Text>
                             <Text size="xs" ff="monospace" truncate>{v || "(empty)"}</Text>
                           </Group>
                         ))}

@@ -213,12 +213,10 @@ export default function MiddlewaresPage() {
                   <Stack gap="xs">
                     <Group justify="space-between" align="flex-start">
                       <Stack gap={2}>
-                        <Text fw={700} size="sm">
+                        <Text fw={600} size="sm">
                           {mw.name || "Unnamed"}
                         </Text>
                         <Code
-                          color="blue"
-                          variant="light"
                           style={{ fontSize: 10 }}
                         >
                           {mw.id}
@@ -257,7 +255,7 @@ export default function MiddlewaresPage() {
                     </Group>
                     <Divider variant="dashed" />
                     <Box>
-                      <Text size="xs" c="dimmed" fw={700} style={{ textTransform: "uppercase" }}>Config Preview</Text>
+                      <Text size="xs" c="dimmed" fw={600}>Config Preview</Text>
                       <Text size="xs" c="dimmed" lineClamp={2} style={{ wordBreak: 'break-all' }}>
                         {mw.type === "wasm"
                           ? mw.wasmBlob
@@ -303,12 +301,10 @@ export default function MiddlewaresPage() {
                     <Table.Tr key={mw.id}>
                       <Table.Td>
                         <Stack gap={2}>
-                          <Text fw={700} size="sm">
+                          <Text fw={600} size="sm">
                             {mw.name || "Unnamed"}
                           </Text>
                           <Code
-                            color="blue"
-                            variant="light"
                             style={{ fontSize: 10 }}
                           >
                             {mw.id}
@@ -340,7 +336,7 @@ export default function MiddlewaresPage() {
                             <Tooltip label="Edit">
                               <ActionIcon
                                 variant="subtle"
-                                color="blue"
+                                color="brand"
                                 onClick={() => startEdit(mw)}
                                 aria-label={`Edit middleware ${mw.name || mw.id}`}
                               >
@@ -470,7 +466,7 @@ export default function MiddlewaresPage() {
               />
 
               <Group gap="xs" mt="xs">
-                <IconInfoCircle size={14} color="blue" />
+                <IconInfoCircle size={14} color="brand" />
                 <Text size="xs" c="dimmed">
                   {editingMW?.type === "ratelimit" &&
                     "Keys: requests_per_minute, burst, per_tenant (true/false), storage (local/redis; redis needs Redis configured for this gateway), strategy (ip/tenant/ja4h/fingerprint). The client address is the one the entrypoint resolved, under Settings > Trust Cloudflare Headers."}
@@ -559,7 +555,6 @@ export default function MiddlewaresPage() {
                       <Code
                         key={r.id}
                         fz="xs"
-                        variant="light"
                         display="block"
                         mb={4}
                       >

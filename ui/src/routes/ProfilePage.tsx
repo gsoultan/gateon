@@ -104,7 +104,7 @@ export default function ProfilePage() {
   return (
     <Stack gap="lg">
       <Group gap="sm" wrap="wrap">
-        <ThemeIcon size={36} radius="md" variant="light" color="blue">
+        <ThemeIcon size={36} radius="md" variant="light" color="gray">
           <IconUserCircle size={22} />
         </ThemeIcon>
         <Box>
@@ -120,11 +120,11 @@ export default function ProfilePage() {
       <Card withBorder radius="lg" shadow="sm" p="xl">
         <Group justify="space-between" wrap="wrap" gap="lg">
           <Group gap="lg" wrap="wrap">
-            <Avatar color="blue" radius="xl" size={72}>
+            <Avatar color="brand" radius="xl" size={72}>
               {initial || <IconUser size={36} />}
             </Avatar>
             <Stack gap={4} style={{ flex: 1, minWidth: 200 }}>
-              <Title order={3} fw={800}>
+              <Title order={3} fw={600}>
                 {username}
               </Title>
               <Group gap="xs">
@@ -169,11 +169,11 @@ export default function ProfilePage() {
         <Grid.Col span={{ base: 12, md: 6 }}>
           <Card withBorder radius="lg" shadow="sm" p="lg" h="100%">
             <Group gap="sm" mb="md">
-              <ThemeIcon size={32} radius="md" variant="light" color="blue">
+              <ThemeIcon size={32} radius="md" variant="light" color="gray">
                 <IconKey size={18} />
               </ThemeIcon>
               <Box>
-                <Text fw={700}>Change password</Text>
+                <Text fw={600}>Change password</Text>
                 <Text size="xs" c="dimmed">
                   Use a strong, unique password.
                 </Text>
@@ -203,7 +203,7 @@ export default function ProfilePage() {
                 <IconShieldCheck size={18} />
               </ThemeIcon>
               <Box>
-                <Text fw={700}>Two-factor authentication</Text>
+                <Text fw={600}>Two-factor authentication</Text>
                 <Text size="xs" c="dimmed">
                   Add an extra layer of security at sign in.
                 </Text>

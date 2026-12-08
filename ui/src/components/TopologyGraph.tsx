@@ -183,7 +183,7 @@ const CustomNode = React.memo(({ data, type }: NodeProps<TopologyNode>) => {
           {getIcon()}
         </ThemeIcon>
         <Box style={{ overflow: "hidden" }}>
-          <Text size="sm" fw={700} truncate>
+          <Text size="sm" fw={600} truncate>
             {data.label}
           </Text>
           {data.sublabel && (

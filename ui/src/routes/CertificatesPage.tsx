@@ -200,7 +200,7 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
         </Alert>
       )}
 
-      <Alert icon={<IconInfoCircle size={16} />} color="blue" variant="light" radius="md">
+      <Alert icon={<IconInfoCircle size={16} />} color="brand" variant="light" radius="md">
         Certificates managed here can be used across multiple routes or assigned to entryPoints.
       </Alert>
 
@@ -219,7 +219,7 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
                       <Group gap="sm" wrap="nowrap">
                         <IconCertificate size={20} color="var(--mantine-color-blue-6)" />
                         <Stack gap={0}>
-                          <Text fw={700} size="sm">{cert.name}</Text>
+                          <Text fw={600} size="sm">{cert.name}</Text>
                           {cert.validation?.warnings && cert.validation.warnings.length > 0 && (
                             <Group gap={4}>
                               <IconAlertTriangle size={12} color="var(--mantine-color-orange-6)" />
@@ -230,7 +230,7 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
                       </Group>
                       {canUploadCerts && (
                         <Group gap={4}>
-                          <ActionIcon variant="subtle" color="blue" onClick={() => startEdit(cert)} aria-label={`Edit certificate ${cert.name || cert.id}`}>
+                          <ActionIcon variant="subtle" color="brand" onClick={() => startEdit(cert)} aria-label={`Edit certificate ${cert.name || cert.id}`}>
                             <IconPencil size={16} />
                           </ActionIcon>
                           <ActionIcon variant="subtle" color="red" onClick={() => setPendingDelete(cert)} aria-label={`Remove certificate ${cert.name || cert.id}`}>
@@ -242,16 +242,16 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
                     <Divider variant="dashed" />
                     <SimpleGrid cols={1} spacing={4}>
                        <Box>
-                         <Text size="xs" c="dimmed" fw={700} style={{ textTransform: 'uppercase' }}>Cert File</Text>
+                         <Text size="xs" c="dimmed" fw={600}>Cert File</Text>
                          <Text size="xs" ff="monospace" truncate>{cert.certFile}</Text>
                        </Box>
                        <Box>
-                         <Text size="xs" c="dimmed" fw={700} style={{ textTransform: 'uppercase' }}>Key File</Text>
+                         <Text size="xs" c="dimmed" fw={600}>Key File</Text>
                          <Text size="xs" ff="monospace" truncate>{cert.keyFile}</Text>
                        </Box>
                        {cert.caFile && (
                          <Box>
-                           <Text size="xs" c="dimmed" fw={700} style={{ textTransform: 'uppercase' }}>CA File</Text>
+                           <Text size="xs" c="dimmed" fw={600}>CA File</Text>
                            <Text size="xs" ff="monospace" truncate>{cert.caFile}</Text>
                          </Box>
                        )}
@@ -312,7 +312,7 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
                         {canUploadCerts && (
                           <Group gap="xs" justify="flex-end">
                             <Tooltip label="Edit">
-                              <ActionIcon variant="subtle" color="blue" onClick={() => startEdit(cert)} aria-label={`Edit certificate ${cert.name || cert.id}`}>
+                              <ActionIcon variant="subtle" color="brand" onClick={() => startEdit(cert)} aria-label={`Edit certificate ${cert.name || cert.id}`}>
                                 <IconPencil size={16} />
                               </ActionIcon>
                             </Tooltip>
@@ -368,7 +368,7 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
             rightSection={
               <Group gap={4} mr={4}>
                 <Tooltip label="Paste Certificate">
-                  <ActionIcon variant="subtle" color="blue" onClick={() => { setPastingField('certFile'); openPaste(); }} aria-label="Paste certificate">
+                  <ActionIcon variant="subtle" color="brand" onClick={() => { setPastingField('certFile'); openPaste(); }} aria-label="Paste certificate">
                     <IconClipboard size={16} />
                   </ActionIcon>
                 </Tooltip>
@@ -394,7 +394,7 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
             rightSection={
               <Group gap={4} mr={4}>
                 <Tooltip label="Paste Private Key">
-                  <ActionIcon variant="subtle" color="blue" onClick={() => { setPastingField('keyFile'); openPaste(); }} aria-label="Paste private key">
+                  <ActionIcon variant="subtle" color="brand" onClick={() => { setPastingField('keyFile'); openPaste(); }} aria-label="Paste private key">
                     <IconClipboard size={16} />
                   </ActionIcon>
                 </Tooltip>
@@ -423,7 +423,7 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
               <Group gap={4} mr={4} wrap="nowrap">
                 <BuiltinCAPicker use="server-chain" onSelect={(ref) => editingCert && setEditingCert({ ...editingCert, caFile: ref })} />
                 <Tooltip label="Paste CA Certificate">
-                  <ActionIcon variant="subtle" color="blue" onClick={() => { setPastingField('caFile'); openPaste(); }} aria-label="Paste CA certificate">
+                  <ActionIcon variant="subtle" color="brand" onClick={() => { setPastingField('caFile'); openPaste(); }} aria-label="Paste CA certificate">
                     <IconClipboard size={16} />
                   </ActionIcon>
                 </Tooltip>
@@ -462,7 +462,7 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
                 <Paper withBorder p="md" radius="md" bg="var(--mantine-color-blue-light)">
                   <Group gap="xs" mb="xs">
                     <IconBulb size={16} color="var(--mantine-color-blue-6)" />
-                    <Text fw={700} size="sm">Recommended Cipher Suites</Text>
+                    <Text fw={600} size="sm">Recommended Cipher Suites</Text>
                   </Group>
                   <Text size="xs" mb="sm" c="dimmed">Use these in your TLS Options for optimal security and compatibility with this certificate:</Text>
                   <Stack gap={4}>

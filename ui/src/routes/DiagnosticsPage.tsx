@@ -91,12 +91,12 @@ const MiddlewareBadge: React.FC<{ mw: MiddlewareDiagnostic }> = ({ mw }) => (
 const SystemStatCard: React.FC<{ title: string; value: string | number; icon: React.ReactNode }> = ({ title, value, icon }) => (
   <Paper withBorder p="md" radius="lg" shadow="xs" style={{ overflow: "hidden" }}>
     <Group justify="space-between" mb="xs" wrap="nowrap">
-      <Text size="xs" c="dimmed" fw={800} style={{ textTransform: "uppercase", letterSpacing: 1 }} truncate>
+      <Text size="xs" c="dimmed" fw={600} truncate>
         {title}
       </Text>
       {icon}
     </Group>
-    <Title order={3} fw={900} style={{ 
+    <Title order={3} fw={600} style={{ 
       overflow: "hidden", 
       textOverflow: "ellipsis", 
       whiteSpace: "nowrap",
@@ -110,7 +110,7 @@ const SystemStatCard: React.FC<{ title: string; value: string | number; icon: Re
 const DependencyBadge: React.FC<{ dep: DependencyHealth }> = ({ dep }) => (
   <Paper withBorder p="sm" radius="md" shadow="xs">
     <Group justify="space-between">
-      <Text size="sm" fw={700}>{dep.name}</Text>
+      <Text size="sm" fw={600}>{dep.name}</Text>
       <Badge color={dep.healthy ? "teal" : "red"} variant="light" size="sm">
         {dep.healthy ? "Healthy" : "Degraded"}
       </Badge>
@@ -129,8 +129,8 @@ const SeverityStatCard: React.FC<{ label: string; count: number; color: string; 
         {icon}
       </ThemeIcon>
       <Box>
-        <Text size="xs" c="dimmed" fw={700} style={{ textTransform: 'uppercase', fontSize: '9px', letterSpacing: 0.5 }}>{label}</Text>
-        <Text fw={800} size="sm" style={{ lineHeight: 1 }}>{count}</Text>
+        <Text size="xs" c="dimmed" fw={600} style={{ fontSize: '9px', }}>{label}</Text>
+        <Text fw={600} size="sm" style={{ lineHeight: 1 }}>{count}</Text>
       </Box>
     </Group>
   </Paper>
@@ -146,7 +146,7 @@ const RouteTrace: React.FC<{ route: RouteDiagnostic }> = ({ route }) => {
               <IconRoute size={18} />
             </ThemeIcon>
             <Stack gap={0}>
-              <Text fw={700} size="sm">{route.name || "Unnamed Route"}</Text>
+              <Text fw={600} size="sm">{route.name || "Unnamed Route"}</Text>
               <Text size="xs" c="dimmed" ff="monospace">{route.id}</Text>
             </Stack>
           </Group>
@@ -167,10 +167,10 @@ const RouteTrace: React.FC<{ route: RouteDiagnostic }> = ({ route }) => {
 
         <Group gap="sm" wrap="nowrap" mt="xs" justify="center" style={{ overflowX: "auto", paddingBottom: 8 }}>
           <Stack align="center" gap={4} style={{ minWidth: 80 }}>
-            <ThemeIcon radius="xl" size="md" color="blue" variant="light">
+            <ThemeIcon radius="xl" size="md" color="gray" variant="light">
               <IconAccessPoint size={18}/>
             </ThemeIcon>
-            <Text size="10px" fw={700}>Entrypoint</Text>
+            <Text size="10px" fw={600}>Entrypoint</Text>
           </Stack>
 
           <IconArrowRight size={16} color="gray" />
@@ -185,7 +185,7 @@ const RouteTrace: React.FC<{ route: RouteDiagnostic }> = ({ route }) => {
                 <Badge variant="transparent" color="gray" size="sm">No Middleware</Badge>
               )}
             </Group>
-            <Text size="10px" fw={700}>Middlewares</Text>
+            <Text size="10px" fw={600}>Middlewares</Text>
           </Stack>
 
           <IconArrowRight size={16} color="gray" />
@@ -194,7 +194,7 @@ const RouteTrace: React.FC<{ route: RouteDiagnostic }> = ({ route }) => {
              <ThemeIcon color={route.serviceHealthy ? "teal" : "red"} variant="filled" radius="md" size="md">
                <IconServer size={18} />
              </ThemeIcon>
-             <Text size="10px" fw={700} ta="center" truncate maw={120}>
+             <Text size="10px" fw={600} ta="center" truncate maw={120}>
                {route.serviceName || route.serviceId}
              </Text>
           </Stack>
@@ -386,10 +386,10 @@ const DiagnosticsPage: React.FC = () => {
         <Stack gap="sm">
           <Group gap="xs">
             <IconActivity size={20} color={theme.colors.blue[6]} />
-            <Text fw={800} size="sm" style={{ textTransform: "uppercase", letterSpacing: 1 }}>System Health Dashboard</Text>
+            <Text fw={600} size="sm">System Health Dashboard</Text>
           </Group>
           <SimpleGrid cols={{ base: 2, sm: 2, md: 4, lg: 6 }} spacing="md">
-            <SystemStatCard title="Public IP" value={data?.system?.publicIp ?? "-"} icon={<IconGlobe size={isMobile ? 16 : 20} color="blue" />} />
+            <SystemStatCard title="Public IP" value={data?.system?.publicIp ?? "-"} icon={<IconGlobe size={isMobile ? 16 : 20} color="brand" />} />
             <SystemStatCard title="CPU Usage" value={data?.system?.cpuUsage ?? "-"} icon={<IconActivity size={isMobile ? 16 : 20} color="red" />} />
             <SystemStatCard title="Memory" value={data?.system?.memoryUsage ?? "-"} icon={<IconServer size={isMobile ? 16 : 20} color="orange" />} />
             <SystemStatCard title="Goroutines" value={data?.system?.goroutines ?? "-"} icon={<IconRoute size={isMobile ? 16 : 20} color="teal" />} />
@@ -406,7 +406,7 @@ const DiagnosticsPage: React.FC = () => {
           <Stack gap="sm">
             <Group gap="xs">
               <IconBolt size={20} color={theme.colors.orange[6]} />
-              <Text fw={800} size="sm" style={{ textTransform: "uppercase", letterSpacing: 1 }}>Data path &amp; runtime</Text>
+              <Text fw={600} size="sm">Data path &amp; runtime</Text>
             </Group>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 5 }} spacing="md">
               <Paper withBorder p="md" radius="lg" shadow="xs" style={{ position: 'relative', overflow: 'hidden' }}>
@@ -416,13 +416,13 @@ const DiagnosticsPage: React.FC = () => {
                 <Stack gap={4}>
                   <Group justify="space-between">
                     <Tooltip label="How the gateway moves proxied bytes. On Linux, plaintext TCP routes are copied socket to socket by the kernel (splice); TLS and HTTP traffic goes through Go's standard network stack.">
-                      <Text size="xs" c="dimmed" fw={800} style={{ textTransform: "uppercase", cursor: 'help' }}>Phantom Core</Text>
+                      <Text size="xs" c="dimmed" fw={600} style={{ cursor: 'help' }}>Phantom Core</Text>
                     </Tooltip>
                     <Badge size="xs" color={data.system.titan.phantomEnabled ? "teal" : "gray"}>
-                      {data.system.titan.phantomEnabled ? "ZERO-COPY" : "STANDARD"}
+                      {data.system.titan.phantomEnabled ? "Zero-copy" : "Standard"}
                     </Badge>
                   </Group>
-                  <Text fw={900} size="xl">{data.system.titan.phantomEngine || "standard"}</Text>
+                  <Text fw={600} size="xl">{data.system.titan.phantomEngine || "standard"}</Text>
                   <Text size="10px" c="dimmed">
                     {data.system.titan.phantomEnabled
                       ? `Spliced TCP sessions now: ${data.system.titan.activePhantomPorts ?? 0}`
@@ -438,11 +438,11 @@ const DiagnosticsPage: React.FC = () => {
                 <Stack gap={4}>
                   <Group justify="space-between">
                     <Tooltip label="A load balancer policy, not a traffic filter. A service set to Predictive sends each request to the target answering fastest, counting requests in flight, and weighs a target up to twice as slow when its latest answer jumps above its trend. It does nothing for services on any other policy. Load a custom WASM model with --ai-model.">
-                      <Text size="xs" c="dimmed" fw={800} style={{ textTransform: "uppercase", cursor: 'help' }}>Predictive AI</Text>
+                      <Text size="xs" c="dimmed" fw={600} style={{ cursor: 'help' }}>Predictive AI</Text>
                     </Tooltip>
                     <Badge size="xs" color={predictor.color}>{predictor.label}</Badge>
                   </Group>
-                  <Text fw={900} size="xl">{data.system.titan.aiModelStatus || "Not loaded"}</Text>
+                  <Text fw={600} size="xl">{data.system.titan.aiModelStatus || "Not loaded"}</Text>
                   <Text size="10px" c="dimmed">{predictor.detail}</Text>
                 </Stack>
               </Paper>
@@ -454,13 +454,13 @@ const DiagnosticsPage: React.FC = () => {
                 <Stack gap={4}>
                   <Group justify="space-between">
                     <Tooltip label="Addresses the gateway's own detections asked the kernel to drop (XDP), before their packets reach the proxy. This count used to sit on the Predictive AI card, which has nothing to do with it.">
-                      <Text size="xs" c="dimmed" fw={800} style={{ textTransform: "uppercase", cursor: 'help' }}>Kernel shun list</Text>
+                      <Text size="xs" c="dimmed" fw={600} style={{ cursor: 'help' }}>Kernel shun list</Text>
                     </Tooltip>
                     <Badge size="xs" color={data.system.ebpf?.enabled ? "teal" : "gray"}>
-                      {data.system.ebpf?.enabled ? "ATTACHED" : "OFF"}
+                      {data.system.ebpf?.enabled ? "Attached" : "Off"}
                     </Badge>
                   </Group>
-                  <Text fw={900} size="xl">{data.system.ebpf?.shunnedIpsCount ?? 0} IPs</Text>
+                  <Text fw={600} size="xl">{data.system.ebpf?.shunnedIpsCount ?? 0} IPs</Text>
                   <Text size="10px" c="dimmed">
                     {data.system.ebpf?.enabled ? "Dropped in the kernel by XDP" : "XDP is not attached on this host"}
                   </Text>
@@ -474,13 +474,13 @@ const DiagnosticsPage: React.FC = () => {
                 <Stack gap={4}>
                   <Group justify="space-between">
                     <Tooltip label="TLS 1.3 handshakes offer hybrid post-quantum key exchange (X25519MLKEM768), Go's default. Certificates and signatures are classical.">
-                      <Text size="xs" c="dimmed" fw={800} style={{ textTransform: "uppercase", cursor: 'help' }}>Quantum Security</Text>
+                      <Text size="xs" c="dimmed" fw={600} style={{ cursor: 'help' }}>Quantum Security</Text>
                     </Tooltip>
                     <Badge size="xs" color={data.system.titan.pqcEnabled ? "teal" : "gray"}>
-                      {data.system.titan.pqcEnabled ? "OFFERED" : "OFF"}
+                      {data.system.titan.pqcEnabled ? "Offered" : "Off"}
                     </Badge>
                   </Group>
-                  <Text fw={900} size="xl">ML-KEM key exchange</Text>
+                  <Text fw={600} size="xl">ML-KEM key exchange</Text>
                   <Text size="10px" c="dimmed">
                     {data.system.titan.pqcEnabled ? "Offered to TLS 1.3 clients" : "Turned off (GODEBUG=tlsmlkem=0)"}
                   </Text>
@@ -494,11 +494,11 @@ const DiagnosticsPage: React.FC = () => {
                 <Stack gap={4}>
                   <Group justify="space-between">
                     <Tooltip label={`Checks memory and CPU every few seconds. Above ${governorStats?.memoryThresholdPercent ?? 80}% memory it purges the proxy cache and trims telemetry; above ${governorStats?.cpuThresholdPercent ?? 90}% CPU it runs the CPU hooks.`}>
-                      <Text size="xs" c="dimmed" fw={800} style={{ textTransform: "uppercase", cursor: 'help' }}>Resource Governor</Text>
+                      <Text size="xs" c="dimmed" fw={600} style={{ cursor: 'help' }}>Resource Governor</Text>
                     </Tooltip>
                     <Badge size="xs" color={governor.color}>{governor.label}</Badge>
                   </Group>
-                  <Text fw={900} size="xl">
+                  <Text fw={600} size="xl">
                     {governorStats?.active && governorStats.sampled && !governorStats.readingsUnavailable
                       ? `${safeToFixed(governorStats.memoryPressurePercent, 1)}% / ${safeToFixed(governorStats.cpuPressurePercent, 1)}%`
                       : "– / –"}
@@ -520,7 +520,7 @@ const DiagnosticsPage: React.FC = () => {
              <Group justify="space-between">
                 <Group gap="xs">
                    <IconServer size={24} color={theme.colors.teal[6]} />
-                   <Title order={3} fw={900}>Infrastructure Dependencies</Title>
+                   <Title order={3} fw={600}>Infrastructure Dependencies</Title>
                 </Group>
                 <Badge variant="light" color={dependencyBadge.color}>{dependencyBadge.label}</Badge>
              </Group>
@@ -544,7 +544,7 @@ const DiagnosticsPage: React.FC = () => {
             <Group gap="xs">
               <IconRobot size={22} color={theme.colors.indigo[6]} />
               <div>
-                <Title order={4} fw={800}>Threat analysis moved to the Security Hub</Title>
+                <Title order={4} fw={600}>Threat analysis moved to the Security Hub</Title>
                 <Text size="xs" c="dimmed">
                   Active threats, recommendations and mitigation now live in one place, alongside the
                   threat explorer and WAF rules.
@@ -565,7 +565,7 @@ const DiagnosticsPage: React.FC = () => {
         {/* Troubleshooting Tips */}
         <Alert
           variant="light"
-          color="blue"
+          color="brand"
           title="Cloudflare 521 Troubleshooting"
           icon={<IconInfoCircle size={20} />}
           radius="lg"
@@ -589,9 +589,9 @@ const DiagnosticsPage: React.FC = () => {
             <Group p="md" bg="var(--mantine-color-default-hover)" justify="space-between">
               <Group gap="xs">
                 <IconAccessPoint size={20} color="gray" />
-                <Title order={4} fw={800}>Connectivity Trace</Title>
+                <Title order={4} fw={600}>Connectivity Trace</Title>
               </Group>
-              <Badge variant="dot" color="blue" size="sm">Real-time</Badge>
+              <Badge variant="dot" color="brand" size="sm">Real-time</Badge>
             </Group>
             <Divider />
             <ScrollArea h={400}>
@@ -605,12 +605,12 @@ const DiagnosticsPage: React.FC = () => {
                             <IconAccessPoint size={18} />
                           </ThemeIcon>
                           <Stack gap={0}>
-                            <Text size="sm" fw={700}>{ep.name || "Unnamed"}</Text>
+                            <Text size="sm" fw={600}>{ep.name || "Unnamed"}</Text>
                             <Text size="xs" c="dimmed" ff="monospace">{ep.address}</Text>
                           </Stack>
                         </Group>
                         <Group gap="xs" visibleFrom="xs">
-                           <Badge variant="outline" size="xs" color="blue">{String(ep.activeConnections)} active</Badge>
+                           <Badge variant="outline" size="xs" color="brand">{String(ep.activeConnections)} active</Badge>
                            {!ep.listening && <Badge color="red" size="xs">Stopped</Badge>}
                         </Group>
                       </Group>
@@ -623,7 +623,7 @@ const DiagnosticsPage: React.FC = () => {
                           </Alert>
                         )}
                         
-                        <Text size="xs" fw={800} c="dimmed" style={{ textTransform: "uppercase" }}>Routes & Backend Chain</Text>
+                        <Text size="xs" fw={600} c="dimmed">Routes & Backend Chain</Text>
                         {ep.routes && ep.routes.length > 0 ? (
                           ep.routes.map(rt => <RouteTrace key={rt.id} route={rt} />)
                         ) : (
@@ -649,7 +649,7 @@ const DiagnosticsPage: React.FC = () => {
             <Group p="md" bg="var(--mantine-color-default-hover)" justify="space-between">
               <Group gap="xs">
                 <IconShield size={20} color="gray" />
-                <Title order={4} fw={800}>Recent TLS Handshake Errors</Title>
+                <Title order={4} fw={600}>Recent TLS Handshake Errors</Title>
               </Group>
               <Badge variant="filled" color="red" size="sm">{data?.recentTlsErrors?.length || 0}</Badge>
             </Group>
@@ -667,7 +667,7 @@ const DiagnosticsPage: React.FC = () => {
                       <Group justify="space-between" mb={4}>
                         <Group gap={6}>
                           <IconClock size={12} color={theme.colors.gray[5]} />
-                          <Text size="xs" c="dimmed" fw={700} ff="monospace">
+                          <Text size="xs" c="dimmed" fw={600} ff="monospace">
                             {(() => {
                               const date = new Date(err.timestamp);
                               return isNaN(date.getTime()) ? 'N/A' : date.toLocaleTimeString();
@@ -700,9 +700,9 @@ const DiagnosticsPage: React.FC = () => {
             <Group justify="space-between">
               <Group gap="xs">
                 <IconShield size={24} color={theme.colors.blue[6]} />
-                <Title order={3} fw={900}>Diagnostic Tools</Title>
+                <Title order={3} fw={600}>Diagnostic Tools</Title>
               </Group>
-              <Badge variant="light" color="blue" size="lg">Self-Service Validation</Badge>
+              <Badge variant="light" color="brand" size="lg">Self-Service Validation</Badge>
             </Group>
 
             <Tabs defaultValue="cors" variant="outline" radius="md">

@@ -165,7 +165,7 @@ export const TwoFactorModal: React.FC<TwoFactorModalProps> = ({
             </Text>
 
             <Text size="sm" fw={500} mt="md">2. Save your recovery codes</Text>
-            <Alert icon={<IconInfoCircle size="1rem" />} color="blue" variant="light">
+            <Alert icon={<IconInfoCircle size="1rem" />} color="brand" variant="light">
               <Text size="xs">
                 If you lose your device, these codes are the ONLY way to access your account.
               </Text>
@@ -215,7 +215,7 @@ export const TwoFactorModal: React.FC<TwoFactorModalProps> = ({
                 <IconShieldCheck style={{ width: rem(34), height: rem(34) }} />
               </ThemeIcon>
             </Group>
-            <Text ta="center" fw={700}>2FA Enabled Successfully!</Text>
+            <Text ta="center" fw={600}>2FA Enabled Successfully!</Text>
             <Text ta="center" size="sm" c="dimmed">
               Your account is now protected with two-factor authentication.
             </Text>

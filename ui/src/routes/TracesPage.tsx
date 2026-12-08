@@ -284,7 +284,7 @@ export default function TracesPage() {
                           <Table.Td>
                             <Group gap="xs" wrap="nowrap">
                               <Tooltip label={trace.id} withArrow>
-                                <Code color="blue.1" c="blue.8">
+                                <Code>
                                   {trace.id.substring(0, 8)}...
                                 </Code>
                               </Tooltip>
@@ -298,12 +298,12 @@ export default function TracesPage() {
                             </Group>
                           </Table.Td>
                           <Table.Td>
-                            <Badge variant="outline" color="blue" size="xs">
+                            <Badge variant="outline" color="brand" size="xs">
                               {trace.method || "-"}
                             </Badge>
                           </Table.Td>
                           <Table.Td>
-                            <Badge variant="dot" color="blue" size="sm">{trace.serviceName}</Badge>
+                            <Badge variant="dot" color="brand" size="sm">{trace.serviceName}</Badge>
                           </Table.Td>
                           <Table.Td>
                             <Tooltip label={trace.sourceIp && trace.sourceIp !== "-" ? "Click to visualize IP route" : ""}>

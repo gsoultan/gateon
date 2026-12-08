@@ -30,7 +30,7 @@ export function TraceArchiveSettingsCard({ config, onChange, disabled }: TraceAr
       <Stack gap="lg">
         <Group justify="space-between" wrap="nowrap">
           <Group wrap="nowrap">
-            <ThemeIcon size="xl" radius="md" variant="light" color="indigo">
+            <ThemeIcon size="xl" radius="md" variant="light" color="gray">
               <IconArchive size={24} />
             </ThemeIcon>
             <Stack gap={0}>

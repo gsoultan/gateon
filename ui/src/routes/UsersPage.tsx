@@ -317,7 +317,7 @@ export default function UsersPage({ embedded = false }: { embedded?: boolean } =
           <Tooltip label="Change password">
             <ActionIcon
               variant="subtle"
-              color="blue"
+              color="brand"
               onClick={() => handleChangePassword(user)}
               aria-label={`Change password for ${user.username}`}
               disabled={currentUser?.role !== "admin" && currentUser?.id !== user.id}
@@ -432,7 +432,7 @@ export default function UsersPage({ embedded = false }: { embedded?: boolean } =
                     <Group justify="space-between" align="flex-start">
                       <Stack gap={2}>
                         <Group gap="xs">
-                          <Text fw={700} size="sm">{user.username}</Text>
+                          <Text fw={600} size="sm">{user.username}</Text>
                           {currentUser?.id === user.id && <Badge size="xs" variant="light">You</Badge>}
                         </Group>
                         <Badge
@@ -457,7 +457,7 @@ export default function UsersPage({ embedded = false }: { embedded?: boolean } =
                       <Tooltip label="Change password">
                         <ActionIcon
                           variant="light"
-                          color="blue"
+                          color="brand"
                           onClick={() => handleChangePassword(user)}
               aria-label={`Change password for ${user.username}`}
                           disabled={currentUser?.role !== "admin" && currentUser?.id !== user.id}
@@ -557,7 +557,7 @@ export default function UsersPage({ embedded = false }: { embedded?: boolean } =
         title={
           <Group gap="xs">
             <IconUsers size={20} />
-            <Text fw={700}>
+            <Text fw={600}>
               {editingUser ? "Edit User" : "Create New User"}
             </Text>
           </Group>
@@ -609,7 +609,7 @@ export default function UsersPage({ embedded = false }: { embedded?: boolean } =
         title={
           <Group gap="xs">
             <IconKey size={20} />
-            <Text fw={700}>
+            <Text fw={600}>
               Change Password for {targetUser?.username}
             </Text>
           </Group>
@@ -642,7 +642,7 @@ export default function UsersPage({ embedded = false }: { embedded?: boolean } =
             style={{ marginTop: 2 }}
           />
           <div>
-            <Text size="sm" fw={700} c="light-dark(var(--mantine-color-blue-9), var(--mantine-color-blue-2))">
+            <Text size="sm" fw={600} c="light-dark(var(--mantine-color-blue-9), var(--mantine-color-blue-2))">
               Role Capabilities
             </Text>
             <Stack gap={4} mt={4}>

@@ -254,17 +254,17 @@ export default function LoginPage() {
                 <IconActivity size={40} className="text-indigo-400" />
               </Box>
               <Box>
-                <Title order={1} fw={900} style={{ fontSize: rem(42), letterSpacing: -1.5, lineHeight: 1 }}>
+                <Title order={1} fw={600} style={{ fontSize: rem(42), letterSpacing: -1.5, lineHeight: 1 }}>
                   GATEON
                 </Title>
-                <Text size="xs" fw={700} className="tracking-[0.2em] text-indigo-400/80 uppercase">
+                <Text size="xs" fw={600} className="tracking-[0.2em] text-indigo-400/80 uppercase">
                   Enterprise Proxy
                 </Text>
               </Box>
             </Group>
 
             <Box>
-              <Title order={2} fw={800} mb="md" style={{ fontSize: rem(36), lineHeight: 1.2 }}>
+              <Title order={2} fw={600} mb="md" style={{ fontSize: rem(36), lineHeight: 1.2 }}>
                 The next generation of <br />
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-blue-400">
                   API management.
@@ -303,7 +303,7 @@ export default function LoginPage() {
                       {feature.icon}
                     </ThemeIcon>
                     <Box>
-                      <Text fw={700} size="lg" color="white" mb={4}>{feature.title}</Text>
+                      <Text fw={600} size="lg" color="white" mb={4}>{feature.title}</Text>
                       <Text size="sm" color="gray.4" style={{ lineHeight: 1.5 }}>{feature.description}</Text>
                     </Box>
                   </Group>
@@ -341,10 +341,10 @@ export default function LoginPage() {
               <Box hiddenFrom="md" mb={24}>
                  <Group gap="xs">
                     <IconActivity size={32} className="text-indigo-600" />
-                    <Title order={3} fw={900} className="tracking-tight">GATEON</Title>
+                    <Title order={3} fw={600} className="tracking-tight">GATEON</Title>
                  </Group>
               </Box>
-              <Title order={2} fw={900} style={{ fontSize: rem(32), letterSpacing: -1 }}>
+              <Title order={2} fw={600} style={{ fontSize: rem(32), letterSpacing: -1 }}>
                 {step === "login"
                   ? "Sign In"
                   : step === "2fa-setup"
@@ -459,7 +459,7 @@ export default function LoginPage() {
                         <Text size="sm" fw={600}>
                           2. Save your recovery codes
                         </Text>
-                        <Alert color="blue" variant="light" radius="md">
+                        <Alert color="brand" variant="light" radius="md">
                           <Text size="xs">
                             Store these somewhere safe. If you lose your device, they
                             are the only way back into your account.
@@ -493,7 +493,7 @@ export default function LoginPage() {
                       textAlign: "center",
                       fontSize: rem(24),
                       letterSpacing: rem(8),
-                      fontWeight: 700,
+                      fontWeight: 600,
                     },
                     label: { marginBottom: 8, fontWeight: 600 },
                   }}
@@ -536,7 +536,7 @@ export default function LoginPage() {
                       textAlign: 'center',
                       fontSize: rem(24),
                       letterSpacing: rem(8),
-                      fontWeight: 700
+                      fontWeight: 600
                     },
                     label: {
                       marginBottom: 8,

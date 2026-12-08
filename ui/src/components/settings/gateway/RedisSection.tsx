@@ -23,7 +23,7 @@ export function RedisSection({ redis, onChange, disabled }: RedisSectionProps) {
     <Box>
       <Divider
         label={
-          <Text size="xs" fw={800}>
+          <Text size="xs" fw={600}>
             REDIS
           </Text>
         }

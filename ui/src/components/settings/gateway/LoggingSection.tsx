@@ -19,7 +19,7 @@ export function LoggingSection({ log, onChange, disabled }: LoggingSectionProps)
     <Box>
       <Divider
         label={
-          <Text size="xs" fw={800}>
+          <Text size="xs" fw={600}>
             LOGGING
           </Text>
         }

@@ -30,7 +30,6 @@ import {
   IconPlayerPlay,
   IconTrash,
   IconSearch,
-  IconTerminal,
   IconRobot,
 } from "@tabler/icons-react";
 import { useAuthStore } from "../store/useAuthStore";
@@ -258,21 +257,20 @@ export default function LiveLogs({ height = 400, fill = false }: LiveLogsProps) 
       <Stack gap="sm" style={fill ? { flex: 1, minHeight: 0 } : undefined}>
         <Group justify="space-between">
           <Group gap="xs">
-            <IconTerminal size={20} color="var(--mantine-color-indigo-6)" />
-            <Title order={4} fw={700}>
-              Live Logs
+            <Title order={1} fz={22} fw={600}>
+              Logs
             </Title>
             <Badge
               size="xs"
               variant="dot"
               color={connected ? "green" : "red"}
-              fw={700}
+              fw={600}
             >
-              {connected ? "LIVE" : "OFFLINE"}
+              {connected ? "Live" : "Offline"}
             </Badge>
             {paused && (
-              <Badge size="xs" variant="filled" color="orange" fw={700}>
-                PAUSED
+              <Badge size="xs" variant="filled" color="orange" fw={600}>
+                Paused
               </Badge>
             )}
             {filtering && (

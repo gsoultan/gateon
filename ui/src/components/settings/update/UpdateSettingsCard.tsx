@@ -33,7 +33,7 @@ export function UpdateSettingsCard({ config, onChange, disabled: formDisabled }:
     <Card withBorder radius="md" p="xl" shadow="sm">
       <Stack gap="lg">
         <Group wrap="nowrap" align="flex-start">
-          <ThemeIcon size="xl" radius="md" variant="light" color="teal">
+          <ThemeIcon size="xl" radius="md" variant="light" color="gray">
             <IconCalendarRepeat size={24} />
           </ThemeIcon>
           <Stack gap={2}>

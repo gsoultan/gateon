@@ -68,7 +68,7 @@ export const TrafficMetricsGrid = memo(function TrafficMetricsGrid({
             <Text size="sm" c="dimmed" fw={500}>
               {metric.label}
             </Text>
-            <Text fw={800} size="xl" style={{ letterSpacing: -0.5 }}>
+            <Text fw={600} size="xl" style={{ letterSpacing: -0.5 }}>
               {metric.value}
             </Text>
           </Stack>

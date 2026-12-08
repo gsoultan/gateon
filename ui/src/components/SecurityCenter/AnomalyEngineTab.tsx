@@ -161,7 +161,7 @@ export function AnomalyEngineTab() {
         <SeverityStatCard label="Critical" count={stats.critical} color="red" icon={<IconShieldExclamation size={14} />} />
         <SeverityStatCard label="High" count={stats.high} color="orange" icon={<IconShield size={14} />} />
         <SeverityStatCard label="Medium" count={stats.medium} color="yellow" icon={<IconInfoCircle size={14} />} />
-        <SeverityStatCard label="Low" count={stats.low} color="blue" icon={<IconInfoCircle size={14} />} />
+        <SeverityStatCard label="Low" count={stats.low} color="brand" icon={<IconInfoCircle size={14} />} />
       </SimpleGrid>
 
       {list.length > 0 ? (
@@ -189,7 +189,7 @@ export function AnomalyEngineTab() {
         <Paper p="xl" withBorder radius="lg" style={{ borderStyle: "dashed" }}>
           <Stack align="center" gap="xs">
             {empty.icon}
-            <Text fw={700} c={empty.color}>
+            <Text fw={600} c={empty.color}>
               {empty.title}
             </Text>
             <Text size="xs" c="dimmed">
@@ -205,11 +205,11 @@ export function AnomalyEngineTab() {
     <Stack gap="md" mt="md">
       <Group justify="space-between">
         <Group gap="xs">
-          <ThemeIcon variant="light" color="indigo" size="lg" radius="md">
+          <ThemeIcon variant="light" color="gray" size="lg" radius="md">
             <IconRobot size={20} />
           </ThemeIcon>
           <div>
-            <Title order={4} fw={800}>
+            <Title order={4} fw={600}>
               Anomaly Intelligence Engine
             </Title>
             <Text size="xs" c="dimmed">
@@ -218,7 +218,7 @@ export function AnomalyEngineTab() {
             </Text>
           </div>
         </Group>
-        <Badge variant="dot" color="indigo" size="lg">
+        <Badge variant="dot" color="brand" size="lg">
           Autonomous protection
         </Badge>
       </Group>
@@ -309,10 +309,10 @@ const SeverityStatCard: React.FC<{ label: string; count: number; color: string; 
         {icon}
       </ThemeIcon>
       <Box>
-        <Text size="xs" c="dimmed" fw={700} style={{ textTransform: "uppercase", fontSize: "9px", letterSpacing: 0.5 }}>
+        <Text size="xs" c="dimmed" fw={600} style={{ fontSize: "9px", }}>
           {label}
         </Text>
-        <Text fw={800} size="sm" style={{ lineHeight: 1 }}>
+        <Text fw={600} size="sm" style={{ lineHeight: 1 }}>
           {count}
         </Text>
       </Box>
@@ -377,7 +377,7 @@ export const AnomalyCard: React.FC<{
             </ThemeIcon>
             <Stack gap={0}>
               <Group gap={4}>
-                <Text fw={800} size="sm" style={{ textTransform: "uppercase", letterSpacing: 0.5 }}>
+                <Text fw={600} size="sm">
                   {(anomaly.type || "unknown").replace(/_/g, " ")}
                 </Text>
                 {anomaly.category && (
@@ -401,7 +401,7 @@ export const AnomalyCard: React.FC<{
               </Badge>
             )}
             <Tooltip label="Trace IP route">
-              <ActionIcon variant="light" color="blue" size="sm" onClick={() => onTrace(anomaly.source)}>
+              <ActionIcon variant="light" color="brand" size="sm" onClick={() => onTrace(anomaly.source)}>
                 <IconGlobe size={14} />
               </ActionIcon>
             </Tooltip>
@@ -418,7 +418,7 @@ export const AnomalyCard: React.FC<{
           <Text size="xs" c="dimmed">
             Source:
           </Text>
-          <Code color="blue.0" c="blue.8" style={{ cursor: "pointer" }} onClick={() => onTrace(anomaly.source)}>
+          <Code style={{ cursor: "pointer" }} onClick={() => onTrace(anomaly.source)}>
             {anomaly.source}
           </Code>
           {(anomaly.occurrences ?? 0) > 1 && (
@@ -428,9 +428,9 @@ export const AnomalyCard: React.FC<{
           )}
         </Group>
 
-        <Alert variant="light" color="indigo" radius="md" p="sm" icon={<IconRobot size={18} />}>
+        <Alert variant="light" color="brand" radius="md" p="sm" icon={<IconRobot size={18} />}>
           <Stack gap="xs">
-            <Text size="xs" fw={700}>
+            <Text size="xs" fw={600}>
               System recommendation:
             </Text>
             <Text size="xs">{anomaly.recommendation}</Text>
@@ -439,7 +439,7 @@ export const AnomalyCard: React.FC<{
                 <Anchor
                   component="button"
                   size="xs"
-                  fw={800}
+                  fw={600}
                   onClick={(e) => {
                     // The card opens the details dialog on click; applying a
                     // fix is not a request for it.

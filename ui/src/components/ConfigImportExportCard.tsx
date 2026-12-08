@@ -97,7 +97,7 @@ export function ConfigImportExportCard({ canImport = true, canExport = true }: C
             <IconDownload size={20} color="white" />
           </Paper>
           <div>
-            <Title order={4} fw={700}>
+            <Title order={4} fw={600}>
               Config Import / Export
             </Title>
             <Text c="dimmed" size="xs">
@@ -173,12 +173,12 @@ export function ConfigImportExportCard({ canImport = true, canExport = true }: C
               </Group>
               <Group gap="lg">
                 <div>
-                  <Text size="xs" fw={700} c="green">Created</Text>
+                  <Text size="xs" fw={600} c="green">Created</Text>
                   <Text size="xs">Routes: {dryRunDiff.created?.routes?.length || 0}</Text>
                   <Text size="xs">Services: {dryRunDiff.created?.services?.length || 0}</Text>
                 </div>
                 <div>
-                  <Text size="xs" fw={700} c="blue">Updated</Text>
+                  <Text size="xs" fw={600} c="blue">Updated</Text>
                   <Text size="xs">Routes: {dryRunDiff.updated?.routes?.length || 0}</Text>
                   <Text size="xs">Services: {dryRunDiff.updated?.services?.length || 0}</Text>
                 </div>

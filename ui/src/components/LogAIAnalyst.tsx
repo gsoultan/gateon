@@ -84,7 +84,7 @@ export function LogAIAnalyst({ logs, opened, onClose }: LogAIAnalystProps) {
       title={
         <Group gap="xs">
           <IconRobot size={20} color="var(--mantine-color-blue-filled)" />
-          <Text fw={700}>AI Log Assistant</Text>
+          <Text fw={600}>AI Log Assistant</Text>
         </Group>
       }
       size="lg"
@@ -97,7 +97,7 @@ export function LogAIAnalyst({ logs, opened, onClose }: LogAIAnalystProps) {
         </Text>
 
         <Paper withBorder p="xs" bg="light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-6))">
-          <Text size="xs" fw={700} mb={4}>Context (Recent Logs):</Text>
+          <Text size="xs" fw={600} mb={4}>Context (Recent Logs):</Text>
           <ScrollArea h={100}>
             <Text size="xs" style={{ whiteSpace: "pre-wrap" }}>
               {lines.join("\n")}

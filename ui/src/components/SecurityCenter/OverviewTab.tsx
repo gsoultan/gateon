@@ -91,7 +91,7 @@ export function SecurityPostureCard({ posture, isLoading, error }: {
     <Card withBorder radius="md" p="md" className="hover:shadow-lg transition-all duration-300">
       <Group justify="space-between">
         <Stack gap={0}>
-          <Text size="xs" c="dimmed" fw={700}>Security Posture</Text>
+          <Text size="xs" c="dimmed" fw={600}>Security Posture</Text>
           {isLoading ? (
             <Skeleton height={28} width={60} mt={4} />
           ) : score ? (
@@ -142,7 +142,7 @@ function ReputationCard() {
     <Card withBorder radius="md" p="md" className="hover:shadow-lg transition-all duration-300">
       <Group justify="space-between">
         <Stack gap={0}>
-          <Text size="xs" c="dimmed" fw={700}>Client Reputation</Text>
+          <Text size="xs" c="dimmed" fw={600}>Client Reputation</Text>
           {isLoading ? (
             <Skeleton height={28} width={80} mt={4} />
           ) : view ? (
@@ -151,7 +151,7 @@ function ReputationCard() {
             <Text size="sm" c="red">{error ? 'Unavailable' : 'Not reported'}</Text>
           )}
         </Stack>
-        <ThemeIcon color="blue" variant="light" size="lg" radius="md">
+        <ThemeIcon color="gray" variant="light" size="lg" radius="md">
           <IconFingerprint size={20} />
         </ThemeIcon>
       </Group>
@@ -274,7 +274,7 @@ export function OverviewTab({
     <Stack gap="lg">
       {wouldBlock.total > 0 && (
         <Alert
-          color="blue"
+          color="brand"
           variant="light"
           icon={<IconEye size={18} />}
           title="Detection only: these requests would be blocked if you enforced"
@@ -307,7 +307,7 @@ export function OverviewTab({
                       <Text size="xs" ff="monospace">{r.label}</Text>
                     </Table.Td>
                     <Table.Td style={{ textAlign: 'right' }}>
-                      <Badge size="xs" variant="light" color="blue">
+                      <Badge size="xs" variant="light" color="brand">
                         {safeToLocaleString(r.value)}
                       </Badge>
                     </Table.Td>
@@ -363,7 +363,7 @@ export function OverviewTab({
         <Card withBorder radius="md" p="md" className="hover:shadow-lg transition-all duration-300">
           <Group justify="space-between">
             <Stack gap={0}>
-              <Text size="xs" c="dimmed" fw={700}>Kernel Protection</Text>
+              <Text size="xs" c="dimmed" fw={600}>Kernel Protection</Text>
               <Title order={3}>{posture?.ebpf?.attached ? 'Active' : 'Inactive'}</Title>
             </Stack>
             <ThemeIcon color={posture?.ebpf?.attached ? 'teal' : 'gray'} variant="light" size="lg" radius="md">
@@ -378,10 +378,10 @@ export function OverviewTab({
         <Card withBorder radius="md" p="md" className="hover:shadow-lg transition-all duration-300">
           <Group justify="space-between">
             <Stack gap={0}>
-              <Text size="xs" c="dimmed" fw={700}>Mitigated Today</Text>
+              <Text size="xs" c="dimmed" fw={600}>Mitigated Today</Text>
               <AnimatedTitle value={metrics?.security?.mitigatedToday ?? 0} />
             </Stack>
-            <ThemeIcon color="teal" variant="light" size="lg" radius="md">
+            <ThemeIcon color="gray" variant="light" size="lg" radius="md">
               <IconShieldCheck size={20} />
             </ThemeIcon>
           </Group>
@@ -465,7 +465,7 @@ export function OverviewTab({
                     <Box w={10} h={10} style={{ borderRadius: '50%', backgroundColor: `var(--mantine-color-${item.color.split('.')[0]}-7)` }} />
                     <Text size="sm">{item.name}</Text>
                   </Group>
-                  <Text size="sm" fw={700}>{item.value}</Text>
+                  <Text size="sm" fw={600}>{item.value}</Text>
                 </Group>
               ))}
             </Stack>
@@ -531,10 +531,10 @@ export function OverviewTab({
                         </ThemeIcon>
                         <Stack gap={0}>
                           <Group gap={4}>
-                            <Text size="sm" fw={700}>{(a.type || 'Unknown').replace(/_/g, ' ').toUpperCase()}</Text>
+                            <Text size="sm" fw={600}>{(a.type || 'Unknown').replace(/_/g, ' ').toUpperCase()}</Text>
                             {a.recommendation?.includes("Smart Insight:") && (
                               <Tooltip label="Deep intelligence analysis available">
-                                <Badge size="xs" color="blue" variant="outline" p={4} style={{ borderStyle: 'dashed' }}>
+                                <Badge size="xs" color="brand" variant="outline" p={4} style={{ borderStyle: 'dashed' }}>
                                   <IconBrain size={10} />
                                 </Badge>
                               </Tooltip>

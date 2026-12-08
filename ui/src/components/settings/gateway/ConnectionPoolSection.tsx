@@ -19,7 +19,7 @@ export function ConnectionPoolSection({ transport, onChange, disabled }: Connect
         label={
           <Group gap={4}>
             <IconChartDots size={14} />
-            <Text size="xs" fw={800}>
+            <Text size="xs" fw={600}>
               PERFORMANCE — CONNECTION POOL
             </Text>
           </Group>

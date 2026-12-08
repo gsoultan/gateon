@@ -147,7 +147,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
           <ThemeIcon color={getSeverityColor(anomaly.severity)} variant="light">
             <IconShieldExclamation size={18} />
           </ThemeIcon>
-          <Text fw={700}>Security Incident Details</Text>
+          <Text fw={600}>Security Incident Details</Text>
         </Group>
       }
       size="lg"
@@ -157,7 +157,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
         {triggeredRules.length > 0 && anomaly.mitigated && (
           <Alert
             variant="light"
-            color="blue"
+            color="brand"
             title="One-Click Resolution Available"
             icon={<IconShieldCheck size={18} />}
             mb="md"
@@ -170,7 +170,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                 <Button
                   variant="filled"
                   size="xs"
-                  color="blue"
+                  color="brand"
                   leftSection={<IconCheck size={14} />}
                   loading={applyRecommendation.isPending}
                   onClick={handleApplyFalsePositive}
@@ -185,7 +185,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
         <Paper withBorder p="md" radius="md" bg="var(--mantine-color-default-hover)">
           <Group justify="space-between" align="flex-start" wrap="nowrap">
             <Stack gap={4}>
-              <Text size="xs" c="dimmed" fw={700}>
+              <Text size="xs" c="dimmed" fw={600}>
                 Incident Type
               </Text>
               <Group gap="xs">
@@ -213,7 +213,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                       size={isHeader ? "xs" : "sm"}
                       ff={isBullet ? "monospace" : undefined}
                       fw={isHeader ? 700 : undefined}
-                      tt={isHeader ? "uppercase" : undefined}
+                     
                       c={isHeader ? "dimmed" : (isBullet ? undefined : "dimmed")}
                       mt={isHeader && i > 0 ? "xs" : undefined}
                     >
@@ -239,7 +239,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
               </Button>
               <Button
                 variant="light"
-                color="blue"
+                color="brand"
                 leftSection={<IconCheck size={16} />}
                 onClick={handleApplyFalsePositive}
                 loading={applyRecommendation.isPending}
@@ -366,20 +366,20 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                 <Stack gap={4} ml={26}>
                   {anomaly.ja4 && (
                     <Group gap="xs" wrap="nowrap">
-                      <Text size="xs" fw={700} w={40}>
+                      <Text size="xs" fw={600} w={40}>
                         TLS:
                       </Text>
-                      <Code color="violet" variant="light" style={{ flex: 1, overflow: 'auto' }}>
+                      <Code style={{ flex: 1, overflow: 'auto' }}>
                         {anomaly.ja4}
                       </Code>
                     </Group>
                   )}
                   {anomaly.ja4h && (
                     <Group gap="xs" wrap="nowrap">
-                      <Text size="xs" fw={700} w={40}>
+                      <Text size="xs" fw={600} w={40}>
                         HTTP:
                       </Text>
-                      <Code color="blue" variant="light" style={{ flex: 1, overflow: 'auto' }}>
+                      <Code style={{ flex: 1, overflow: 'auto' }}>
                         {anomaly.ja4h}
                       </Code>
                     </Group>
@@ -416,7 +416,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                     <Stack gap={2} align="center">
                       <Group gap={4}>
                         <IconInfoCircle size={10} color="dimmed" />
-                        <Text size="xs" c="dimmed" fw={700}>CONFIDENCE</Text>
+                        <Text size="xs" c="dimmed" fw={600}>CONFIDENCE</Text>
                       </Group>
                       <Badge variant="light" color={anomaly.confidence > 0.8 ? "red" : "orange"} size="lg">
                         {Math.round(anomaly.confidence * 100)}%
@@ -431,7 +431,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                     <Stack gap={2} align="center">
                       <Group gap={4}>
                         <IconInfoCircle size={10} color="dimmed" />
-                        <Text size="xs" c="dimmed" fw={700}>ENTROPY</Text>
+                        <Text size="xs" c="dimmed" fw={600}>ENTROPY</Text>
                       </Group>
                       <Badge variant="light" color={anomaly.entropy < 1.0 ? "red" : anomaly.entropy > 5.0 ? "blue" : "teal"} size="lg">
                         {safeToFixed(anomaly.entropy, 2)}
@@ -446,7 +446,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                     <Stack gap={2} align="center">
                       <Group gap={4}>
                         <IconInfoCircle size={10} color="dimmed" />
-                        <Text size="xs" c="dimmed" fw={700}>CLUSTER SIZE</Text>
+                        <Text size="xs" c="dimmed" fw={600}>CLUSTER SIZE</Text>
                       </Group>
                       <Badge variant="light" color="violet" size="lg">
                         {anomaly.clusterSize} IPs
@@ -464,7 +464,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
             <Divider label="Request Details" labelPosition="center" />
             <Stack gap="xs">
               <Group gap="xs">
-                <Badge variant="light" color="blue" radius="sm">
+                <Badge variant="light" color="brand" radius="sm">
                   {anomaly.httpMethod || "GET"}
                 </Badge>
                 <Text size="xs" ff="monospace" c="dimmed" style={{ wordBreak: "break-all" }}>
@@ -476,7 +476,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                 <Stack gap={4}>
                   <Group gap={4}>
                     <IconNotes size={14} color="var(--mantine-color-dimmed)" />
-                    <Text size="xs" fw={700}>
+                    <Text size="xs" fw={600}>
                       Request Headers
                     </Text>
                   </Group>
@@ -490,7 +490,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                 <Stack gap={4}>
                   <Group gap={4}>
                     <IconDatabase size={14} color="var(--mantine-color-dimmed)" />
-                    <Text size="xs" fw={700}>
+                    <Text size="xs" fw={600}>
                       Request Payload
                     </Text>
                   </Group>
@@ -511,7 +511,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                 <Stack gap={4}>
                   <Group gap={4}>
                     <IconNotes size={14} color="var(--mantine-color-dimmed)" />
-                    <Text size="xs" fw={700}>
+                    <Text size="xs" fw={600}>
                       Response Headers
                     </Text>
                   </Group>
@@ -525,7 +525,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                 <Stack gap={4}>
                   <Group gap={4}>
                     <IconDatabase size={14} color="var(--mantine-color-dimmed)" />
-                    <Text size="xs" fw={700}>
+                    <Text size="xs" fw={600}>
                       Response Body
                     </Text>
                   </Group>
@@ -546,22 +546,22 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
               label={
                 <Group gap={4}>
                   <IconBrain size={14} />
-                  <Text size="xs" fw={700}>SMART INSIGHTS</Text>
+                  <Text size="xs" fw={600}>SMART INSIGHTS</Text>
                 </Group>
               } 
               labelPosition="center" 
-              color="blue"
+              color="brand"
             />
             <Alert 
               variant="light" 
-              color="blue" 
+              color="brand" 
               title="Intelligence Analysis" 
               icon={<IconBrain size={16} />}
               radius="md"
             >
               <Stack gap="xs">
                 {insight.includes("•") ? (
-                  <List size="sm" spacing="xs" icon={<ThemeIcon color="blue" size={16} radius="xl"><IconCheck size={10} /></ThemeIcon>}>
+                  <List size="sm" spacing="xs" icon={<ThemeIcon color="gray" size={16} radius="xl"><IconCheck size={10} /></ThemeIcon>}>
                     {insight.split("\n").filter(l => l.trim().startsWith("•")).map((line, i) => (
                       <List.Item key={i}>
                         <Text size="sm">{line.replace("•", "").trim()}</Text>
@@ -613,7 +613,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
                       <Group justify="space-between">
                         <Stack gap={2}>
                           <Group gap={8}>
-                            <Text size="xs" fw={700}>{(h.type || '').toUpperCase()}</Text>
+                            <Text size="xs" fw={600}>{(h.type || '').toUpperCase()}</Text>
                             <Badge size="xs" variant="light" color={getSeverityColor(h.severity)}>{h.severity}</Badge>
                           </Group>
                           <Text size="xs" c="dimmed">{h.description}</Text>
@@ -686,7 +686,7 @@ export function SecurityAnomalyModal({ anomaly: initialAnomaly, opened, onClose 
       <Modal
         opened={confirmOpened}
         onClose={closeConfirm}
-        title={<Text fw={700}>Confirm Mitigation Removal</Text>}
+        title={<Text fw={600}>Confirm Mitigation Removal</Text>}
         centered
         size="sm"
         zIndex={1100}

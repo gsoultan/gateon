@@ -27,7 +27,7 @@ export function BuiltinCAPicker({ use, onSelect }: BuiltinCAPickerProps) {
     <Menu opened={opened} onChange={setOpened} width={300} position="bottom-end" withinPortal>
       <Menu.Target>
         <Tooltip label="Use a built-in CA" disabled={opened}>
-          <ActionIcon variant="subtle" color="blue" aria-label="Use a built-in CA certificate">
+          <ActionIcon variant="subtle" color="brand" aria-label="Use a built-in CA certificate">
             <IconCertificate size={16} />
           </ActionIcon>
         </Tooltip>

@@ -22,7 +22,7 @@ export function ResourceProfileCard({ profile, onChange, disabled, pinned }: Res
           <div style={{ flex: 1 }}>
             <Group justify="space-between">
               <div>
-                <Title order={4} fw={700}>
+                <Title order={4} fw={600}>
                   Resource Profile
                 </Title>
                 <Text c="dimmed" size="xs">
@@ -40,7 +40,7 @@ export function ResourceProfileCard({ profile, onChange, disabled, pinned }: Res
 
         {pinned && (
           <Alert icon={<IconInfoCircle size={16} />} color="orange" variant="light" radius="md">
-            The profile is currently locked via the <Text span fw={700}>GATEON_PROFILE</Text> environment variable. 
+            The profile is currently locked via the <Text span fw={600}>GATEON_PROFILE</Text> environment variable. 
             UI changes will only take effect if you unset this variable on the server.
           </Alert>
         )}
@@ -61,7 +61,7 @@ export function ResourceProfileCard({ profile, onChange, disabled, pinned }: Res
         />
 
         <Stack gap="xs">
-          <Text size="sm" fw={700}>Profile Impacts:</Text>
+          <Text size="sm" fw={600}>Profile Impacts:</Text>
           <Group gap="xs">
             <Badge size="xs" color="gray">Telemetry Intervals</Badge>
             <Badge size="xs" color="gray">DB Pool Size</Badge>

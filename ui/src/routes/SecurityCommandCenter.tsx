@@ -374,7 +374,7 @@ export default function SecurityCommandCenter() {
               <Group gap="sm">
                 <Menu shadow="md" width={200} position="bottom-start">
                   <Menu.Target>
-                    <Button variant="white" size="xs" leftSection={installing ? <Loader size={14} color="blue" /> : <IconDownload size={14} />} rightSection={<IconChevronDown size={14} />} disabled={installing || !canWrite}>
+                    <Button variant="white" size="xs" leftSection={installing ? <Loader size={14} color="brand" /> : <IconDownload size={14} />} rightSection={<IconChevronDown size={14} />} disabled={installing || !canWrite}>
                       Install Now
                     </Button>
                   </Menu.Target>

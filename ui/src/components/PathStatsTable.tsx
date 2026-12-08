@@ -104,10 +104,10 @@ export function PathStatsTable() {
         <Group justify="space-between">
           <Group gap="xs">
             <IconActivity size={20} color="var(--mantine-color-blue-filled)" />
-            <Title order={4} fw={700}>
+            <Title order={4} fw={600}>
               Path Metrics
             </Title>
-            <Badge variant="light" color="blue" size="sm" radius="md">
+            <Badge variant="light" color="brand" size="sm" radius="md">
               {filteredData.length} paths
             </Badge>
           </Group>

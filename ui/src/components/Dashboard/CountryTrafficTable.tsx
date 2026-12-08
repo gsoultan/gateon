@@ -47,7 +47,7 @@ export const CountryTrafficTable = memo(function CountryTrafficTable({
   if (!data || data.length === 0) {
     return (
       <Paper p="md" radius="md" withBorder>
-        <Text size="sm" fw={700}>
+        <Text size="sm" fw={600}>
           {title}
         </Text>
         <Text size="xs" c="dimmed" mb="sm">
@@ -83,7 +83,7 @@ export const CountryTrafficTable = memo(function CountryTrafficTable({
         <Table.Td>
           <Box style={{ width: "100%" }}>
             <Group justify="space-between" mb={2}>
-              <Text size="xs" fw={700}>
+              <Text size="xs" fw={600}>
                 {isBandwidth
                   ? formatBytes(m.requests)
                   : `${safeToLocaleString(m.requests)} req`}
@@ -92,7 +92,7 @@ export const CountryTrafficTable = memo(function CountryTrafficTable({
                 {safeToFixed(percentage, 1)}%
               </Text>
             </Group>
-            <Progress value={percentage} size="xs" radius="xl" color="blue" />
+            <Progress value={percentage} size="xs" radius="xl" color="brand" />
           </Box>
         </Table.Td>
       </Table.Tr>
@@ -101,7 +101,7 @@ export const CountryTrafficTable = memo(function CountryTrafficTable({
 
   return (
     <Paper p="md" radius="md" withBorder>
-      <Text size="sm" fw={700}>
+      <Text size="sm" fw={600}>
         {title}
       </Text>
       <Text size="xs" c="dimmed" mb="md">
