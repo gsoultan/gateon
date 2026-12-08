@@ -371,6 +371,16 @@ var BotMitigationTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 	Help: "Total bot mitigation events by signal.",
 }, []string{"signal"})
 
+// ThreatsDroppedTotal counts threats the telemetry writer never received: its
+// intake was full, and the threat was dropped rather than make a request wait
+// (RecordSecurityThreat). Each is a threat missing from the store, the audit
+// log and every count read from them; a dashboard quiet during an attack
+// with this rising is the writer falling behind, not a quiet attack.
+var ThreatsDroppedTotal = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "gateon_threats_dropped_total",
+	Help: "Security threats dropped because the telemetry writer's intake was full.",
+})
+
 // EbpfDroppedPacketsTotal counts packets dropped at the eBPF/XDP level.
 var EbpfDroppedPacketsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 	Name: "gateon_ebpf_dropped_packets_total",

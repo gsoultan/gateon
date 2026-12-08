@@ -257,7 +257,10 @@ export type Anomaly = Message<"gateon.v1.Anomaly"> & {
    * occurrences is how many requests one finding stands for, when a detector
    * folds repeats into one: an unlisted_route finding covers every request for
    * its path, entrypoint and host in the pass, with the latest one's time and
-   * source. Zero where a detector does not count.
+   * source. On a stored threat it is the row's hits: a refusal repeated inside
+   * a window is one row standing for every repeat, with the first one's time
+   * (ADR 0114). Zero where a detector does not count, and on a threat not read
+   * back from the store.
    *
    * @generated from field: int32 occurrences = 40;
    */

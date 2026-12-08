@@ -259,6 +259,13 @@ export function ThreatExplorerTab({ view }: { view?: ThreatView } = {}) {
                 {threat.type?.replace(/_/g, ' ')}
               </Text>
               <Text size="xs" c="dimmed">{threat.category}</Text>
+              {(threat.occurrences ?? 0) > 1 && (
+                <Tooltip label="The same refusal repeated, counted on this one row from its time on" multiline w={260}>
+                  <Text size="xs" c="dimmed" data-testid="threat-occurrences">
+                    {`× ${threat.occurrences!.toLocaleString()} requests`}
+                  </Text>
+                </Tooltip>
+              )}
             </Stack>
           </Group>
         </Table.Td>

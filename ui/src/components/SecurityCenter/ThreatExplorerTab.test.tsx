@@ -238,3 +238,40 @@ describe("ThreatExplorerTab mitigated rows", () => {
     expect(html.match(/data-testid="lifts-in"/g)?.length).toBe(1);
   });
 });
+
+// A refusal repeated inside a window is stored as one row that counts the
+// repeats (ADR 0114). The row says how many requests it stands for, so a
+// shunned address retrying a thousand times does not read as one request.
+describe("ThreatExplorerTab folded refusals", () => {
+  const refusal = (occurrences?: number): Anomaly => ({
+    id: "t-fold",
+    type: "ip_mitigation",
+    severity: "medium",
+    description: "Refused: address is shunned",
+    timestamp: "2026-12-08T10:00:00Z",
+    source: "198.51.100.7",
+    recommendation: "",
+    mitigated: true,
+    occurrences,
+  });
+  const withThreat = (threat: Anomaly) => {
+    threatsQuery = {
+      data: { threats: [threat], totalCount: 1 },
+      isLoading: false,
+      error: null,
+      refetch: async () => undefined,
+    };
+  };
+
+  test("shows how many requests a folded row stands for", () => {
+    withThreat(refusal(1240));
+    expect(render()).toContain("1,240 requests");
+  });
+
+  test("says nothing extra for a row that stands for one request", () => {
+    withThreat(refusal(1));
+    expect(render()).not.toContain("threat-occurrences");
+    withThreat(refusal(undefined));
+    expect(render()).not.toContain("threat-occurrences");
+  });
+});

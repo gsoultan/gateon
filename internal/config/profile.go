@@ -152,6 +152,17 @@ type TierDefaults struct {
 	PathStatsMaxPathsPerHost int
 	PathStatsMaxRowsPerDay   int
 
+	// ThreatFoldWindowSeconds is how long a refusal that repeats an earlier
+	// decision or a policy -- a shunned address, a blocked fingerprint, a rate
+	// limit, a geofence -- folds its repeats into the row of its first
+	// occurrence (internal/telemetry/threatfold, ADR 0114). Each repeat was a
+	// security_threats row and an audit row of its own, so a flood from one
+	// shunned address grew both at the rate of the flood. ThreatFoldMaxOpen
+	// bounds the rows open at once. GATEON_THREAT_FOLD_WINDOW_SECONDS (0 turns
+	// folding off) and GATEON_THREAT_FOLD_MAX_OPEN override them.
+	ThreatFoldWindowSeconds int
+	ThreatFoldMaxOpen       int
+
 	// WAF default tier when WafConfig.Tier is empty.
 	WAFTier Tier
 
@@ -499,6 +510,8 @@ func DefaultsFor(tier Tier) TierDefaults {
 			MitigationCacheEntries:                  4_000,     // ~2 MiB
 			PathStatsMaxPathsPerHost:                500,
 			PathStatsMaxRowsPerDay:                  5_000,
+			ThreatFoldWindowSeconds:                 300,
+			ThreatFoldMaxOpen:                       1024,
 			DBMaxOpenConns:                          5,
 			DBMaxIdleConns:                          5,
 			SQLiteMaxOpenConns:                      2,
@@ -571,6 +584,8 @@ func DefaultsFor(tier Tier) TierDefaults {
 			MitigationCacheEntries:                  100_000,   // ~50 MiB
 			PathStatsMaxPathsPerHost:                10_000,
 			PathStatsMaxRowsPerDay:                  200_000,
+			ThreatFoldWindowSeconds:                 60,
+			ThreatFoldMaxOpen:                       16384,
 			DBMaxOpenConns:                          100,
 			DBMaxIdleConns:                          50,
 			SQLiteMaxOpenConns:                      8,
@@ -643,6 +658,8 @@ func DefaultsFor(tier Tier) TierDefaults {
 			MitigationCacheEntries:                  20_000,    // ~10 MiB
 			PathStatsMaxPathsPerHost:                2_000,
 			PathStatsMaxRowsPerDay:                  20_000,
+			ThreatFoldWindowSeconds:                 60,
+			ThreatFoldMaxOpen:                       4096,
 			DBMaxOpenConns:                          25,
 			DBMaxIdleConns:                          25,
 			SQLiteMaxOpenConns:                      4,

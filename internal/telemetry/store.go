@@ -40,6 +40,7 @@ import (
 	"github.com/gsoultan/gateon/internal/telemetry/lookupgate"
 	"github.com/gsoultan/gateon/internal/telemetry/pathbudget"
 	"github.com/gsoultan/gateon/internal/telemetry/repid"
+	"github.com/gsoultan/gateon/internal/telemetry/threatfold"
 	"github.com/gsoultan/gateon/internal/telemetry/tracebudget"
 	arc "github.com/hashicorp/golang-lru/arc/v2"
 	"github.com/prometheus/client_golang/prometheus"
@@ -778,6 +779,11 @@ type SecurityThreat struct {
 	// through, so it is not evidence (ADR 0025, 0055, 0059). Persisted since
 	// migration 69.
 	Observed bool `json:"observed,omitzero"`
+	// Hits is how many requests a stored threat stands for: more than one
+	// when repeats of a refusal were folded into its row (ADR 0114), with
+	// Time the first one's. Read back from the store; 1 for every row
+	// written before migration 74, and zero on a threat not read back.
+	Hits int64 `json:"hits,omitzero"`
 	// Internal fields for lazy formatting in background worker
 	rawReqHeader  map[string][]string
 	rawRespHeader map[string][]string
@@ -833,15 +839,19 @@ const ThreatWAFEvasionSuspected = "waf_evasion_suspected"
 //     decision coming back: counting it made a refused client's every retry a
 //     new penalty, and a feed listing a correlation signal (ADR 0044).
 func (st *SecurityThreat) HeldAgainstSource() bool {
-	if st.Unattributed || st.Observed {
-		return false
-	}
+	return !st.Unattributed && !st.Observed && !repeatsEarlierDecision(st)
+}
+
+// repeatsEarlierDecision reports whether a threat is a refusal that follows an
+// earlier gateway decision -- a shun or feed listing, a fingerprint block, a
+// reputation score -- rather than anything the client just sent.
+func repeatsEarlierDecision(st *SecurityThreat) bool {
 	switch st.Type {
 	case typeIPMitigation, typeUserMitigation, threatIPShunning, threatReputationBlock,
 		ThreatWAFReputationBlock:
-		return false
+		return true
 	}
-	return true
+	return false
 }
 
 // refusesPolicyNotConduct reports whether a threat is a refusal of who a client
@@ -918,7 +928,10 @@ type pathStatsStore struct {
 	domains *boundedLabels
 	// pathRows bounds the rows path_stats gains a day. Only the writer
 	// goroutine touches it.
-	pathRows                    *pathbudget.Budget
+	pathRows *pathbudget.Budget
+	// folds folds a refusal repeated inside a window into one row (ADR
+	// 0114). Only the writer goroutine touches it.
+	folds                       *threatfold.Folder
 	db                          *sql.DB
 	pebble                      *pebble.DB
 	dialect                     db.Dialect
@@ -1164,6 +1177,10 @@ func initStore(databaseURL string, retentionDays int) error {
 		pathRows: pathbudget.New(pathbudget.Limits{
 			PathsPerHost: td.PathStatsMaxPathsPerHost,
 			RowsPerDay:   td.PathStatsMaxRowsPerDay,
+		}.WithEnv()),
+		folds: threatfold.New(threatfold.Limits{
+			Window:  time.Duration(td.ThreatFoldWindowSeconds) * time.Second,
+			MaxOpen: td.ThreatFoldMaxOpen,
 		}.WithEnv()),
 		db:           database,
 		pebble:       pdb,
@@ -1619,8 +1636,7 @@ func (s *pathStatsStore) loop() {
 				flush()
 			}
 		case th := <-s.threatInCh:
-			s.processThreat(th)
-			threatBatch = append(threatBatch, th)
+			threatBatch = s.intakeThreat(th, threatBatch)
 			if len(threatBatch) >= cap(threatBatch) {
 				flush()
 			}
@@ -1659,9 +1675,7 @@ func (s *pathStatsStore) loop() {
 // the flush waiting.
 func (s *pathStatsStore) drainQueued(batch []increment, traces []*TraceRecord, threats []*SecurityThreat) ([]increment, []*TraceRecord, []*SecurityThreat) {
 	for range len(s.threatInCh) {
-		th := <-s.threatInCh
-		s.processThreat(th)
-		threats = append(threats, th)
+		threats = s.intakeThreat(<-s.threatInCh, threats)
 	}
 	for range len(s.traceInCh) {
 		tr := <-s.traceInCh
@@ -1909,7 +1923,7 @@ func recycleTraces(traceBatch []*TraceRecord) []*TraceRecord {
 // transaction could not be opened. Previously that early exit skipped the
 // recycle, so a database blip quietly drained the pool.
 func (s *pathStatsStore) flushThreats(threatBatch []*SecurityThreat) []*SecurityThreat {
-	if len(threatBatch) == 0 {
+	if len(threatBatch) == 0 && s.folds.Len() == 0 {
 		return threatBatch
 	}
 	defer func() {
@@ -1945,10 +1959,67 @@ func (s *pathStatsStore) flushThreats(threatBatch []*SecurityThreat) []*Security
 		}
 	}
 	_ = stmt.Close()
+	// After the inserts: a repeat can fold into a row of this same batch.
+	s.addFoldedHits(tx, time.Now())
 	if err := tx.Commit(); err != nil {
 		logger.Default().LogError("threats: commit failed", "error", err)
 	}
 	return threatBatch[:0]
+}
+
+// addFoldedHits adds to each open row the repeats folded into it since the
+// last flush, and closes the rows whose window has ended (ADR 0114).
+func (s *pathStatsStore) addFoldedHits(tx *sql.Tx, now time.Time) {
+	q := s.dialect.Rebind("UPDATE security_threats SET hits = hits + ? WHERE id = ?")
+	s.folds.Drain(now, func(id string, repeats int64) {
+		if _, err := tx.Exec(q, repeats, id); err != nil {
+			logger.Default().LogWarn("threats: folded repeats not counted",
+				"id", id, "repeats", repeats, "error", err)
+		}
+	})
+}
+
+// intakeThreat processes one threat off the intake and adds it to the batch,
+// unless it repeats a refusal whose row is still open, in which case the row
+// counts it and the record goes back to the pool (ADR 0114).
+func (s *pathStatsStore) intakeThreat(th *SecurityThreat, batch []*SecurityThreat) []*SecurityThreat {
+	if s.processThreat(th) {
+		th.Reset()
+		threatPool.Put(th)
+		return batch
+	}
+	return append(batch, th)
+}
+
+// foldKey is what makes two refusals the same one, and whether th may fold at
+// all. Only a refusal that repeats an earlier decision or a policy folds:
+// every one weighs nothing as evidence (AttackEvidenceWeight), so nothing the
+// analysis engine or a block decision reads is folded away, and each WAF
+// finding and each detection keeps a row of its own.
+func foldKey(th *SecurityThreat) (threatfold.Key, bool) {
+	if !th.RefusedWhenRecorded() || AttackEvidenceWeight(th) != 0 {
+		return threatfold.Key{}, false
+	}
+	if !repeatsEarlierDecision(th) && !refusesPolicyNotConduct(th) {
+		return threatfold.Key{}, false
+	}
+	return threatfold.Key{Type: th.Type, SourceIP: th.SourceIP, Fingerprint: th.Fingerprint,
+		RouteID: th.RouteID, Action: th.ActionTaken}, true
+}
+
+// foldRepeat reports whether th repeats a refusal whose row is still open,
+// and counts it there. A foldable refusal that does not opens a row for its
+// repeats to come.
+func (s *pathStatsStore) foldRepeat(th *SecurityThreat) bool {
+	k, ok := foldKey(th)
+	if !ok {
+		return false
+	}
+	if s.folds.Fold(k, th.Time) {
+		return true
+	}
+	s.folds.Open(k, th.ID, th.Time)
+	return false
 }
 
 func (s *pathStatsStore) prune() {
@@ -2670,7 +2741,9 @@ func RecordSecurityThreat(t SecurityThreat) {
 	select {
 	case s.threatInCh <- st:
 	default:
-		// drop on backpressure
+		// Dropped on backpressure rather than make the request wait, and
+		// counted: the drop is otherwise invisible.
+		ThreatsDroppedTotal.Inc()
 		st.Reset()
 		threatPool.Put(st)
 	}
@@ -2893,7 +2966,16 @@ func recordMitigationFunnel(st *SecurityThreat) {
 	}
 }
 
-func (s *pathStatsStore) processThreat(st *SecurityThreat) {
+// auditThreat writes the audit entry for a stored threat. A variable so a
+// test can count the entries without an audit database.
+var auditThreat = func(st *SecurityThreat) {
+	audit.LogSystem(st.Type, st.RequestURI, fmt.Sprintf("Severity: %s, Details: %s, Action: %s", st.Severity, st.Details, st.ActionTaken), st.SourceIP)
+}
+
+// processThreat does what one threat is owed whether or not it is stored --
+// counters, alerting, reputation, escalation -- and reports whether it was
+// folded into an open row instead of being stored (ADR 0114).
+func (s *pathStatsStore) processThreat(st *SecurityThreat) bool {
 	normalizeThreatHeaders(st)
 
 	if st.ActionTaken == "" {
@@ -2904,8 +2986,13 @@ func (s *pathStatsStore) processThreat(st *SecurityThreat) {
 	enrichThreatOrigin(st)
 
 	// Log to audit trail, without waiting for the row: this is the telemetry
-	// writer, and under attack an INSERT per threat stalled it.
-	audit.LogSystem(st.Type, st.RequestURI, fmt.Sprintf("Severity: %s, Details: %s, Action: %s", st.Severity, st.Details, st.ActionTaken), st.SourceIP)
+	// writer, and under attack an INSERT per threat stalled it. A folded
+	// repeat is not audited again: its first occurrence was, and the row
+	// counts the rest. Each was an audit row as large as the threat's own.
+	folded := s.foldRepeat(st)
+	if !folded {
+		auditThreat(st)
+	}
 
 	// Alerting and Broadcasting
 	notifyThreat(st)
@@ -2959,6 +3046,7 @@ func (s *pathStatsStore) processThreat(st *SecurityThreat) {
 		ActiveThreatsTotal.WithLabelValues(cmp.Or(st.Category, "general"), cmp.Or(st.Severity, "medium")).Inc()
 		s.currentActiveToday.Add(1)
 	}
+	return folded
 }
 
 // GetIPThreatScore returns the current security threat score for an IP.
@@ -5251,13 +5339,13 @@ func GetSecurityThreatByID(ctx context.Context, id string) (*SecurityThreat, err
 
 // threatFullColumns is every stored column of a threat, bodies included, in the
 // order scanFullThreat reads them.
-const threatFullColumns = "id, type, source_ip, fingerprint, score, details, timestamp, ja4, ja4h, route_id, request_uri, category, severity, asn, action_taken, country_code, COALESCE(request_headers, ''), COALESCE(request_body, ''), COALESCE(response_headers, ''), COALESCE(response_body, ''), COALESCE(t.user_agent, ''), COALESCE(t.method, ''), confidence, entropy, cluster_size, COALESCE(recommendation, ''), COALESCE(triggered_rules, ''), reputation, source_ips, observed, unattributed"
+const threatFullColumns = "id, type, source_ip, fingerprint, score, details, timestamp, ja4, ja4h, route_id, request_uri, category, severity, asn, action_taken, country_code, COALESCE(request_headers, ''), COALESCE(request_body, ''), COALESCE(response_headers, ''), COALESCE(response_body, ''), COALESCE(t.user_agent, ''), COALESCE(t.method, ''), confidence, entropy, cluster_size, COALESCE(recommendation, ''), COALESCE(triggered_rules, ''), reputation, source_ips, observed, unattributed, hits"
 
 // scanFullThreat reads one row selected with threatFullColumns.
 func scanFullThreat(row interface{ Scan(dest ...any) error }) (*SecurityThreat, error) {
 	th := &SecurityThreat{}
 	var sourceIPs string
-	err := row.Scan(&th.ID, &th.Type, &th.SourceIP, &th.Fingerprint, &th.Score, &th.Details, &th.Time, &th.JA4, &th.JA4H, &th.RouteID, &th.RequestURI, &th.Category, &th.Severity, &th.ASN, &th.ActionTaken, &th.CountryCode, &th.RequestHeaders, &th.RequestBody, &th.ResponseHeaders, &th.ResponseBody, &th.UserAgent, &th.Method, &th.Confidence, &th.Entropy, &th.ClusterSize, &th.Recommendation, &th.TriggeredRules, &th.Reputation, &sourceIPs, &th.Observed, &th.Unattributed)
+	err := row.Scan(&th.ID, &th.Type, &th.SourceIP, &th.Fingerprint, &th.Score, &th.Details, &th.Time, &th.JA4, &th.JA4H, &th.RouteID, &th.RequestURI, &th.Category, &th.Severity, &th.ASN, &th.ActionTaken, &th.CountryCode, &th.RequestHeaders, &th.RequestBody, &th.ResponseHeaders, &th.ResponseBody, &th.UserAgent, &th.Method, &th.Confidence, &th.Entropy, &th.ClusterSize, &th.Recommendation, &th.TriggeredRules, &th.Reputation, &sourceIPs, &th.Observed, &th.Unattributed, &th.Hits)
 	if err != nil {
 		return nil, err
 	}
@@ -5404,7 +5492,7 @@ func GetSecurityThreatsLite(ctx context.Context, limit, offset int, filter *Thre
 	limit, offset = clampThreatBounds(limit, offset)
 
 	where, args := buildThreatFilterQuery(s.dialect, filter, true)
-	query := s.dialect.Rebind("SELECT t.id, t.type, t.source_ip, t.fingerprint, t.score, t.details, t.timestamp, t.ja4, t.ja4h, t.route_id, t.request_uri, t.category, t.severity, t.asn, t.action_taken, t.country_code, t.latitude, t.longitude, COALESCE(t.user_agent, ''), COALESCE(t.method, ''), COALESCE(t.recommendation, ''), COALESCE(t.triggered_rules, ''), t.reputation, COALESCE(m.status, ''), COALESCE(fm4.status, ''), t.source_ips, t.observed, t.unattributed FROM security_threats t LEFT JOIN ip_mitigations m ON t.source_ip = m.ip LEFT JOIN user_mitigations fm4 ON t.ja4 = fm4.fingerprint AND (fm4.ja4h = '' OR fm4.ja4h = t.ja4h) " + where + " ORDER BY t.timestamp DESC LIMIT ? OFFSET ?")
+	query := s.dialect.Rebind("SELECT t.id, t.type, t.source_ip, t.fingerprint, t.score, t.details, t.timestamp, t.ja4, t.ja4h, t.route_id, t.request_uri, t.category, t.severity, t.asn, t.action_taken, t.country_code, t.latitude, t.longitude, COALESCE(t.user_agent, ''), COALESCE(t.method, ''), COALESCE(t.recommendation, ''), COALESCE(t.triggered_rules, ''), t.reputation, COALESCE(m.status, ''), COALESCE(fm4.status, ''), t.source_ips, t.observed, t.unattributed, t.hits FROM security_threats t LEFT JOIN ip_mitigations m ON t.source_ip = m.ip LEFT JOIN user_mitigations fm4 ON t.ja4 = fm4.fingerprint AND (fm4.ja4h = '' OR fm4.ja4h = t.ja4h) " + where + " ORDER BY t.timestamp DESC LIMIT ? OFFSET ?")
 	args = append(args, limit, offset)
 
 	ex, cleanup := s.getExecutor(ctx)
@@ -5430,7 +5518,7 @@ func GetSecurityThreatsLite(ctx context.Context, limit, offset int, filter *Thre
 		th := &SecurityThreat{}
 		var mitigationStatus, fm4Status string
 		var sourceIPs string
-		if err := rows.Scan(&th.ID, &th.Type, &th.SourceIP, &th.Fingerprint, &th.Score, &th.Details, &th.Time, &th.JA4, &th.JA4H, &th.RouteID, &th.RequestURI, &th.Category, &th.Severity, &th.ASN, &th.ActionTaken, &th.CountryCode, &th.Latitude, &th.Longitude, &th.UserAgent, &th.Method, &th.Recommendation, &th.TriggeredRules, &th.Reputation, &mitigationStatus, &fm4Status, &sourceIPs, &th.Observed, &th.Unattributed); err != nil {
+		if err := rows.Scan(&th.ID, &th.Type, &th.SourceIP, &th.Fingerprint, &th.Score, &th.Details, &th.Time, &th.JA4, &th.JA4H, &th.RouteID, &th.RequestURI, &th.Category, &th.Severity, &th.ASN, &th.ActionTaken, &th.CountryCode, &th.Latitude, &th.Longitude, &th.UserAgent, &th.Method, &th.Recommendation, &th.TriggeredRules, &th.Reputation, &mitigationStatus, &fm4Status, &sourceIPs, &th.Observed, &th.Unattributed, &th.Hits); err != nil {
 			logQueryErr(ctx, "threats lite: scan failed", err)
 			continue
 		}
@@ -5460,7 +5548,27 @@ func (s *pathStatsStore) ipv6ShunStatus(ip, joined string) string {
 	return statusMitigated
 }
 
-// CountSecurityThreats returns the total number of security threats in the store.
+// CountThreatRequests returns how many requests the stored threats stand for:
+// the sum of their hits, since a row stands for every repeat of a refusal
+// folded into it (ADR 0114). CountSecurityThreats counts the rows, which is
+// what a paged list of them needs.
+func CountThreatRequests(ctx context.Context) int64 {
+	s := getStore()
+	if s == nil {
+		return 0
+	}
+	ex, cleanup := s.getExecutor(ctx)
+	defer cleanup()
+	var count int64
+	if err := ex.QueryRowContext(ctx, "SELECT COALESCE(SUM(hits), 0) FROM security_threats").Scan(&count); err != nil {
+		return 0
+	}
+	return count
+}
+
+// CountSecurityThreats returns how many threat rows the store holds that match
+// filter: the total of a paged list of them. A row can stand for more than one
+// request; CountThreatRequests counts those.
 func CountSecurityThreats(ctx context.Context, filter *ThreatFilter) int64 {
 	s := getStore()
 	if s == nil {
@@ -5531,7 +5639,7 @@ func GetTopThreatSources(ctx context.Context, limit int) []LabeledCount {
 	if s == nil {
 		return nil
 	}
-	query := s.dialect.Rebind("SELECT source_ip, COUNT(*) as cnt, MAX(asn) FROM security_threats WHERE source_ip != '' GROUP BY source_ip ORDER BY cnt DESC LIMIT ?")
+	query := s.dialect.Rebind("SELECT source_ip, SUM(hits) as cnt, MAX(asn) FROM security_threats WHERE source_ip != '' GROUP BY source_ip ORDER BY cnt DESC LIMIT ?")
 	ex, cleanup := s.getExecutor(ctx)
 	defer cleanup()
 
@@ -5560,7 +5668,7 @@ func GetTopThreatTypes(ctx context.Context, limit int) []LabeledCount {
 	if s == nil {
 		return nil
 	}
-	query := s.dialect.Rebind("SELECT type, COUNT(*) as cnt FROM security_threats GROUP BY type ORDER BY cnt DESC LIMIT ?")
+	query := s.dialect.Rebind("SELECT type, SUM(hits) as cnt FROM security_threats GROUP BY type ORDER BY cnt DESC LIMIT ?")
 	ex, cleanup := s.getExecutor(ctx)
 	defer cleanup()
 
@@ -5588,7 +5696,7 @@ func GetThreatsByCountry(ctx context.Context, limit int) []LabeledCount {
 	if s == nil {
 		return nil
 	}
-	query := s.dialect.Rebind("SELECT country_code, COUNT(*) as cnt FROM security_threats WHERE country_code != '' GROUP BY country_code ORDER BY cnt DESC LIMIT ?")
+	query := s.dialect.Rebind("SELECT country_code, SUM(hits) as cnt FROM security_threats WHERE country_code != '' GROUP BY country_code ORDER BY cnt DESC LIMIT ?")
 	ex, cleanup := s.getExecutor(ctx)
 	defer cleanup()
 
@@ -5626,13 +5734,13 @@ func attackTrendBucketQuery(driver string, daily bool) string {
 	isPostgres := driver == db.DriverPostgres || driver == "pgx"
 	switch {
 	case isPostgres && daily:
-		return "SELECT date_trunc('day', timestamp) as bucket, MIN(timestamp) as sample, COUNT(*) as cnt FROM security_threats WHERE timestamp >= ? GROUP BY bucket ORDER BY bucket ASC"
+		return "SELECT date_trunc('day', timestamp) as bucket, MIN(timestamp) as sample, SUM(hits) as cnt FROM security_threats WHERE timestamp >= ? GROUP BY bucket ORDER BY bucket ASC"
 	case isPostgres:
-		return "SELECT date_trunc('hour', timestamp) as bucket, MIN(timestamp) as sample, COUNT(*) as cnt FROM security_threats WHERE timestamp >= ? GROUP BY bucket ORDER BY bucket ASC"
+		return "SELECT date_trunc('hour', timestamp) as bucket, MIN(timestamp) as sample, SUM(hits) as cnt FROM security_threats WHERE timestamp >= ? GROUP BY bucket ORDER BY bucket ASC"
 	case daily:
-		return "SELECT substr(timestamp, 1, 10) as bucket, MIN(timestamp) as sample, COUNT(*) as cnt FROM security_threats WHERE timestamp >= ? GROUP BY bucket ORDER BY bucket ASC"
+		return "SELECT substr(timestamp, 1, 10) as bucket, MIN(timestamp) as sample, SUM(hits) as cnt FROM security_threats WHERE timestamp >= ? GROUP BY bucket ORDER BY bucket ASC"
 	default:
-		return "SELECT substr(timestamp, 1, 13) as bucket, MIN(timestamp) as sample, COUNT(*) as cnt FROM security_threats WHERE timestamp >= ? GROUP BY bucket ORDER BY bucket ASC"
+		return "SELECT substr(timestamp, 1, 13) as bucket, MIN(timestamp) as sample, SUM(hits) as cnt FROM security_threats WHERE timestamp >= ? GROUP BY bucket ORDER BY bucket ASC"
 	}
 }
 

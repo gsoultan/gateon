@@ -1318,7 +1318,15 @@ func ThreatToAnomaly(t *telemetry.SecurityThreat) *gateonv1.Anomaly {
 		Latitude:        t.Latitude,
 		Longitude:       t.Longitude,
 		SourceIps:       t.SourceIPs,
+		Occurrences:     threatOccurrences(t.Hits),
 	}
+}
+
+// threatOccurrences is how many requests a stored threat stands for, as the
+// dashboard reads it: a row's hits, which folded repeats raise (ADR 0114). A
+// threat not read back from the store carries none, and says so with 0.
+func threatOccurrences(hits int64) int32 {
+	return int32(min(max(hits, 0), math.MaxInt32))
 }
 
 func (s *ApiService) resetReputationForIP(ctx context.Context, ip string) {

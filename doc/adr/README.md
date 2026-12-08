@@ -123,6 +123,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0111](./0111-the-database-is-reached-through-storm-one-table-at-a-time.md) | The database is reached through storm, one table at a time | Accepted (staged) |
 | [0112](./0112-the-waf-audit-log-holds-what-matched-and-has-a-size.md) | The WAF audit log holds what matched, and has a size | Accepted |
 | [0113](./0113-traces-are-written-in-large-blocks.md) | Traces are written in large blocks | Accepted |
+| [0114](./0114-a-repeated-refusal-is-one-counted-row.md) | A repeated refusal is one counted row | Accepted |
 
 ## Conventions
 

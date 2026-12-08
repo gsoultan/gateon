@@ -82,13 +82,14 @@ func TestDecreaseReputationOfSkipsAnAllowlistedSource(t *testing.T) {
 	}
 }
 
-// threatCountFrom counts the stored threats from ip.
+// threatCountFrom counts the requests the stored threats from ip stand for.
 func threatCountFrom(t *testing.T, ip string) int {
 	t.Helper()
 	n := 0
 	for _, th := range GetSecurityThreatsLite(t.Context(), 1000, 0, nil) {
 		if th.SourceIP == ip {
-			n++
+			// A row stands for every repeat folded into it (ADR 0114).
+			n += int(th.Hits)
 		}
 	}
 	return n

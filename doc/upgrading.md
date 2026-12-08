@@ -11,6 +11,21 @@ here after the fact.
 
 ## Unreleased
 
+### A repeated refusal is one row that counts its repeats
+
+A client refused again and again for the same reason (a shunned address, a
+blocked fingerprint, a reputation score, a rate limit, a geofence or a bot
+policy) used to add a threat row and an audit row per request. Repeats inside
+a window (60 seconds; 300 on minimal) are now counted on the first row, and
+only that one is audited (ADR 0114). Every count on the dashboard still counts
+requests, and each WAF finding keeps its own row. A folded row shows
+"× N requests" in the Threat Explorer.
+
+**Who is affected:** anyone whose threat or audit tables grew under floods.
+**What to do:** nothing. Set `GATEON_THREAT_FOLD_WINDOW_SECONDS=0` to keep a
+row per request. After a rollback to an earlier release, a folded row counts
+as one request.
+
 ### Traces take about half the disk
 
 The live trace store now writes traces in 32 KiB blocks instead of Pebble's
