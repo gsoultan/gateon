@@ -83,9 +83,12 @@ the life of the process (`trace store stopped` in `/readyz`) instead of exiting
 it, which is what it used to do. Free the space and restart.
 
 The budget means traffic, not retention, decides how far back traces go on a
-busy gateway: 2 GiB is about 1.9 million requests, five hours at 100 requests a
-second. Raise `GATEON_TRACE_STORE_MAX_MB`, or turn on the trace archive, if you
-need more history than that.
+busy gateway. Traces are written in 32 KiB blocks (ADR 0113): about 260 bytes
+a request on disk, against about 520 in the 4 KiB blocks used before, so 2 GiB
+is some 8 million requests, about 23 hours at 100 requests a second, where it
+was 11. Tables written before the change shrink as
+compactions rewrite them. Raise `GATEON_TRACE_STORE_MAX_MB`, or turn on the
+trace archive, if you need more history than that.
 
 ### Expected disk usage
 

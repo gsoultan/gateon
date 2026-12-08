@@ -11,6 +11,18 @@ here after the fact.
 
 ## Unreleased
 
+### Traces take about half the disk
+
+The live trace store now writes traces in 32 KiB blocks instead of Pebble's
+default 4 KiB (ADR 0113). That is about 260 bytes a request on disk instead of
+about 520, so the same `GATEON_TRACE_STORE_MAX_MB` keeps about twice the
+history. Nothing is dropped from a trace. Existing tables keep their old blocks
+until a compaction rewrites them, and a rollback reads both.
+
+**Who is affected:** nobody needs to act. Writing and listing traces cost
+slightly less CPU; opening one trace takes about 21 us instead of 13.
+**What to do:** nothing.
+
 ### The WAF audit log keeps what matched, and has a size
 
 The WAF audit logs under `<data-dir>/audit/waf/` now hold only requests that
