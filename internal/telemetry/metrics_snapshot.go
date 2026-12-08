@@ -1420,7 +1420,7 @@ func buildSecurityInsights(ctx context.Context, limit, offset int, reads snapsho
 	}
 	if reads.aggregates {
 		g.Go(func() error {
-			out.TotalAnomalies = CountSecurityThreats(ctx, nil)
+			out.TotalAnomalies = CountThreatRequests(ctx)
 			return nil
 		})
 		g.Go(func() error {

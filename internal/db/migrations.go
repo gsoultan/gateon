@@ -1725,6 +1725,20 @@ func init() {
 		}
 		return rewriteSQLiteTimes(db, "api_tokens", "id", "created_at", "last_used_at", "expires_at")
 	})
+
+	// ADR 0114. A refusal repeated inside a window -- a shunned address
+	// retrying, a rate-limited client, a geofenced country -- is folded into
+	// the row of its first occurrence, and hits says how many requests that
+	// row stands for. Every row written before this stands for one request,
+	// which is the default. Additive: the release before this one does not
+	// read the column, and counts a folded row once after a rollback.
+	Register(74, "security_threats_hits", func(db *sql.DB, dialect Dialect) error {
+		if dialect.Driver == DriverPostgres {
+			return addColumns(db, dialect,
+				`ALTER TABLE security_threats ADD COLUMN IF NOT EXISTS hits INTEGER NOT NULL DEFAULT 1`)
+		}
+		return addColumns(db, dialect, `ALTER TABLE security_threats ADD COLUMN hits INTEGER NOT NULL DEFAULT 1`)
+	})
 }
 
 // stormSQLiteTime is how storm's SQLite code stores an instant: UTC, fixed

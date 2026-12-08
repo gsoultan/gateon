@@ -372,6 +372,20 @@ a restart the day's budget is seeded from the rows already stored.
 | `GATEON_PATH_STATS_MAX_PATHS_PER_HOST` | 500 / 2000 / 10000 |
 | `GATEON_PATH_STATS_MAX_ROWS_PER_DAY` | 5000 / 20000 / 200000 |
 
+## Repeated refusals
+
+A refusal repeated inside a window (the same type, address, fingerprint,
+route and action) is counted on the row of its first occurrence instead of
+adding a `security_threats` row and an audit row of its own; the row's `hits`
+says how many requests it stands for. Only refusals of an earlier decision or
+of a policy fold; each WAF finding and detection keeps its own row. A flood
+from one address is one row per window. See ADR 0114.
+
+| Env var | Default (minimal / standard / enterprise) |
+|---------|------------------------------------------|
+| `GATEON_THREAT_FOLD_WINDOW_SECONDS` | 300 / 60 / 60 (0 turns folding off) |
+| `GATEON_THREAT_FOLD_MAX_OPEN` | 1024 / 4096 / 16384 |
+
 ## In-memory cache bounds
 
 The telemetry subsystem keeps several in-memory LRU/ARC caches. Their capacities

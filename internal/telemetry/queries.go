@@ -7,6 +7,9 @@ package telemetry
 // security_threats.timestamp column, which is persisted from a time.Time.
 const threatTimestampLayout = "2006-01-02 15:04:05"
 
+// Every count of threats below sums security_threats.hits rather than counting
+// rows: a row stands for every repeat of a refusal folded into it (ADR 0114).
+
 // Aggregation thresholds keep query result sets small (bounded memory, storage
 // and bandwidth) when long spans are requested.
 const (
@@ -101,10 +104,10 @@ const (
 		FROM domain_stats
 		WHERE day = ?`
 
-	QueryGetActiveThreatsToday = `SELECT COUNT(*) FROM security_threats
+	QueryGetActiveThreatsToday = `SELECT COALESCE(SUM(hits), 0) FROM security_threats
 		WHERE timestamp >= ? AND action_taken NOT IN ('blocked', 'challenged', 'shunned')`
 
-	QueryGetMitigatedThreatsToday = `SELECT COUNT(*) FROM security_threats
+	QueryGetMitigatedThreatsToday = `SELECT COALESCE(SUM(hits), 0) FROM security_threats
 		WHERE timestamp >= ? AND action_taken IN ('blocked', 'challenged', 'shunned')`
 
 	QueryGetTotalTrafficRolling24h = `SELECT COALESCE(SUM(req_count), 0), COALESCE(SUM(bytes_total), 0)
@@ -116,17 +119,17 @@ const (
 		WHERE (day = ? AND hour <= ?) OR (day = ? AND hour > ?)
 		GROUP BY domain`
 
-	QueryGetActiveThreatsRolling24h = `SELECT COUNT(*) FROM security_threats
+	QueryGetActiveThreatsRolling24h = `SELECT COALESCE(SUM(hits), 0) FROM security_threats
 		WHERE timestamp >= ? AND action_taken NOT IN ('blocked', 'challenged', 'shunned')`
 
-	QueryGetMitigatedThreatsRolling24h = `SELECT COUNT(*) FROM security_threats
+	QueryGetMitigatedThreatsRolling24h = `SELECT COALESCE(SUM(hits), 0) FROM security_threats
 		WHERE timestamp >= ? AND action_taken IN ('blocked', 'challenged', 'shunned')`
 
 	// QueryGetWAFBlockCounts returns the number of persisted WAF block events
 	// grouped by route. It is used at startup to restore the in-memory
 	// gateon_middleware_waf_blocked_total counter so the dashboard does not
 	// reset to 0 on every restart. The result set is tiny (one row per route).
-	QueryGetWAFBlockCounts = `SELECT COALESCE(route_id, ''), COUNT(*) FROM security_threats
+	QueryGetWAFBlockCounts = `SELECT COALESCE(route_id, ''), COALESCE(SUM(hits), 0) FROM security_threats
 		WHERE type = 'waf_block'
 		GROUP BY route_id`
 

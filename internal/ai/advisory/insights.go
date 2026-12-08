@@ -272,7 +272,7 @@ func detectionInsights(cfg *gateonv1.GlobalConfig) []Insight {
 
 // threatActivityInsights summarizes the threats recorded so far.
 func threatActivityInsights(ctx context.Context) []Insight {
-	total := telemetry.CountSecurityThreats(ctx, nil)
+	total := telemetry.CountThreatRequests(ctx)
 	if total <= 0 {
 		return nil
 	}

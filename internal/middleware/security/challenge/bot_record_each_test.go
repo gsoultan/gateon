@@ -42,8 +42,13 @@ func TestEveryBotRefusalIsStored(t *testing.T) {
 	}
 	telemetry.FlushThreats()
 
-	got := telemetry.CountSecurityThreats(t.Context(), &telemetry.ThreatFilter{Search: "198.51.100.92"})
+	// Repeats of one refusal fold into one row that counts them (ADR 0114):
+	// every refusal is still stored, as a request the row stands for.
+	var got int64
+	for _, th := range telemetry.GetSecurityThreatsLite(t.Context(), 100, 0, &telemetry.ThreatFilter{Search: "198.51.100.92"}) {
+		got += th.Hits
+	}
 	if got != refusals {
-		t.Fatalf("stored %d bot refusals, want %d: one row per refusal", got, refusals)
+		t.Fatalf("stored %d bot refusals, want %d: every refusal counted", got, refusals)
 	}
 }
