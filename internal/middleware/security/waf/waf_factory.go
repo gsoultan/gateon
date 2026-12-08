@@ -143,12 +143,14 @@ func globalWAFConfig(w *gateonv1.WafConfig, tier config.Tier, d security.Deps) W
 		EnableDLP:                 w.GetDlp(),
 		// Unset falls through to GATEON_WAF_DLP_ACTION and then to block, so an
 		// install that has never heard of this keeps refusing leaks.
-		DLPAction:                   parseDLPAction(w.GetDlpAction()),
-		AnomalyThreshold:            int(w.GetAnomalyThreshold()),
-		RequestBodyLimit:            int(w.GetRequestBodyLimit()),
-		ResponseBodyLimit:           int(w.GetResponseBodyLimit()),
-		AuditLogPath:                w.GetAuditLogPath(),
-		AuditLogRelevantOnly:        w.GetAuditLogRelevantOnly(),
+		DLPAction:         parseDLPAction(w.GetDlpAction()),
+		AnomalyThreshold:  int(w.GetAnomalyThreshold()),
+		RequestBodyLimit:  int(w.GetRequestBodyLimit()),
+		ResponseBodyLimit: int(w.GetResponseBodyLimit()),
+		AuditLogPath:      w.GetAuditLogPath(),
+		// Relevant only unless audit_log_all_requests asks for every request;
+		// an explicit audit_log_relevant_only still holds it there (ADR 0112).
+		AuditLogRelevantOnly:        w.GetAuditLogRelevantOnly() || !w.GetAuditLogAllRequests(),
 		AllowedAdminIps:             w.GetAllowedAdminIps(),
 		EntropyThreshold:            w.GetEntropyThreshold(),
 		DisableEntropy:              w.GetDisableEntropy(),
@@ -250,6 +252,9 @@ type Effective struct {
 	// Categories maps each switch key (sqli, xss, ..., malware_detection) to
 	// whether its rules run.
 	Categories map[string]bool `json:"categories"`
+	// AuditLogRelevantOnly is whether the WAF audit log holds only requests
+	// that matched a rule or were blocked, as the engine resolves it (ADR 0112).
+	AuditLogRelevantOnly bool `json:"auditLogRelevantOnly"`
 }
 
 // Mode values for Effective.
@@ -314,7 +319,11 @@ func storedGlobal(ctx context.Context, store config.GlobalConfigStore) *gateonv1
 
 func summarize(c WAFConfig) Effective {
 	settings := inheritedSettings(c)
-	out := Effective{Mode: ModeEnforcing, ParanoiaLevel: c.ParanoiaLevel, Categories: make(map[string]bool, len(effectiveCategoryKeys))}
+	out := Effective{
+		Mode: ModeEnforcing, ParanoiaLevel: c.ParanoiaLevel,
+		Categories:           make(map[string]bool, len(effectiveCategoryKeys)),
+		AuditLogRelevantOnly: c.AuditLogRelevantOnly,
+	}
 	if c.AuditOnly {
 		out.Mode = ModeAuditOnly
 	}

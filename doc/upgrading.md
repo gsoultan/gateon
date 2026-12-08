@@ -11,6 +11,36 @@ here after the fact.
 
 ## Unreleased
 
+### Traces take about half the disk
+
+The live trace store now writes traces in 32 KiB blocks instead of Pebble's
+default 4 KiB (ADR 0113). That is about 260 bytes a request on disk instead of
+about 520, so the same `GATEON_TRACE_STORE_MAX_MB` keeps about twice the
+history. Nothing is dropped from a trace. Existing tables keep their old blocks
+until a compaction rewrites them, and a rollback reads both.
+
+**Who is affected:** nobody needs to act. Writing and listing traces cost
+slightly less CPU; opening one trace takes about 21 us instead of 13.
+**What to do:** nothing.
+
+### The WAF audit log keeps what matched, and has a size
+
+The WAF audit logs under `<data-dir>/audit/waf/` now hold only requests that
+matched a rule or were blocked (ADR 0112). Before this, an install that never
+set `waf.audit_log_relevant_only` wrote a line for every request, about 1.9 GB
+a day at 100 requests a second, and nothing ever removed it. Each log is also
+bounded now, together with one rotated copy `name.1`: 32 / 128 / 512 MiB by
+profile, set with `GATEON_WAF_AUDIT_LOG_MAX_MB` (`0` lifts it). On the first
+start after the upgrade, a log already over half its bound keeps its newest
+half as `name.1`, drops the rest, and a WARN says how much.
+
+**Who is affected:** anyone who reads clean requests from the WAF audit log, or
+expects the file to keep everything. **What to do:** to log every request
+again, turn on **Audit log every request** in the global WAF settings
+(`waf.audit_log_all_requests: true`). A route that wants it sets
+`audit_log_relevant_only` to `false`. To keep more, raise
+`GATEON_WAF_AUDIT_LOG_MAX_MB`.
+
 ### A fake AI crawler can be sent into a maze
 
 The **AI Crawlers and Agents** setting has a fourth choice, maze (ADR 0109).

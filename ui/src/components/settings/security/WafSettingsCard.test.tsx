@@ -54,3 +54,13 @@ describe("the global WAF card", () => {
     expect(html).toContain("requests carrying these attacks reach the backends");
   });
 });
+
+// ADR 0112: the WAF audit log holds only relevant requests unless this asks
+// for every one; the switch is the dashboard's way to the field the WAF reads.
+describe("the WAF audit log switch", () => {
+  test("is offered and off by default", () => {
+    const html = render();
+    expect(html).toContain("Audit log every request");
+    expect(html).toContain("GATEON_WAF_AUDIT_LOG_MAX_MB");
+  });
+});

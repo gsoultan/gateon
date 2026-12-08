@@ -10,6 +10,7 @@ environment variables you can tune to control memory and disk usage.
 |-------|---------|-------|----------|
 | Telemetry SQL | SQLite (default), Postgres | Aggregated path/domain stats, security threats, audit rows | `gateon.db` (SQLite) or the configured DSN |
 | Telemetry traces | Pebble (embedded LSM) | Per-request access-log / trace records | `telemetry_pebble/` next to the SQLite DB |
+| WAF audit logs | JSON lines, rotated | Requests the WAF matched or blocked, one file per WAF and its rotated `.1`, bounded by `GATEON_WAF_AUDIT_LOG_MAX_MB` (32 / 128 / 512 MiB by profile, ADR 0112) | `audit/waf/` in the data directory |
 | Trace archive (opt-in) | zstd-compressed NDJSON files | One file per UTC hour of traces and node, kept after the live store lets them go | `trace_archive/` in the data directory |
 | Cache / rate-limit | Redis (optional) | Response cache, distributed rate-limit counters | External Redis |
 
@@ -82,9 +83,12 @@ the life of the process (`trace store stopped` in `/readyz`) instead of exiting
 it, which is what it used to do. Free the space and restart.
 
 The budget means traffic, not retention, decides how far back traces go on a
-busy gateway: 2 GiB is about 1.9 million requests, five hours at 100 requests a
-second. Raise `GATEON_TRACE_STORE_MAX_MB`, or turn on the trace archive, if you
-need more history than that.
+busy gateway. Traces are written in 32 KiB blocks (ADR 0113): about 260 bytes
+a request on disk, against about 520 in the 4 KiB blocks used before, so 2 GiB
+is some 8 million requests, about 23 hours at 100 requests a second, where it
+was 11. Tables written before the change shrink as
+compactions rewrite them. Raise `GATEON_TRACE_STORE_MAX_MB`, or turn on the
+trace archive, if you need more history than that.
 
 ### Expected disk usage
 

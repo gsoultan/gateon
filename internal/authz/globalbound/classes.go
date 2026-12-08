@@ -145,6 +145,7 @@ var classes = map[protoreflect.FullName]Class{
 	"gateon.v1.WafConfig.response_body_limit":           Operational,
 	"gateon.v1.WafConfig.audit_log_path":                Boundary, // a file the gateway appends request data to
 	"gateon.v1.WafConfig.audit_log_relevant_only":       Operational,
+	"gateon.v1.WafConfig.audit_log_all_requests":        Operational,
 	"gateon.v1.WafConfig.bot_management":                Section,
 	"gateon.v1.WafConfig.allowed_admin_ips":             Operational,
 	"gateon.v1.WafConfig.auto_update_rules":             Operational,

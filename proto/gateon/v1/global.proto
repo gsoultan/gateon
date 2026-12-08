@@ -423,6 +423,17 @@ message WafConfig {
   // Which attack families the gateway-wide WAF runs (ADR 0064). Unset, or a
   // family left unset inside it, runs that family as before this existed.
   WafCategories categories = 44;
+  // Write a WAF audit line for every request the gateway-wide WAF inspects,
+  // allowed ones included. Off, the audit log holds only requests that matched
+  // a rule or were blocked (ADR 0112).
+  //
+  // This is the opposite polarity of audit_log_relevant_only on purpose. That
+  // field is a plain bool, so an install that never set it read false and
+  // logged every clean request -- about 220 bytes each, 1.9 GB a day at 100
+  // requests a second, in a file nothing rotated. A bool's zero value has to
+  // be the cheap choice. audit_log_relevant_only is still read: true keeps
+  // the log to relevant requests whatever this says.
+  bool audit_log_all_requests = 45;
 }
 
 // WafCategories switches the gateway-wide WAF's attack families. Each is a

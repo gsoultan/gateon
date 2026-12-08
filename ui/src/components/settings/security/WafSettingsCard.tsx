@@ -216,6 +216,15 @@ export function WafSettingsCard({
                   onChange={(e) => onChange({ ...waf!, ssrfProtection: e.currentTarget.checked })}
                   disabled={disabled}
                 />
+                <Switch
+                  label="Audit log every request"
+                  description="Write a WAF audit line for every request the gateway-wide WAF inspects, allowed ones
+                    included. Off, the audit log holds only requests that matched a rule or were blocked. Each log
+                    and its one rotated copy stay within the profile's size bound (GATEON_WAF_AUDIT_LOG_MAX_MB)."
+                  checked={!!waf.auditLogAllRequests}
+                  onChange={(e) => onChange({ ...waf!, auditLogAllRequests: e.currentTarget.checked })}
+                  disabled={disabled || !!waf.auditLogRelevantOnly}
+                />
 
                 <Divider label="WAF Custom Rules" labelPosition="center" />
                 <Switch
