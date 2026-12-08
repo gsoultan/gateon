@@ -99,7 +99,7 @@ test.describe('Circuit Breaker', () => {
     }
 
     await page.goto('/services');
-    await expect(page.getByRole('heading', { name: 'Services', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Services', level: 1 })).toBeVisible();
 
     // The service's row sums its targets up, and opening it shows each one's
     // circuit. One health-check interval, and a stats refresh after it.

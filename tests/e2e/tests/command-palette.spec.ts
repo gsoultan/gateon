@@ -38,7 +38,7 @@ test.describe('Command palette', () => {
 
     await search.press('Enter');
     await expect(page).toHaveURL(/\/metrics-dashboard$/);
-    await expect(page.getByRole('heading', { name: 'Metrics', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Metrics', level: 1 })).toBeVisible();
     await expect(palette, 'the palette stayed open after running a command').toBeHidden();
   });
 

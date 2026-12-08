@@ -70,6 +70,8 @@ export function RouteRow({ route, problem, handlers, readOnly }: RouteRowProps) 
           </Group>
           <Tooltip label={route.rule} disabled={!route.rule || route.rule.length < 48} multiline maw={420} openDelay={300}>
             <Text className={classes.rule} truncate>
+              {/* The ID is what the API, the config file and the logs call the route. */}
+              {route.name && route.name !== route.id ? `${route.id} · ` : ""}
               {route.rule || "No rule"}
             </Text>
           </Tooltip>

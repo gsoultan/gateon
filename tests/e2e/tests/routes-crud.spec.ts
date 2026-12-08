@@ -28,7 +28,7 @@ function waitForRouteSave(page: Page) {
 }
 
 async function openRowMenu(page: Page, name: string) {
-  await page.getByPlaceholder('Search ID, name, rule, service...').fill(name);
+  await page.getByRole('textbox', { name: 'Search routes' }).fill(name);
   await page.getByRole('button', { name: `Manage route ${name}` }).click();
 }
 
@@ -84,7 +84,7 @@ test.describe('Routes', () => {
     await edit.getByLabel('Friendly Name').fill(RENAMED);
     const edited = await finishForm(page, 'Edit Route');
     expect(edited).toMatchObject({ id: routeId, name: RENAMED, rule: `PathPrefix(\`${PREFIX}\`)` });
-    await page.getByPlaceholder('Search ID, name, rule, service...').fill(RENAMED);
+    await page.getByRole('textbox', { name: 'Search routes' }).fill(RENAMED);
     await expect(page.getByRole('row').filter({ hasText: RENAMED })).toContainText(routeId);
 
     // Pause: kept, but no longer served.

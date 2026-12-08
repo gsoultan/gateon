@@ -89,7 +89,7 @@ test.describe('Gateon Diagnostics E2E', () => {
     
     // Requirement: Superfast load (e.g. < 3s for first load)
     expect(loadTime).toBeLessThan(3000);
-    await expect(page.getByRole('heading', { name: 'Diagnostics', level: 2 })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('heading', { name: 'Diagnostics', level: 1 })).toBeVisible({ timeout: 20000 });
 
     // 2. Trigger Anomalies
     console.log('Triggering security threats...');
