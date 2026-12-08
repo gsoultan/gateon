@@ -87,7 +87,7 @@ test.describe('two-factor sign-in', () => {
     const page = await freshPage(browser);
     await submitPassword(page);
     await expect(page.getByRole('heading', { name: 'Set Up Two-Factor' })).toBeVisible();
-    secret = (await page.getByText('Or enter this secret manually').locator('code').innerText()).trim();
+    secret = (await page.getByText('Or enter this key by hand').locator('code').innerText()).trim();
     expect(secret).toMatch(/^[A-Z2-7]+=*$/);
 
     const sent = await submitCode(page, await nextCode(USER, secret), /Verify and turn on/);

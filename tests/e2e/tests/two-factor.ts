@@ -83,7 +83,7 @@ export async function finishSignInPage(page: Page, username: string): Promise<vo
   const code = page.getByLabel('Verification code');
   await expect(code).toBeVisible({ timeout: 60000 });
   if (await page.getByRole('heading', { name: 'Set Up Two-Factor' }).isVisible()) {
-    const secret = (await page.getByText('Or enter this secret manually').locator('code').innerText()).trim();
+    const secret = (await page.getByText('Or enter this key by hand').locator('code').innerText()).trim();
     saveSecret(username, secret);
     await code.fill(await nextCode(username, secret));
     await page.getByRole('button', { name: /Verify and turn on/ }).click();
