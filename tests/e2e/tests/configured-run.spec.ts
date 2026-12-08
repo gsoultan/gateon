@@ -65,7 +65,7 @@ test('the wizard keeps the configured database and session key, and says so', as
   expect(global.auth?.paseto_secret).toBe('$env:GATEON_SESSION_KEY');
 
   await page.getByRole('textbox', { name: 'Username' }).fill(admin);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel(/^Password/).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await finishSignInPage(page, admin);
   await expect(page.getByRole('heading', { name: /^Overview$/ })).toBeVisible({ timeout: 60_000 });

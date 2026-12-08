@@ -15,7 +15,7 @@ setup('authenticate operator', async ({ page }) => {
   
   await page.goto('/login');
   await page.getByRole('textbox', { name: 'Username' }).fill('operator');
-  await page.getByLabel('Password', { exact: true }).fill('e2e-horse-battery-42');
+  await page.getByLabel(/^Password/).fill('e2e-horse-battery-42');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await finishSignInPage(page, 'operator');
 

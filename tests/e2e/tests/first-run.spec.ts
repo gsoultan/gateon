@@ -74,7 +74,7 @@ test('the wizard tests the database it is given, and saves the one it submits', 
 
   // And the administrator the wizard created can sign in.
   await page.getByRole('textbox', { name: 'Username' }).fill(admin);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel(/^Password/).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await finishSignInPage(page, admin);
   await expect(page.getByRole('heading', { name: /^Overview$/ })).toBeVisible({ timeout: 60_000 });

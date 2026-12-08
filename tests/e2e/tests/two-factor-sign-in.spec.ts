@@ -38,7 +38,7 @@ async function freshPage(browser: Browser): Promise<Page> {
 async function submitPassword(page: Page) {
   await page.goto('/login');
   await page.getByRole('textbox', { name: 'Username' }).fill(USER);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByLabel(/^Password/).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
