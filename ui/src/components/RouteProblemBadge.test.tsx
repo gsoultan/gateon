@@ -15,7 +15,7 @@ describe("the route list's problem marker", () => {
     const html = render(
       <RouteProblemBadge problem={{ routeId: "r", route: "api", kind: "refuses", reason: 'middleware "gone" does not exist' }} />,
     );
-    expect(html).toContain("REFUSES REQUESTS");
+    expect(html).toContain("Refuses requests");
     expect(html).toContain("middleware &quot;gone&quot; does not exist");
   });
 
@@ -23,7 +23,7 @@ describe("the route list's problem marker", () => {
     const html = render(
       <RouteProblemBadge problem={{ routeId: "r", route: "api", kind: "matches_nothing", reason: "rule does not parse: <b>x" }} />,
     );
-    expect(html).toContain("MATCHES NOTHING");
+    expect(html).toContain("Matches nothing");
     // The reason is text, never markup.
     expect(html).not.toContain("<b>x");
   });
@@ -37,11 +37,11 @@ describe("the route list's problem marker", () => {
         problem={{ routeId: "r", route: "api", kind: "middleware_off", reason: 'tarpit middleware "slow" is off until fixed' }}
       />,
     );
-    expect(html).toContain("MIDDLEWARE OFF");
-    expect(html).not.toContain("REFUSES REQUESTS");
+    expect(html).toContain("Middleware off");
+    expect(html).not.toContain("Refuses requests");
   });
 
   test("shows nothing for a route that serves", () => {
-    expect(render(<RouteProblemBadge problem={undefined} />)).not.toContain("REQUESTS");
+    expect(render(<RouteProblemBadge problem={undefined} />)).not.toContain("requests");
   });
 });
