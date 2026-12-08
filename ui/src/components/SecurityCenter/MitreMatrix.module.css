@@ -1,0 +1,44 @@
+/* Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved. */
+/* SPDX-License-Identifier: MIT */
+
+.grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(150px, 1fr);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.column {
+  padding: 12px;
+  border-right: 1px solid var(--mantine-color-default-border);
+  min-height: 160px;
+}
+
+.column:last-child {
+  border-right: 0;
+}
+
+.column[data-empty] {
+  background: var(--gateon-canvas);
+}
+
+.tactic {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mantine-color-dimmed);
+  margin-bottom: 10px;
+  min-height: 32px;
+}
+
+.cell {
+  padding: 8px 10px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-left-width: 3px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+}
+
+.id {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 11px;
+}
