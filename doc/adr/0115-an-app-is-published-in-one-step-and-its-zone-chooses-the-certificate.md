@@ -254,6 +254,43 @@ CA) or left to expire (Let's Encrypt) once no route uses it.
 `acme_enabled` keeps working exactly as it does and is what `ACME_HTTP01`
 means; nothing migrates existing routes to `AUTO`.
 
+### 2b. The service: protocols and health checks
+
+**Protocols.** Publish creates HTTP-family services only, because a domain
+name reaches an app through the `Host` header or SNI on the HTTPS entrypoint:
+
+| Wizard choice | Target URL | `backend_type` | Default health check |
+| :--- | :--- | :--- | :--- |
+| HTTP | `http://host:port` | `http` | connect, or HTTP if a path is given |
+| HTTPS | `https://host:port` | `http` | connect, or HTTP if a path is given |
+| gRPC | `h2c://host:port` | `grpc` | gRPC `grpc.health.v1` |
+| gRPC over TLS | `h2://host:port` | `grpc` | gRPC `grpc.health.v1` |
+| GraphQL | `http(s)://host:port` | `graphql` | connect, or HTTP if a path is given |
+
+WebSocket and server-sent events need no choice of their own; they are HTTP.
+TCP and UDP are not offered: they have no host name to route on, need an
+entrypoint of their own, and Cloudflare proxies them only through Spectrum, a
+paid product. They stay on the Services and Listeners pages. For gRPC on a
+proxied host, the plan reads the zone's gRPC switch (Network → gRPC) and, if
+it is off or unreadable, warns that Cloudflare will not pass gRPC until it is
+on; publish does not turn it on (zone-wide, as with the SSL mode).
+
+**Health checks without `/healthz`.** The health check path is optional, and
+the wizard leaves it empty. The service is saved with
+`HEALTH_CHECK_TYPE_UNSPECIFIED` (Auto), which already checks each target by
+opening a TCP connection when there is no path (`pkg/proxy/health_check.go`),
+or by the standard gRPC health service for a gRPC target. So an app with no
+health endpoint is checked by whether its port answers, which is what an
+operator gets today on the Services page.
+
+When the operator enters a path, the plan requests it once from the gateway.
+An HTTP check counts any status below 500 as healthy, so a path that does not
+exist (404) would pass and check nothing more than the connection; the plan
+warns about a 404 and suggests leaving the path empty or entering the app's
+real health endpoint. A 5xx or no answer is a warning too: the service would
+start with every target out of rotation. Neither blocks publishing, because
+the app may simply not be running yet.
+
 ### 3. What a profile creates
 
 Middlewares are **shared, not per app**. Each profile reuses a named
