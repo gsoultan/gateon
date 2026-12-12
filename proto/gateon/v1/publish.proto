@@ -131,6 +131,11 @@ message PublishRequest {
   repeated string grpc_web_origins = 21;
   // The service's name; default derived from the host.
   string service_name = 22;
+  // True turns on mutual TLS to the new service (ADR 0115, phase 2): the
+  // gateway presents its own certificate to each instance and checks
+  // theirs. Each instance is then issued its certificate on the Services
+  // page. Only for a new service with a list of instances.
+  bool mutual_tls = 23;
 }
 
 // PublishStep is one object a publish creates, reuses or skips.

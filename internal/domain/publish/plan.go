@@ -25,6 +25,7 @@ const (
 	kindZoneSetting = "zone_setting"
 	kindRoute       = "route"
 	kindDNSRecord   = "dns_record"
+	kindMutualTLS   = "mutual_tls"
 
 	actionCreate = "create"
 	actionReuse  = "reuse"

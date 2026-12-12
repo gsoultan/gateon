@@ -121,6 +121,10 @@ func (s *ApiService) publisher() *publish.Service {
 			Zones: publish.ZoneDetector{Cloudflare: cf}, Cloudflare: cf, Certs: certs,
 			Issuer: managedcert.OriginCAIssuer{Cloudflare: cf}, CertDir: managedcert.Dir(),
 			PublicAddress: getPublicIP, InvalidateTLS: s.invalidator().InvalidateTLS, WarmACME: s.warmACME,
+			MutualTLS: func(ctx context.Context, serviceID string) error {
+				_, _, err := s.serviceMTLS().Enable(ctx, serviceID)
+				return err
+			},
 		})
 	})
 	return s.publishSvc

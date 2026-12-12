@@ -116,6 +116,21 @@ func (s *Service) applyService(ctx context.Context, r *run) error {
 	return nil
 }
 
+// applyMutualTLS turns on mutual TLS to the service just created. Its undo
+// does nothing of its own, so the step reads rolled back: a rollback
+// deletes the service, and the CA and the gateway's certificate are shared
+// by every service that uses them.
+func (s *Service) applyMutualTLS(ctx context.Context, r *run) error {
+	if !r.p.s.req.GetMutualTls() || r.p.service != nil {
+		return nil
+	}
+	if err := s.d.MutualTLS(ctx, r.res.GetServiceId()); err != nil {
+		return stepError("turning on mutual TLS", err)
+	}
+	r.done(kindMutualTLS, r.p.s.serviceNm, r.res.GetServiceId(), func(context.Context) error { return nil })
+	return nil
+}
+
 func (s *Service) applyMiddlewares(ctx context.Context, r *run) error {
 	for i := range r.p.mws {
 		c := &r.p.mws[i]

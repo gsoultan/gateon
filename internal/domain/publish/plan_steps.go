@@ -98,6 +98,9 @@ func (s *Service) planService(ctx context.Context, p *plan) {
 		}
 		p.service = svc
 		p.step(kindService, actionReuse, svc.GetName(), "The service you chose, unchanged.")
+		if p.s.req.GetMutualTls() {
+			p.block("The service you chose is reused unchanged; turn on its mutual TLS on the Services page.")
+		}
 		return
 	}
 	if found, _ := s.d.Services.ListPaginated(ctx, 0, 0, p.s.serviceNm); slices.ContainsFunc(found,
@@ -110,8 +113,27 @@ func (s *Service) planService(ctx context.Context, p *plan) {
 		detail = "Instances found through " + p.s.req.GetDiscoveryUrl() + ", re-resolved while it runs."
 	}
 	p.step(kindService, actionCreate, p.s.serviceNm, detail)
+	s.planMutualTLS(p)
 	if len(p.s.targets) > 1 {
 		p.warn("Gateon has no sticky sessions: an app on several instances must keep sessions in shared storage or a cookie.")
+	}
+}
+
+// planMutualTLS is mutual TLS to a new service. It needs the instances
+// known now, because each is issued a certificate for its own address.
+func (s *Service) planMutualTLS(p *plan) {
+	if !p.s.req.GetMutualTls() {
+		return
+	}
+	switch {
+	case s.d.MutualTLS == nil:
+		p.block("Mutual TLS to services is not available on this gateway.")
+	case p.s.req.GetDiscoveryUrl() != "":
+		p.block("Mutual TLS needs a list of instances, because each is issued a certificate for its own address; " +
+			"instances found through a registry are not known in advance.")
+	default:
+		p.step(kindMutualTLS, actionCreate, p.s.serviceNm, "The gateway presents its own certificate to each instance "+
+			"and checks theirs; issue each instance its certificate on the Services page.")
 	}
 }
 

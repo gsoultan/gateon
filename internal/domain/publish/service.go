@@ -69,6 +69,9 @@ type Deps struct {
 	// WarmACME obtains the Let's Encrypt certificate for host now, rather
 	// than on the first visit. Optional.
 	WarmACME func(ctx context.Context, host string) error
+	// MutualTLS turns on mutual TLS to a service just created. Optional; a
+	// request for it without one is blocked at planning.
+	MutualTLS func(ctx context.Context, serviceID string) error
 }
 
 // Service plans and applies publishes. It is safe for concurrent use.
