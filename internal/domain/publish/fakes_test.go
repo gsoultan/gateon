@@ -96,8 +96,8 @@ func (f fakeRoutes) ListPaginated(_ context.Context, _, _ int32, search string, 
 	return l, int32(len(l))
 }
 func (f fakeRoutes) GetRoute(_ context.Context, id string) (*gateonv1.Route, bool) { return f.get(id) }
-func (f fakeRoutes) SaveRoute(_ context.Context, r *gateonv1.Route) error       { return f.save(r) }
-func (f fakeRoutes) DeleteRoute(_ context.Context, id string) error             { return f.del(id) }
+func (f fakeRoutes) SaveRoute(_ context.Context, r *gateonv1.Route) error          { return f.save(r) }
+func (f fakeRoutes) DeleteRoute(_ context.Context, id string) error                { return f.del(id) }
 
 type fakeServices struct{ *objects[*gateonv1.Service] }
 
@@ -105,9 +105,11 @@ func (f fakeServices) ListPaginated(_ context.Context, _, _ int32, search string
 	l := f.list(search)
 	return l, int32(len(l))
 }
-func (f fakeServices) GetService(_ context.Context, id string) (*gateonv1.Service, bool) { return f.get(id) }
-func (f fakeServices) SaveService(_ context.Context, v *gateonv1.Service) error         { return f.save(v) }
-func (f fakeServices) DeleteService(_ context.Context, id string) error                 { return f.del(id) }
+func (f fakeServices) GetService(_ context.Context, id string) (*gateonv1.Service, bool) {
+	return f.get(id)
+}
+func (f fakeServices) SaveService(_ context.Context, v *gateonv1.Service) error { return f.save(v) }
+func (f fakeServices) DeleteService(_ context.Context, id string) error         { return f.del(id) }
 
 type fakeMiddlewares struct{ *objects[*gateonv1.Middleware] }
 
@@ -118,8 +120,10 @@ func (f fakeMiddlewares) ListPaginated(_ context.Context, _, _ int32, search str
 func (f fakeMiddlewares) GetMiddleware(_ context.Context, id string) (*gateonv1.Middleware, bool) {
 	return f.get(id)
 }
-func (f fakeMiddlewares) SaveMiddleware(_ context.Context, v *gateonv1.Middleware) error { return f.save(v) }
-func (f fakeMiddlewares) DeleteMiddleware(_ context.Context, id string) error           { return f.del(id) }
+func (f fakeMiddlewares) SaveMiddleware(_ context.Context, v *gateonv1.Middleware) error {
+	return f.save(v)
+}
+func (f fakeMiddlewares) DeleteMiddleware(_ context.Context, id string) error { return f.del(id) }
 func (f fakeMiddlewares) RoutesUsingMiddleware(context.Context, string) []*gateonv1.Route {
 	return nil
 }
@@ -133,8 +137,10 @@ func (f fakeTLSOptions) ListPaginated(_ context.Context, _, _ int32, search stri
 func (f fakeTLSOptions) GetTLSOption(_ context.Context, id string) (*gateonv1.TLSOption, bool) {
 	return f.get(id)
 }
-func (f fakeTLSOptions) SaveTLSOption(_ context.Context, v *gateonv1.TLSOption) error { return f.save(v) }
-func (f fakeTLSOptions) DeleteTLSOption(_ context.Context, id string) error           { return f.del(id) }
+func (f fakeTLSOptions) SaveTLSOption(_ context.Context, v *gateonv1.TLSOption) error {
+	return f.save(v)
+}
+func (f fakeTLSOptions) DeleteTLSOption(_ context.Context, id string) error { return f.del(id) }
 
 type fakeEntrypoints struct {
 	config.EntryPointStore
