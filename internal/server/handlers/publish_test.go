@@ -101,3 +101,29 @@ func TestPublishRESTKeepsTheRefusal(t *testing.T) {
 		t.Fatalf("busy: %d", rr.Code)
 	}
 }
+
+func (p *publishRPCs) ListManagedCertificates(_ context.Context, req *gateonv1.ListManagedCertificatesRequest) (*gateonv1.ListManagedCertificatesResponse, error) {
+	p.calls++
+	return &gateonv1.ListManagedCertificatesResponse{Page: req.GetPage(), PageSize: req.GetPageSize(),
+		Certificates: []*gateonv1.ManagedCertificate{{Id: "a", CertificateId: "managed-a"}}}, nil
+}
+
+// TestManagedCertificatesREST serves the RPC's page to whoever reads
+// certificates, passing the page through.
+func TestManagedCertificatesREST(t *testing.T) {
+	svc := &publishRPCs{}
+	mux := http.NewServeMux()
+	registerCertHandlers(mux, svc)
+	req := httptest.NewRequest(http.MethodGet, "/v1/certs/managed?page=2&pageSize=5", nil)
+	req = req.WithContext(context.WithValue(req.Context(), middleware.UserContextKey,
+		&auth.Claims{ID: "u", Username: "v", Role: auth.RoleViewer}))
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+	var body map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || rr.Code != http.StatusOK {
+		t.Fatalf("%d %s", rr.Code, rr.Body)
+	}
+	if body["page"] != float64(2) || body["pageSize"] != float64(5) || len(body["certificates"].([]any)) != 1 {
+		t.Fatalf("body %v", body)
+	}
+}

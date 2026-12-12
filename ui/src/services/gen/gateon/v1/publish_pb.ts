@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file gateon/v1/publish.proto.
  */
 export const file_gateon_v1_publish: GenFile = /*@__PURE__*/
-  fileDesc("ChdnYXRlb24vdjEvcHVibGlzaC5wcm90bxIJZ2F0ZW9uLnYxIhwKGlRlc3RDbG91ZGZsYXJlVG9rZW5SZXF1ZXN0Ik4KG1Rlc3RDbG91ZGZsYXJlVG9rZW5SZXNwb25zZRIKCgJvaxgBIAEoCBISCgpjb25maWd1cmVkGAIgASgIEg8KB21lc3NhZ2UYAyABKAkihgIKDVpvbmVEZXRlY3Rpb24SKAoIcHJvdmlkZXIYASABKA4yFi5nYXRlb24udjEuRG5zUHJvdmlkZXISEQoJem9uZV9uYW1lGAIgASgJEg8KB3pvbmVfaWQYAyABKAkSEQoJem9uZV90eXBlGAQgASgJEhMKC3pvbmVfc3RhdHVzGAUgASgJEhQKDG5hbWVfc2VydmVycxgGIAMoCRIQCghzc2xfbW9kZRgHIAEoCRIVCg1yZWNvcmRfZXhpc3RzGAggASgIEhYKDnJlY29yZF9wcm94aWVkGAkgASgIEhYKDnJlY29yZF9jb250ZW50GAogASgJEhAKCGV2aWRlbmNlGAsgASgJIqkFCg5QdWJsaXNoUmVxdWVzdBIMCgRob3N0GAEgASgJEhQKDHVwc3RyZWFtX3VybBgCIAEoCRITCgtwYXRoX3ByZWZpeBgDIAEoCRIqCgdwcm9maWxlGAQgASgOMhkuZ2F0ZW9uLnYxLlB1Ymxpc2hQcm9maWxlEjgKEmNlcnRpZmljYXRlX3NvdXJjZRgFIAEoDjIcLmdhdGVvbi52MS5DZXJ0aWZpY2F0ZVNvdXJjZRIfChdleGlzdGluZ19jZXJ0aWZpY2F0ZV9pZBgGIAEoCRIXCg9za2lwX2Ruc19yZWNvcmQYByABKAgSEAoIZG5zX29ubHkYCCABKAgSFgoOcHVibGljX2FkZHJlc3MYCSABKAkSGAoQYWxsb3dfYW55X3NvdXJjZRgKIAEoCBIWCg5lbnRyeXBvaW50X2lkcxgLIAMoCRIZChFoZWFsdGhfY2hlY2tfcGF0aBgMIAEoCRIxCgx0bHNfdmVyc2lvbnMYDSABKA4yGy5nYXRlb24udjEuVGxzVmVyc2lvblBvbGljeRIvCghrZXlfdHlwZRgOIAEoDjIdLmdhdGVvbi52MS5DZXJ0aWZpY2F0ZUtleVR5cGUSGwoTZXhpc3Rpbmdfc2VydmljZV9pZBgPIAEoCRIZChF1cHN0cmVhbV9wcm90b2NvbBgQIAEoCRIrChB1cHN0cmVhbV90YXJnZXRzGBEgAygLMhEuZ2F0ZW9uLnYxLlRhcmdldBIVCg1kaXNjb3ZlcnlfdXJsGBIgASgJEhwKFGxvYWRfYmFsYW5jZXJfcG9saWN5GBMgASgJEhkKEWdycGNfd2ViX2Rpc2FibGVkGBQgASgIEhgKEGdycGNfd2ViX29yaWdpbnMYFSADKAkSFAoMc2VydmljZV9uYW1lGBYgASgJInUKC1B1Ymxpc2hTdGVwEgwKBGtpbmQYASABKAkSDgoGYWN0aW9uGAIgASgJEgwKBG5hbWUYAyABKAkSDgoGZGV0YWlsGAQgASgJEgoKAmlkGAUgASgJEg8KB291dGNvbWUYBiABKAkSDQoFZXJyb3IYByABKAkizQEKC1B1Ymxpc2hQbGFuEiYKBHpvbmUYASABKAsyGC5nYXRlb24udjEuWm9uZURldGVjdGlvbhI4ChJjZXJ0aWZpY2F0ZV9zb3VyY2UYAiABKA4yHC5nYXRlb24udjEuQ2VydGlmaWNhdGVTb3VyY2USJQoFc3RlcHMYAyADKAsyFi5nYXRlb24udjEuUHVibGlzaFN0ZXASEAoId2FybmluZ3MYBCADKAkSEAoIYmxvY2tlcnMYBSADKAkSEQoJcGxhbl9oYXNoGAYgASgJIkAKElBsYW5QdWJsaXNoUmVxdWVzdBIqCgdyZXF1ZXN0GAEgASgLMhkuZ2F0ZW9uLnYxLlB1Ymxpc2hSZXF1ZXN0IlQKE0FwcGx5UHVibGlzaFJlcXVlc3QSKgoHcmVxdWVzdBgBIAEoCzIZLmdhdGVvbi52MS5QdWJsaXNoUmVxdWVzdBIRCglwbGFuX2hhc2gYAiABKAkimQEKDVB1Ymxpc2hSZXN1bHQSCgoCb2sYASABKAgSJQoFc3RlcHMYAiADKAsyFi5nYXRlb24udjEuUHVibGlzaFN0ZXASEwoLcm9sbGVkX2JhY2sYAyABKAgSDQoFZXJyb3IYBCABKAkSEAoIcm91dGVfaWQYBSABKAkSEgoKc2VydmljZV9pZBgGIAEoCRILCgN1cmwYByABKAkqegoLRG5zUHJvdmlkZXISHAoYRE5TX1BST1ZJREVSX1VOU1BFQ0lGSUVEEAASGAoURE5TX1BST1ZJREVSX1VOS05PV04QARIbChdETlNfUFJPVklERVJfQ0xPVURGTEFSRRACEhYKEkROU19QUk9WSURFUl9PVEhFUhADKoQBCg5QdWJsaXNoUHJvZmlsZRIfChtQVUJMSVNIX1BST0ZJTEVfVU5TUEVDSUZJRUQQABIbChdQVUJMSVNIX1BST0ZJTEVfV0VCX0FQUBABEhcKE1BVQkxJU0hfUFJPRklMRV9BUEkQAhIbChdQVUJMSVNIX1BST0ZJTEVfTUlOSU1BTBADKn4KEFRsc1ZlcnNpb25Qb2xpY3kSIgoeVExTX1ZFUlNJT05fUE9MSUNZX1VOU1BFQ0lGSUVEEAASIQodVExTX1ZFUlNJT05fUE9MSUNZX1RMUzEzX09OTFkQARIjCh9UTFNfVkVSU0lPTl9QT0xJQ1lfVExTMTJfQU5EXzEzEAIqggEKEkNlcnRpZmljYXRlS2V5VHlwZRIkCiBDRVJUSUZJQ0FURV9LRVlfVFlQRV9VTlNQRUNJRklFRBAAEiMKH0NFUlRJRklDQVRFX0tFWV9UWVBFX0VDRFNBX1AyNTYQARIhCh1DRVJUSUZJQ0FURV9LRVlfVFlQRV9SU0FfMjA0OBACQpcBCg1jb20uZ2F0ZW9uLnYxQgxQdWJsaXNoUHJvdG9QAVozZ2l0aHViLmNvbS9nc291bHRhbi9nYXRlb24vcHJvdG8vZ2F0ZW9uL3YxO2dhdGVvbnYxogIDR1hYqgIJR2F0ZW9uLlYxygIJR2F0ZW9uXFYx4gIVR2F0ZW9uXFYxXEdQQk1ldGFkYXRh6gIKR2F0ZW9uOjpWMWIGcHJvdG8z", [file_gateon_v1_common]);
+  fileDesc("ChdnYXRlb24vdjEvcHVibGlzaC5wcm90bxIJZ2F0ZW9uLnYxIhwKGlRlc3RDbG91ZGZsYXJlVG9rZW5SZXF1ZXN0Ik4KG1Rlc3RDbG91ZGZsYXJlVG9rZW5SZXNwb25zZRIKCgJvaxgBIAEoCBISCgpjb25maWd1cmVkGAIgASgIEg8KB21lc3NhZ2UYAyABKAkihgIKDVpvbmVEZXRlY3Rpb24SKAoIcHJvdmlkZXIYASABKA4yFi5nYXRlb24udjEuRG5zUHJvdmlkZXISEQoJem9uZV9uYW1lGAIgASgJEg8KB3pvbmVfaWQYAyABKAkSEQoJem9uZV90eXBlGAQgASgJEhMKC3pvbmVfc3RhdHVzGAUgASgJEhQKDG5hbWVfc2VydmVycxgGIAMoCRIQCghzc2xfbW9kZRgHIAEoCRIVCg1yZWNvcmRfZXhpc3RzGAggASgIEhYKDnJlY29yZF9wcm94aWVkGAkgASgIEhYKDnJlY29yZF9jb250ZW50GAogASgJEhAKCGV2aWRlbmNlGAsgASgJIqkFCg5QdWJsaXNoUmVxdWVzdBIMCgRob3N0GAEgASgJEhQKDHVwc3RyZWFtX3VybBgCIAEoCRITCgtwYXRoX3ByZWZpeBgDIAEoCRIqCgdwcm9maWxlGAQgASgOMhkuZ2F0ZW9uLnYxLlB1Ymxpc2hQcm9maWxlEjgKEmNlcnRpZmljYXRlX3NvdXJjZRgFIAEoDjIcLmdhdGVvbi52MS5DZXJ0aWZpY2F0ZVNvdXJjZRIfChdleGlzdGluZ19jZXJ0aWZpY2F0ZV9pZBgGIAEoCRIXCg9za2lwX2Ruc19yZWNvcmQYByABKAgSEAoIZG5zX29ubHkYCCABKAgSFgoOcHVibGljX2FkZHJlc3MYCSABKAkSGAoQYWxsb3dfYW55X3NvdXJjZRgKIAEoCBIWCg5lbnRyeXBvaW50X2lkcxgLIAMoCRIZChFoZWFsdGhfY2hlY2tfcGF0aBgMIAEoCRIxCgx0bHNfdmVyc2lvbnMYDSABKA4yGy5nYXRlb24udjEuVGxzVmVyc2lvblBvbGljeRIvCghrZXlfdHlwZRgOIAEoDjIdLmdhdGVvbi52MS5DZXJ0aWZpY2F0ZUtleVR5cGUSGwoTZXhpc3Rpbmdfc2VydmljZV9pZBgPIAEoCRIZChF1cHN0cmVhbV9wcm90b2NvbBgQIAEoCRIrChB1cHN0cmVhbV90YXJnZXRzGBEgAygLMhEuZ2F0ZW9uLnYxLlRhcmdldBIVCg1kaXNjb3ZlcnlfdXJsGBIgASgJEhwKFGxvYWRfYmFsYW5jZXJfcG9saWN5GBMgASgJEhkKEWdycGNfd2ViX2Rpc2FibGVkGBQgASgIEhgKEGdycGNfd2ViX29yaWdpbnMYFSADKAkSFAoMc2VydmljZV9uYW1lGBYgASgJInUKC1B1Ymxpc2hTdGVwEgwKBGtpbmQYASABKAkSDgoGYWN0aW9uGAIgASgJEgwKBG5hbWUYAyABKAkSDgoGZGV0YWlsGAQgASgJEgoKAmlkGAUgASgJEg8KB291dGNvbWUYBiABKAkSDQoFZXJyb3IYByABKAkizQEKC1B1Ymxpc2hQbGFuEiYKBHpvbmUYASABKAsyGC5nYXRlb24udjEuWm9uZURldGVjdGlvbhI4ChJjZXJ0aWZpY2F0ZV9zb3VyY2UYAiABKA4yHC5nYXRlb24udjEuQ2VydGlmaWNhdGVTb3VyY2USJQoFc3RlcHMYAyADKAsyFi5nYXRlb24udjEuUHVibGlzaFN0ZXASEAoId2FybmluZ3MYBCADKAkSEAoIYmxvY2tlcnMYBSADKAkSEQoJcGxhbl9oYXNoGAYgASgJIkAKElBsYW5QdWJsaXNoUmVxdWVzdBIqCgdyZXF1ZXN0GAEgASgLMhkuZ2F0ZW9uLnYxLlB1Ymxpc2hSZXF1ZXN0IlQKE0FwcGx5UHVibGlzaFJlcXVlc3QSKgoHcmVxdWVzdBgBIAEoCzIZLmdhdGVvbi52MS5QdWJsaXNoUmVxdWVzdBIRCglwbGFuX2hhc2gYAiABKAkimQEKDVB1Ymxpc2hSZXN1bHQSCgoCb2sYASABKAgSJQoFc3RlcHMYAiADKAsyFi5nYXRlb24udjEuUHVibGlzaFN0ZXASEwoLcm9sbGVkX2JhY2sYAyABKAgSDQoFZXJyb3IYBCABKAkSEAoIcm91dGVfaWQYBSABKAkSEgoKc2VydmljZV9pZBgGIAEoCRILCgN1cmwYByABKAkivgEKEk1hbmFnZWRDZXJ0aWZpY2F0ZRIKCgJpZBgBIAEoCRINCgVob3N0cxgCIAMoCRIOCgZpc3N1ZXIYAyABKAkSEAoIa2V5X3R5cGUYBCABKAkSEQoJbm90X2FmdGVyGAUgASgJEhMKC3JlbmV3X2FmdGVyGAYgASgJEhIKCmxhc3RfZXJyb3IYByABKAkSFwoPbGFzdF9hdHRlbXB0X2F0GAggASgJEhYKDmNlcnRpZmljYXRlX2lkGAkgASgJIkEKHkxpc3RNYW5hZ2VkQ2VydGlmaWNhdGVzUmVxdWVzdBIMCgRwYWdlGAEgASgFEhEKCXBhZ2Vfc2l6ZRgCIAEoBSKMAQofTGlzdE1hbmFnZWRDZXJ0aWZpY2F0ZXNSZXNwb25zZRIzCgxjZXJ0aWZpY2F0ZXMYASADKAsyHS5nYXRlb24udjEuTWFuYWdlZENlcnRpZmljYXRlEhMKC3RvdGFsX2NvdW50GAIgASgFEgwKBHBhZ2UYAyABKAUSEQoJcGFnZV9zaXplGAQgASgFKnoKC0Ruc1Byb3ZpZGVyEhwKGEROU19QUk9WSURFUl9VTlNQRUNJRklFRBAAEhgKFEROU19QUk9WSURFUl9VTktOT1dOEAESGwoXRE5TX1BST1ZJREVSX0NMT1VERkxBUkUQAhIWChJETlNfUFJPVklERVJfT1RIRVIQAyqEAQoOUHVibGlzaFByb2ZpbGUSHwobUFVCTElTSF9QUk9GSUxFX1VOU1BFQ0lGSUVEEAASGwoXUFVCTElTSF9QUk9GSUxFX1dFQl9BUFAQARIXChNQVUJMSVNIX1BST0ZJTEVfQVBJEAISGwoXUFVCTElTSF9QUk9GSUxFX01JTklNQUwQAyp+ChBUbHNWZXJzaW9uUG9saWN5EiIKHlRMU19WRVJTSU9OX1BPTElDWV9VTlNQRUNJRklFRBAAEiEKHVRMU19WRVJTSU9OX1BPTElDWV9UTFMxM19PTkxZEAESIwofVExTX1ZFUlNJT05fUE9MSUNZX1RMUzEyX0FORF8xMxACKoIBChJDZXJ0aWZpY2F0ZUtleVR5cGUSJAogQ0VSVElGSUNBVEVfS0VZX1RZUEVfVU5TUEVDSUZJRUQQABIjCh9DRVJUSUZJQ0FURV9LRVlfVFlQRV9FQ0RTQV9QMjU2EAESIQodQ0VSVElGSUNBVEVfS0VZX1RZUEVfUlNBXzIwNDgQAkKXAQoNY29tLmdhdGVvbi52MUIMUHVibGlzaFByb3RvUAFaM2dpdGh1Yi5jb20vZ3NvdWx0YW4vZ2F0ZW9uL3Byb3RvL2dhdGVvbi92MTtnYXRlb252MaICA0dYWKoCCUdhdGVvbi5WMcoCCUdhdGVvblxWMeICFUdhdGVvblxWMVxHUEJNZXRhZGF0YeoCCkdhdGVvbjo6VjFiBnByb3RvMw", [file_gateon_v1_common]);
 
 /**
  * @generated from message gateon.v1.TestCloudflareTokenRequest
@@ -512,6 +512,134 @@ export type PublishResult = Message<"gateon.v1.PublishResult"> & {
  */
 export const PublishResultSchema: GenMessage<PublishResult> = /*@__PURE__*/
   messageDesc(file_gateon_v1_publish, 8);
+
+/**
+ * ManagedCertificate is a certificate the gateway obtained and renews
+ * itself (ADR 0115, section 6). It never carries the key.
+ *
+ * @generated from message gateon.v1.ManagedCertificate
+ */
+export type ManagedCertificate = Message<"gateon.v1.ManagedCertificate"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: repeated string hosts = 2;
+   */
+  hosts: string[];
+
+  /**
+   * "cloudflare_origin_ca" or "acme_dns01".
+   *
+   * @generated from field: string issuer = 3;
+   */
+  issuer: string;
+
+  /**
+   * "ecdsa-p256" or "rsa-2048".
+   *
+   * @generated from field: string key_type = 4;
+   */
+  keyType: string;
+
+  /**
+   * RFC 3339.
+   *
+   * @generated from field: string not_after = 5;
+   */
+  notAfter: string;
+
+  /**
+   * @generated from field: string renew_after = 6;
+   */
+  renewAfter: string;
+
+  /**
+   * "" unless the last renewal failed, and "" again once one succeeds.
+   *
+   * @generated from field: string last_error = 7;
+   */
+  lastError: string;
+
+  /**
+   * @generated from field: string last_attempt_at = 8;
+   */
+  lastAttemptAt: string;
+
+  /**
+   * The id of its entry in the global certificates, which routes name.
+   *
+   * @generated from field: string certificate_id = 9;
+   */
+  certificateId: string;
+};
+
+/**
+ * Describes the message gateon.v1.ManagedCertificate.
+ * Use `create(ManagedCertificateSchema)` to create a new message.
+ */
+export const ManagedCertificateSchema: GenMessage<ManagedCertificate> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_publish, 9);
+
+/**
+ * @generated from message gateon.v1.ListManagedCertificatesRequest
+ */
+export type ListManagedCertificatesRequest = Message<"gateon.v1.ListManagedCertificatesRequest"> & {
+  /**
+   * From 0.
+   *
+   * @generated from field: int32 page = 1;
+   */
+  page: number;
+
+  /**
+   * At most 100.
+   *
+   * @generated from field: int32 page_size = 2;
+   */
+  pageSize: number;
+};
+
+/**
+ * Describes the message gateon.v1.ListManagedCertificatesRequest.
+ * Use `create(ListManagedCertificatesRequestSchema)` to create a new message.
+ */
+export const ListManagedCertificatesRequestSchema: GenMessage<ListManagedCertificatesRequest> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_publish, 10);
+
+/**
+ * @generated from message gateon.v1.ListManagedCertificatesResponse
+ */
+export type ListManagedCertificatesResponse = Message<"gateon.v1.ListManagedCertificatesResponse"> & {
+  /**
+   * @generated from field: repeated gateon.v1.ManagedCertificate certificates = 1;
+   */
+  certificates: ManagedCertificate[];
+
+  /**
+   * @generated from field: int32 total_count = 2;
+   */
+  totalCount: number;
+
+  /**
+   * @generated from field: int32 page = 3;
+   */
+  page: number;
+
+  /**
+   * @generated from field: int32 page_size = 4;
+   */
+  pageSize: number;
+};
+
+/**
+ * Describes the message gateon.v1.ListManagedCertificatesResponse.
+ * Use `create(ListManagedCertificatesResponseSchema)` to create a new message.
+ */
+export const ListManagedCertificatesResponseSchema: GenMessage<ListManagedCertificatesResponse> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_publish, 11);
 
 /**
  * DnsProvider is who serves a host's zone, as far as the gateway can tell.

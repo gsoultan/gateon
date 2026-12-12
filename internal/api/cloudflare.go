@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"strings"
@@ -276,4 +277,44 @@ func (s *ApiService) warmACME(ctx context.Context, host string) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// ListManagedCertificates lists the certificates the gateway obtained
+// itself, soonest renewal first, without their keys.
+func (s *ApiService) ListManagedCertificates(ctx context.Context, req *gateonv1.ListManagedCertificatesRequest) (*gateonv1.ListManagedCertificatesResponse, error) {
+	size := req.GetPageSize()
+	if size <= 0 || size > managedcert.MaxPageSize {
+		size = managedcert.MaxPageSize
+	}
+	page := max(req.GetPage(), 0)
+	out := &gateonv1.ListManagedCertificatesResponse{Page: page, PageSize: size}
+	if !auth.Available(s.Auth) {
+		return out, nil
+	}
+	store := s.Auth.ManagedCertificates()
+	if store == nil {
+		return out, nil
+	}
+	list, total, err := store.List(ctx, int(page), int(size))
+	if err != nil {
+		return nil, status.Error(codes.Internal, "the managed certificates could not be read")
+	}
+	out.TotalCount = int32(min(total, math.MaxInt32))
+	for _, c := range list {
+		out.Certificates = append(out.Certificates, managedCertificateOf(c))
+	}
+	return out, nil
+}
+
+func managedCertificateOf(c managedcert.Certificate) *gateonv1.ManagedCertificate {
+	return &gateonv1.ManagedCertificate{Id: c.ID, Hosts: c.Hosts, Issuer: string(c.Issuer), KeyType: c.KeyType,
+		NotAfter: rfc3339(c.NotAfter), RenewAfter: rfc3339(c.RenewAfter), LastError: c.LastError,
+		LastAttemptAt: rfc3339(c.LastAttemptAt), CertificateId: publish.ManagedCertificateID(c.ID)}
+}
+
+func rfc3339(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }

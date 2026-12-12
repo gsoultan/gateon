@@ -184,3 +184,37 @@ message PublishResult {
   // https://<host><path>
   string url = 7;
 }
+
+// ManagedCertificate is a certificate the gateway obtained and renews
+// itself (ADR 0115, section 6). It never carries the key.
+message ManagedCertificate {
+  string id = 1;
+  repeated string hosts = 2;
+  // "cloudflare_origin_ca" or "acme_dns01".
+  string issuer = 3;
+  // "ecdsa-p256" or "rsa-2048".
+  string key_type = 4;
+  // RFC 3339.
+  string not_after = 5;
+  string renew_after = 6;
+  // "" unless the last renewal failed, and "" again once one succeeds.
+  string last_error = 7;
+  string last_attempt_at = 8;
+  // The id of its entry in the global certificates, which routes name.
+  string certificate_id = 9;
+}
+
+message ListManagedCertificatesRequest {
+  // From 0.
+  int32 page = 1;
+  // At most 100.
+  int32 page_size = 2;
+}
+
+message ListManagedCertificatesResponse {
+  repeated ManagedCertificate certificates = 1;
+  int32 total_count = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+}
+

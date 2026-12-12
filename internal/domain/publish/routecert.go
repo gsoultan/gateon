@@ -192,4 +192,8 @@ func (s *Service) storedManagedIDs(ctx context.Context, id string) []string {
 	return slices.DeleteFunc(slices.Clone(old.GetTls().GetCertificateIds()), func(id string) bool { return !isManagedID(id) })
 }
 
+// ManagedCertificateID is the id of the global certificate entry that points
+// at the managed certificate with this id.
+func ManagedCertificateID(id string) string { return managedCertPrefix + id }
+
 func isManagedID(id string) bool { return strings.HasPrefix(id, managedCertPrefix) }

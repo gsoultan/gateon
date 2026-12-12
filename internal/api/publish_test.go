@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/gsoultan/gateon/internal/auth"
 	"github.com/gsoultan/gateon/internal/domain/publish"
+	"github.com/gsoultan/gateon/internal/managedcert"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -132,5 +134,27 @@ func TestAutomaticCertificateNeedsTheRightToAddOne(t *testing.T) {
 	}
 	if err := s.requireCertificateWriter(withRole(auth.RoleOperator)); err != nil {
 		t.Fatalf("operator: %v", err)
+	}
+}
+
+// TestManagedCertificatesBeforeSetup answer an empty page, with the size
+// bounded, rather than failing.
+func TestManagedCertificatesBeforeSetup(t *testing.T) {
+	res, err := (&ApiService{}).ListManagedCertificates(context.Background(),
+		&gateonv1.ListManagedCertificatesRequest{Page: -3, PageSize: 10000})
+	if err != nil || len(res.GetCertificates()) != 0 || res.GetPage() != 0 || res.GetPageSize() != 100 {
+		t.Fatalf("%v, %v", res, err)
+	}
+}
+
+// TestManagedCertificateCarriesNoKey and names the entry routes use.
+func TestManagedCertificateCarriesNoKey(t *testing.T) {
+	got := managedCertificateOf(managedcert.Certificate{ID: "abc", Hosts: []string{"app.example.com"},
+		Issuer: managedcert.IssuerCloudflareOriginCA, KeyPEM: "-----BEGIN PRIVATE KEY-----", NotAfter: time.Unix(0, 0)})
+	if got.GetCertificateId() != "managed-abc" || got.GetNotAfter() != "1970-01-01T00:00:00Z" || got.GetLastAttemptAt() != "" {
+		t.Fatalf("%v", got)
+	}
+	if strings.Contains(got.String(), "PRIVATE") {
+		t.Fatal("the key reached the response")
 	}
 }

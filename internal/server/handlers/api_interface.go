@@ -54,6 +54,7 @@ type GlobalAndAuthAPI interface {
 	TestCloudflareToken(ctx context.Context, req *gateonv1.TestCloudflareTokenRequest) (*gateonv1.TestCloudflareTokenResponse, error)
 	PlanPublish(ctx context.Context, req *gateonv1.PlanPublishRequest) (*gateonv1.PublishPlan, error)
 	Publish(ctx context.Context, req *gateonv1.ApplyPublishRequest) (*gateonv1.PublishResult, error)
+	ListManagedCertificates(ctx context.Context, req *gateonv1.ListManagedCertificatesRequest) (*gateonv1.ListManagedCertificatesResponse, error)
 	GetUpdateStatus(ctx context.Context, req *gateonv1.GetUpdateStatusRequest) (*gateonv1.GetUpdateStatusResponse, error)
 	CheckForUpdate(ctx context.Context, req *gateonv1.CheckForUpdateRequest) (*gateonv1.CheckForUpdateResponse, error)
 	InstallUpdate(ctx context.Context, req *gateonv1.InstallUpdateRequest) (*gateonv1.InstallUpdateResponse, error)

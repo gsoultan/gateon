@@ -145,6 +145,9 @@ service ApiService {
   rpc PlanPublish(PlanPublishRequest) returns (PublishPlan);
   // Publish creates what the plan with plan_hash said, or nothing.
   rpc Publish(ApplyPublishRequest) returns (PublishResult);
+  // ListManagedCertificates lists the certificates the gateway obtained and
+  // renews itself, without their keys.
+  rpc ListManagedCertificates(ListManagedCertificatesRequest) returns (ListManagedCertificatesResponse);
 }
 
 message RunDeepScanRequest {}

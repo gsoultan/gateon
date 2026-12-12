@@ -181,6 +181,8 @@ var apiPermissions = map[string]apiPermission{
 	// adds a client authority.
 	gateonv1connect.ApiServicePlanPublishProcedure: writeOn(auth.ResourceRoutes),
 	gateonv1connect.ApiServicePublishProcedure:     writeOn(auth.ResourceRoutes),
+	// GET /v1/certs/managed; no keys, so whoever reads certificates.
+	gateonv1connect.ApiServiceListManagedCertificatesProcedure: readOn(auth.ResourceCerts),
 
 	// The release check (ADR 0085), GET /v1/update/status and POST
 	// /v1/update/check. The status is what the header's notice reads, so

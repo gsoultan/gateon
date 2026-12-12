@@ -232,6 +232,9 @@ const (
 	ApiServicePlanPublishProcedure = "/gateon.v1.ApiService/PlanPublish"
 	// ApiServicePublishProcedure is the fully-qualified name of the ApiService's Publish RPC.
 	ApiServicePublishProcedure = "/gateon.v1.ApiService/Publish"
+	// ApiServiceListManagedCertificatesProcedure is the fully-qualified name of the ApiService's
+	// ListManagedCertificates RPC.
+	ApiServiceListManagedCertificatesProcedure = "/gateon.v1.ApiService/ListManagedCertificates"
 )
 
 // ApiServiceClient is a client for the gateon.v1.ApiService service.
@@ -347,6 +350,9 @@ type ApiServiceClient interface {
 	PlanPublish(context.Context, *connect.Request[v1.PlanPublishRequest]) (*connect.Response[v1.PublishPlan], error)
 	// Publish creates what the plan with plan_hash said, or nothing.
 	Publish(context.Context, *connect.Request[v1.ApplyPublishRequest]) (*connect.Response[v1.PublishResult], error)
+	// ListManagedCertificates lists the certificates the gateway obtained and
+	// renews itself, without their keys.
+	ListManagedCertificates(context.Context, *connect.Request[v1.ListManagedCertificatesRequest]) (*connect.Response[v1.ListManagedCertificatesResponse], error)
 }
 
 // NewApiServiceClient constructs a client for the gateon.v1.ApiService service. By default, it uses
@@ -798,6 +804,12 @@ func NewApiServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(apiServiceMethods.ByName("Publish")),
 			connect.WithClientOptions(opts...),
 		),
+		listManagedCertificates: connect.NewClient[v1.ListManagedCertificatesRequest, v1.ListManagedCertificatesResponse](
+			httpClient,
+			baseURL+ApiServiceListManagedCertificatesProcedure,
+			connect.WithSchema(apiServiceMethods.ByName("ListManagedCertificates")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -876,6 +888,7 @@ type apiServiceClient struct {
 	testCloudflareToken               *connect.Client[v1.TestCloudflareTokenRequest, v1.TestCloudflareTokenResponse]
 	planPublish                       *connect.Client[v1.PlanPublishRequest, v1.PublishPlan]
 	publish                           *connect.Client[v1.ApplyPublishRequest, v1.PublishResult]
+	listManagedCertificates           *connect.Client[v1.ListManagedCertificatesRequest, v1.ListManagedCertificatesResponse]
 }
 
 // GetStatus calls gateon.v1.ApiService.GetStatus.
@@ -1243,6 +1256,11 @@ func (c *apiServiceClient) Publish(ctx context.Context, req *connect.Request[v1.
 	return c.publish.CallUnary(ctx, req)
 }
 
+// ListManagedCertificates calls gateon.v1.ApiService.ListManagedCertificates.
+func (c *apiServiceClient) ListManagedCertificates(ctx context.Context, req *connect.Request[v1.ListManagedCertificatesRequest]) (*connect.Response[v1.ListManagedCertificatesResponse], error) {
+	return c.listManagedCertificates.CallUnary(ctx, req)
+}
+
 // ApiServiceHandler is an implementation of the gateon.v1.ApiService service.
 type ApiServiceHandler interface {
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
@@ -1356,6 +1374,9 @@ type ApiServiceHandler interface {
 	PlanPublish(context.Context, *connect.Request[v1.PlanPublishRequest]) (*connect.Response[v1.PublishPlan], error)
 	// Publish creates what the plan with plan_hash said, or nothing.
 	Publish(context.Context, *connect.Request[v1.ApplyPublishRequest]) (*connect.Response[v1.PublishResult], error)
+	// ListManagedCertificates lists the certificates the gateway obtained and
+	// renews itself, without their keys.
+	ListManagedCertificates(context.Context, *connect.Request[v1.ListManagedCertificatesRequest]) (*connect.Response[v1.ListManagedCertificatesResponse], error)
 }
 
 // NewApiServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1803,6 +1824,12 @@ func NewApiServiceHandler(svc ApiServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(apiServiceMethods.ByName("Publish")),
 		connect.WithHandlerOptions(opts...),
 	)
+	apiServiceListManagedCertificatesHandler := connect.NewUnaryHandler(
+		ApiServiceListManagedCertificatesProcedure,
+		svc.ListManagedCertificates,
+		connect.WithSchema(apiServiceMethods.ByName("ListManagedCertificates")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/gateon.v1.ApiService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ApiServiceGetStatusProcedure:
@@ -1951,6 +1978,8 @@ func NewApiServiceHandler(svc ApiServiceHandler, opts ...connect.HandlerOption) 
 			apiServicePlanPublishHandler.ServeHTTP(w, r)
 		case ApiServicePublishProcedure:
 			apiServicePublishHandler.ServeHTTP(w, r)
+		case ApiServiceListManagedCertificatesProcedure:
+			apiServiceListManagedCertificatesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2250,4 +2279,8 @@ func (UnimplementedApiServiceHandler) PlanPublish(context.Context, *connect.Requ
 
 func (UnimplementedApiServiceHandler) Publish(context.Context, *connect.Request[v1.ApplyPublishRequest]) (*connect.Response[v1.PublishResult], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.Publish is not implemented"))
+}
+
+func (UnimplementedApiServiceHandler) ListManagedCertificates(context.Context, *connect.Request[v1.ListManagedCertificatesRequest]) (*connect.Response[v1.ListManagedCertificatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.ListManagedCertificates is not implemented"))
 }
