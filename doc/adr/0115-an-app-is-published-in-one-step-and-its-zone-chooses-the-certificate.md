@@ -312,16 +312,22 @@ because gRPC-Web is ordinary HTTPS to Cloudflare.
 weights, a load-balancing policy and a discovery source, and the wizard
 exposes them rather than inventing a second model:
 
-- **Fixed addresses**: one row per instance (address, weight), with
-  "Add address". The plan connects to each and reports reachable ones per
-  row; some unreachable is a warning, none reachable is a warning that the
+- **Instances, by IP.** The default and the only thing most operators
+  fill in: a protocol, one shared port, and one IP per instance ("Add
+  instance", or "Paste a list", one IP per line). The wizard builds each
+  target URL from them (`http://10.0.0.12:8080`, `h2c://10.0.0.30:9090`), so
+  nobody types a scheme. The plan connects to each and marks it reachable or
+  not; some unreachable is a warning, none reachable is a warning that the
   route will answer 503 until one comes up.
-- **Discovered addresses**: the service's `discovery_url` with the providers
-  the gateway already has (`internal/discovery`): DNS (A/AAAA, or SRV as
-  `_service._proto.name`), Consul, etcd, Eureka, ZooKeeper and mDNS. The plan
-  resolves it once and shows the addresses it found, so the operator sees the
-  cluster before publishing; the running service keeps re-resolving it as
-  today.
+- **More (collapsed).** Per-instance port and weight, only when instances
+  differ; the service name; and **a service registry instead of IPs**, off
+  by default, for apps whose instances change on their own: the service's
+  `discovery_url` with the providers the gateway already has
+  (`internal/discovery`): DNS A/AAAA, DNS SRV, Consul, etcd, Eureka and
+  ZooKeeper. The plan resolves it once and shows what it found; the running
+  service keeps re-resolving it. mDNS is supported by the service but not
+  offered here: it only finds hosts on the gateway's own network segment, so
+  it rarely fits an app published from a private network.
 - **Load balancing**: Round robin (default), Least connections, Weighted round
   robin, or Intelligent, the policies `validate.go` accepts for HTTP services.
   Weighted round robin is preselected when the operator changes a weight.
