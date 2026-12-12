@@ -135,6 +135,8 @@ message PublishRequest {
   string health_check_path = 12;
   TlsVersionPolicy tls_versions = 13; // TLS13_ONLY (default) | TLS12_AND_13
   KeyType key_type = 14;         // ECDSA_P256 (default) | RSA_2048
+  string existing_service_id = 15; // set: reuse this service unchanged, upstream_url ignored
+  string upstream_protocol = 16;   // "http" (default) | "https" | "h2c"
 }
 
 message PublishPlan {
@@ -432,8 +434,11 @@ bundle):
    setup, active). Certificate: Cloudflare Origin CA." or "example.com is
    not on Cloudflare (ns1.example.net). Certificate: Let's Encrypt." A
    missing token shows the permissions table and a link to Settings.
-2. **App.** Upstream URL, path, profile (Web app / API / Minimal), health
-   check path. An **Advanced** section holds the certificate source,
+2. **Service.** New service (address, protocol, name, health check path,
+   more addresses to load-balance; the drawer checks the address is reachable)
+   or an existing service, shown with its addresses, health and the routes
+   already using it and marked `reuse`. Then the path on the domain and the
+   profile (Web app / API / Minimal). An **Advanced** section holds the certificate source,
    TLS versions (1.3 only, the default, or 1.2 and 1.3), DNS record, proxied,
    restrict-to-Cloudflare and entrypoint overrides.
 3. **Review.** The plan's steps as a list, each with create / reuse / skip and
