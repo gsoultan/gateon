@@ -4,13 +4,14 @@ Date: 2026-12-12
 
 ## Status
 
-Proposed. `arch` drives: a new domain service that writes services,
-middlewares, routes and certificates in one operation, and a new outbound
-integration that holds a credential. `sec` challenges the credential, what the
-gateway may change in someone's DNS, and the origin exposure behind Cloudflare.
-`api` owns the new RPCs, the stored secret and the new table; `ux` the wizard;
-`net` the entrypoint and reachability checks; `ops` the new tunables. No code
-lands until this record is accepted.
+Accepted 2026-12-12, for phase 1, with the changes recorded under
+"Phase 1 as built" at the end. `arch` drives: a new domain service that writes
+services, middlewares, routes and certificates in one operation, and a new
+outbound integration that holds a credential. `sec` challenges the credential,
+what the gateway may change in someone's DNS, and the origin exposure behind
+Cloudflare. `api` owns the new RPCs, the stored secret and the new table; `ux`
+the wizard; `net` the entrypoint and reachability checks; `ops` the new
+tunables.
 
 ## Context
 
@@ -660,3 +661,60 @@ status code is shown raw.
   years, and nothing notices when it finally expires.
 
 Driver: `arch` · Challenger: `sec`. Consulted: `api`, `ux`, `net`, `ops`.
+
+## Phase 1 as built
+
+Where the build differs from the decision above, the build is what holds.
+
+- **Booleans default to the safe answer by being false.** Proto3 cannot tell
+  an unset `bool` from `false`, so a field that defaults to on is spelled as
+  its opposite: `skip_dns_record`, `dns_only`, `allow_any_source` and
+  `grpc_web_disabled` replace `create_dns_record`, `proxied`,
+  `restrict_to_cloudflare` and `grpc_web`. A client that sends nothing gets the
+  record created, proxied, restricted to Cloudflare, with gRPC-Web on.
+- **Restricting to Cloudflare uses Authenticated Origin Pulls, not an IP
+  filter.** The route's TLS option requires Cloudflare's origin-pull client
+  certificate, and publish turns Authenticated Origin Pulls on for the zone.
+  The check happens in the TLS handshake, before any request is read, and
+  does not depend on a list of Cloudflare's ranges staying current or on how
+  the client address is resolved. Its limit is the same as the IP filter's:
+  zone-level origin pulls use a certificate Cloudflare presents for every
+  customer, so it proves the connection came through Cloudflare, not through
+  this zone. A per-zone certificate closes that and belongs with phase 2.
+  Adding the client authority is an admin-only step, because
+  `tls.client_authorities` is a Boundary field.
+- **The restriction applies only to a zone on Cloudflare.** A domain served by
+  another DNS provider is never behind Cloudflare, so "accept only Cloudflare"
+  would make it unreachable; the plan drops the restriction there instead of
+  blocking. Found by running the wizard against a real gateway.
+- **DNS-01 is phase 2.** A host that is on Cloudflare but DNS-only, or not on
+  Cloudflare, gets Let's Encrypt over HTTP-01, so port 80 must reach the
+  gateway. The plan says so as a warning.
+- **Section 2a is `publish.RouteCertificates`, not `internal/domain/tls`.**
+  The route service finds a `CertificatePreparer` among its save guards and
+  calls it before the route is stored, with a function to finish or undo
+  afterwards. Issuing needs the Cloudflare client, the zone detector and the
+  managed-certificate store, which publish already holds, and a second home for
+  them would duplicate a domain. Automatic picks Origin CA when the zone is on
+  Cloudflare, the token can see it, and the host's record exists and is
+  proxied; otherwise HTTP-01. HTTP-01 on a route is obtained on the first
+  visit, as `acme_enabled` always was; the save does not wait for it.
+- **Saving an automatic route needs the right to add certificates.** Write on
+  routes is not enough: issuing a certificate also needs write on certificates
+  and on the global configuration, the same as the Certificates page. When a
+  route leaves a host, its managed certificate is released and revoked only if
+  no other route still uses it.
+- **`CertificateSource` lives in `common.proto`**, because routes and publish
+  both use it.
+- **`ListManagedCertificates`** (gRPC and `GET /v1/certs/managed`, read on
+  certificates) lists what the gateway renews for itself, without keys.
+- **Zone detection shows on the Review step, not as the domain is typed.**
+  The plan that detects the zone also needs the service, so the wizard asks for
+  both and then shows the result once, with the steps it will take.
+- **The existing forms follow the wizard rather than being replaced by it.**
+  The route form offers the same three certificate choices in the wizard's
+  words; a new route still defaults to choosing a certificate, because
+  Automatic needs a host in the rule and the right to add certificates. The
+  service form accepts a pasted list of instance addresses with a shared port,
+  read by the same helpers as the wizard.
+
