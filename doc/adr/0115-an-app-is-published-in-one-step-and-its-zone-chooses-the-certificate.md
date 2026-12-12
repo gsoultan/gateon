@@ -133,6 +133,7 @@ message PublishRequest {
   bool restrict_to_cloudflare = 10; // default true when proxied
   repeated string entrypoint_ids = 11; // default: every enabled HTTPS entrypoint on :443
   string health_check_path = 12;
+  TlsVersionPolicy tls_versions = 13; // TLS13_ONLY (default) | TLS12_AND_13
 }
 
 message PublishPlan {
@@ -270,6 +271,29 @@ zone-level origin pulls with Cloudflare's shared certificate prove the
 connection came from Cloudflare, not from this account; a per-zone client
 certificate is the stronger follow-up.
 
+**TLS versions.** A published route, and a route whose certificate is
+`AUTO`, uses one of two shared TLS options, created on first use like the
+profile middlewares:
+
+| Option | `min_tls_version` | `max_tls_version` | |
+| :--- | :--- | :--- | :--- |
+| `publish-tls13` | TLS1.3 | TLS1.3 | **default** |
+| `publish-tls12` | TLS1.2 | TLS1.3 | for clients that cannot do 1.3 |
+
+TLS 1.0 and 1.1 are not offered by the wizard, the publish API or the
+automatic-certificate path: a request that names them is refused with
+`InvalidArgument`. With 1.3 only, cipher suites are not configurable (Go fixes
+the TLS 1.3 suites), so the option sets none; with 1.2 allowed, it uses the
+gateway's existing ECDHE-AEAD list. The choice works for every certificate
+source: Cloudflare connects to origins over TLS 1.3, and Let's Encrypt's
+TLS-ALPN-01 validation negotiates 1.3. When the record is DNS-only and the
+option is 1.3-only, the plan notes that browsers older than TLS 1.3 support
+cannot connect, and that `publish-tls12` is the fix.
+
+This is a default for what publish creates, not a new gateway-wide default:
+existing routes, entrypoints and the global `min_tls_version` keep their
+values, because changing a global default silently re-prices every install.
+
 Publish **does not change global settings**. If `trust_cloudflare_headers` is
 off for a proxied app, the plan warns that every client will appear as a
 Cloudflare address and links to the setting; it does not flip it, because
@@ -399,7 +423,8 @@ bundle):
    missing token shows the permissions table and a link to Settings.
 2. **App.** Upstream URL, path, profile (Web app / API / Minimal), health
    check path. An **Advanced** section holds the certificate source,
-   DNS record, proxied, restrict-to-Cloudflare and entrypoint overrides.
+   TLS versions (1.3 only, the default, or 1.2 and 1.3), DNS record, proxied,
+   restrict-to-Cloudflare and entrypoint overrides.
 3. **Review.** The plan's steps as a list, each with create / reuse / skip and
    its target ("Create DNS record app.example.com A 203.0.113.4, proxied"),
    warnings above, blockers disabling Publish.
