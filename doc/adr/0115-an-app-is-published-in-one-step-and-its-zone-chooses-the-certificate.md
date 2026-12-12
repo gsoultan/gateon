@@ -134,6 +134,7 @@ message PublishRequest {
   repeated string entrypoint_ids = 11; // default: every enabled HTTPS entrypoint on :443
   string health_check_path = 12;
   TlsVersionPolicy tls_versions = 13; // TLS13_ONLY (default) | TLS12_AND_13
+  KeyType key_type = 14;         // ECDSA_P256 (default) | RSA_2048
 }
 
 message PublishPlan {
@@ -183,6 +184,16 @@ or if no zone matches, the gateway looks up the registrable domain's NS
 records; names under `ns.cloudflare.com` mean "on Cloudflare, but this gateway
 cannot act on it", which is reported, not acted on. A zone in `pending` status
 is treated as not on Cloudflare, since its nameservers have not moved.
+
+**Keys are ECC by default, everywhere.** Every certificate this record
+obtains uses an ECDSA P-256 key: Origin CA is requested as `origin-ecc` and
+chained to `builtin:cloudflare-origin-ca-ecc`, and the Let's Encrypt DNS-01
+issuer generates a P-256 key for its CSR. RSA (`origin-rsa`, RSA-2048) is an
+explicit choice under Advanced, for a client that cannot verify ECDSA, never a
+default or a fallback. For the HTTP-01 path, autocert already obtains an ECDSA
+certificate and fetches an RSA one only for a ClientHello that offers no
+ECDSA signature scheme; a TLS 1.3 handshake always offers one, so with the
+default `publish-tls13` option it serves ECDSA only.
 
 The Origin CA private key is generated in the gateway and never leaves it;
 Cloudflare receives only the CSR. Validity defaults to **365 days** with
