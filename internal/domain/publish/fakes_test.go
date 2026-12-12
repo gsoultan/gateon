@@ -90,10 +90,15 @@ func (o *objects[T]) len() int {
 
 type fakeRoutes struct{ *objects[*gateonv1.Route] }
 
-func (f fakeRoutes) ListPaginated(_ context.Context, _, _ int32, search string, _ *config.RouteFilter) ([]*gateonv1.Route, int32) {
+// ListPaginated pages from 0, as the route registry does.
+func (f fakeRoutes) ListPaginated(_ context.Context, page, pageSize int32, _ string, _ *config.RouteFilter) ([]*gateonv1.Route, int32) {
 	l := f.list("")
-	_ = search
-	return l, int32(len(l))
+	total := int32(len(l))
+	if pageSize <= 0 {
+		return l, total
+	}
+	start := min(page*pageSize, total)
+	return l[start:min(start+pageSize, total)], total
 }
 func (f fakeRoutes) GetRoute(_ context.Context, id string) (*gateonv1.Route, bool) { return f.get(id) }
 func (f fakeRoutes) SaveRoute(_ context.Context, r *gateonv1.Route) error          { return f.save(r) }

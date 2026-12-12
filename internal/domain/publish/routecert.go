@@ -170,7 +170,7 @@ func (s *Service) releaseUnused(ctx context.Context, ids []string, rt *gateonv1.
 }
 
 func (s *Service) usedElsewhere(ctx context.Context, id, routeID string) bool {
-	all, _ := s.d.Routes.ListPaginated(ctx, 1, maxRoutesScanned, "", nil)
+	all, _ := s.d.Routes.ListPaginated(ctx, 0, maxRoutesScanned, "", nil)
 	return slices.ContainsFunc(all, func(r *gateonv1.Route) bool {
 		return r.GetId() != routeID && slices.Contains(r.GetTls().GetCertificateIds(), id)
 	})

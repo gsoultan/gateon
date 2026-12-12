@@ -133,3 +133,35 @@ func TestRouteCertificateRefusals(t *testing.T) {
 		t.Fatalf("unspecified: %v %v %v", f != nil, err, plain.GetTls())
 	}
 }
+
+// TestACertificateAnotherRouteUsesIsKept when one route moves to a new host.
+func TestACertificateAnotherRouteUsesIsKept(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	e.zone.records["r1"] = cfRecord("app.example.com", "203.0.113.4", true)
+	rt := autoRoute("app.example.com")
+	finish, err := e.svc.PrepareRouteCertificate(ctx, rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(ctx, true)
+	_ = e.routes.save(rt)
+	cert := rt.GetTls().GetCertificateIds()[0]
+	_ = e.routes.save(&gateonv1.Route{Id: "rt2", Name: "same host, other path", Rule: "Host(`app.example.com`)",
+		Tls: &gateonv1.RouteTLSConfig{CertificateIds: []string{cert}}})
+
+	moved := autoRoute("new.example.com")
+	moved.Tls.CertificateIds = []string{cert}
+	finish, err = e.svc.PrepareRouteCertificate(ctx, moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = e.routes.save(moved)
+	finish(ctx, true)
+	if len(e.issuer.revoked) != 0 {
+		t.Fatalf("revoked %v, which rt2 still serves", e.issuer.revoked)
+	}
+	if _, ok := e.globals.GetCertificate(cert); !ok {
+		t.Fatal("the shared certificate left the settings")
+	}
+}
