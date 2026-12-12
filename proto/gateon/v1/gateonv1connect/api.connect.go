@@ -228,6 +228,10 @@ const (
 	// ApiServiceTestCloudflareTokenProcedure is the fully-qualified name of the ApiService's
 	// TestCloudflareToken RPC.
 	ApiServiceTestCloudflareTokenProcedure = "/gateon.v1.ApiService/TestCloudflareToken"
+	// ApiServicePlanPublishProcedure is the fully-qualified name of the ApiService's PlanPublish RPC.
+	ApiServicePlanPublishProcedure = "/gateon.v1.ApiService/PlanPublish"
+	// ApiServicePublishProcedure is the fully-qualified name of the ApiService's Publish RPC.
+	ApiServicePublishProcedure = "/gateon.v1.ApiService/Publish"
 )
 
 // ApiServiceClient is a client for the gateon.v1.ApiService service.
@@ -338,6 +342,11 @@ type ApiServiceClient interface {
 	// TestCloudflareToken asks Cloudflare whether the saved API token is
 	// active (ADR 0115).
 	TestCloudflareToken(context.Context, *connect.Request[v1.TestCloudflareTokenRequest]) (*connect.Response[v1.TestCloudflareTokenResponse], error)
+	// PlanPublish says what publishing an app would create, and changes
+	// nothing (ADR 0115).
+	PlanPublish(context.Context, *connect.Request[v1.PlanPublishRequest]) (*connect.Response[v1.PublishPlan], error)
+	// Publish creates what the plan with plan_hash said, or nothing.
+	Publish(context.Context, *connect.Request[v1.ApplyPublishRequest]) (*connect.Response[v1.PublishResult], error)
 }
 
 // NewApiServiceClient constructs a client for the gateon.v1.ApiService service. By default, it uses
@@ -777,6 +786,18 @@ func NewApiServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(apiServiceMethods.ByName("TestCloudflareToken")),
 			connect.WithClientOptions(opts...),
 		),
+		planPublish: connect.NewClient[v1.PlanPublishRequest, v1.PublishPlan](
+			httpClient,
+			baseURL+ApiServicePlanPublishProcedure,
+			connect.WithSchema(apiServiceMethods.ByName("PlanPublish")),
+			connect.WithClientOptions(opts...),
+		),
+		publish: connect.NewClient[v1.ApplyPublishRequest, v1.PublishResult](
+			httpClient,
+			baseURL+ApiServicePublishProcedure,
+			connect.WithSchema(apiServiceMethods.ByName("Publish")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -853,6 +874,8 @@ type apiServiceClient struct {
 	analyzeLogs                       *connect.Client[v1.AnalyzeLogsRequest, v1.AnalyzeLogsResponse]
 	testAIProvider                    *connect.Client[v1.TestAIProviderRequest, v1.TestAIProviderResponse]
 	testCloudflareToken               *connect.Client[v1.TestCloudflareTokenRequest, v1.TestCloudflareTokenResponse]
+	planPublish                       *connect.Client[v1.PlanPublishRequest, v1.PublishPlan]
+	publish                           *connect.Client[v1.ApplyPublishRequest, v1.PublishResult]
 }
 
 // GetStatus calls gateon.v1.ApiService.GetStatus.
@@ -1210,6 +1233,16 @@ func (c *apiServiceClient) TestCloudflareToken(ctx context.Context, req *connect
 	return c.testCloudflareToken.CallUnary(ctx, req)
 }
 
+// PlanPublish calls gateon.v1.ApiService.PlanPublish.
+func (c *apiServiceClient) PlanPublish(ctx context.Context, req *connect.Request[v1.PlanPublishRequest]) (*connect.Response[v1.PublishPlan], error) {
+	return c.planPublish.CallUnary(ctx, req)
+}
+
+// Publish calls gateon.v1.ApiService.Publish.
+func (c *apiServiceClient) Publish(ctx context.Context, req *connect.Request[v1.ApplyPublishRequest]) (*connect.Response[v1.PublishResult], error) {
+	return c.publish.CallUnary(ctx, req)
+}
+
 // ApiServiceHandler is an implementation of the gateon.v1.ApiService service.
 type ApiServiceHandler interface {
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
@@ -1318,6 +1351,11 @@ type ApiServiceHandler interface {
 	// TestCloudflareToken asks Cloudflare whether the saved API token is
 	// active (ADR 0115).
 	TestCloudflareToken(context.Context, *connect.Request[v1.TestCloudflareTokenRequest]) (*connect.Response[v1.TestCloudflareTokenResponse], error)
+	// PlanPublish says what publishing an app would create, and changes
+	// nothing (ADR 0115).
+	PlanPublish(context.Context, *connect.Request[v1.PlanPublishRequest]) (*connect.Response[v1.PublishPlan], error)
+	// Publish creates what the plan with plan_hash said, or nothing.
+	Publish(context.Context, *connect.Request[v1.ApplyPublishRequest]) (*connect.Response[v1.PublishResult], error)
 }
 
 // NewApiServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1753,6 +1791,18 @@ func NewApiServiceHandler(svc ApiServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(apiServiceMethods.ByName("TestCloudflareToken")),
 		connect.WithHandlerOptions(opts...),
 	)
+	apiServicePlanPublishHandler := connect.NewUnaryHandler(
+		ApiServicePlanPublishProcedure,
+		svc.PlanPublish,
+		connect.WithSchema(apiServiceMethods.ByName("PlanPublish")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiServicePublishHandler := connect.NewUnaryHandler(
+		ApiServicePublishProcedure,
+		svc.Publish,
+		connect.WithSchema(apiServiceMethods.ByName("Publish")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/gateon.v1.ApiService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ApiServiceGetStatusProcedure:
@@ -1897,6 +1947,10 @@ func NewApiServiceHandler(svc ApiServiceHandler, opts ...connect.HandlerOption) 
 			apiServiceTestAIProviderHandler.ServeHTTP(w, r)
 		case ApiServiceTestCloudflareTokenProcedure:
 			apiServiceTestCloudflareTokenHandler.ServeHTTP(w, r)
+		case ApiServicePlanPublishProcedure:
+			apiServicePlanPublishHandler.ServeHTTP(w, r)
+		case ApiServicePublishProcedure:
+			apiServicePublishHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2188,4 +2242,12 @@ func (UnimplementedApiServiceHandler) TestAIProvider(context.Context, *connect.R
 
 func (UnimplementedApiServiceHandler) TestCloudflareToken(context.Context, *connect.Request[v1.TestCloudflareTokenRequest]) (*connect.Response[v1.TestCloudflareTokenResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.TestCloudflareToken is not implemented"))
+}
+
+func (UnimplementedApiServiceHandler) PlanPublish(context.Context, *connect.Request[v1.PlanPublishRequest]) (*connect.Response[v1.PublishPlan], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.PlanPublish is not implemented"))
+}
+
+func (UnimplementedApiServiceHandler) Publish(context.Context, *connect.Request[v1.ApplyPublishRequest]) (*connect.Response[v1.PublishResult], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.Publish is not implemented"))
 }

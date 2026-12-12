@@ -102,3 +102,26 @@ func (c *Client) SSLMode(ctx context.Context, zoneID string) (string, error) {
 	err := c.do(ctx, call{method: http.MethodGet, path: path, out: &setting})
 	return setting.Value, err
 }
+
+// OriginPulls reports whether zone-level Authenticated Origin Pulls is on:
+// Cloudflare then presents its origin-pull client certificate to origins.
+func (c *Client) OriginPulls(ctx context.Context, zoneID string) (bool, error) {
+	var setting struct {
+		Value string `json:"value"`
+	}
+	path := "/zones/" + url.PathEscape(zoneID) + "/settings/tls_client_auth"
+	err := c.do(ctx, call{method: http.MethodGet, path: path, out: &setting})
+	return setting.Value == "on", err
+}
+
+// SetOriginPulls turns zone-level Authenticated Origin Pulls on or off. An
+// origin that does not ask for a client certificate ignores the one
+// Cloudflare presents, so turning it on changes nothing for other hosts.
+func (c *Client) SetOriginPulls(ctx context.Context, zoneID string, on bool) error {
+	value := "off"
+	if on {
+		value = "on"
+	}
+	path := "/zones/" + url.PathEscape(zoneID) + "/settings/tls_client_auth"
+	return c.do(ctx, call{method: http.MethodPatch, path: path, body: map[string]string{"value": value}})
+}
