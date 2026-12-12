@@ -20,3 +20,34 @@ message TestCloudflareTokenResponse {
   // What happened, in words that never carry the token.
   string message = 3;
 }
+
+// DnsProvider is who serves a host's zone, as far as the gateway can tell.
+enum DnsProvider {
+  DNS_PROVIDER_UNSPECIFIED = 0;
+  // Neither the API nor a nameserver lookup gave an answer.
+  DNS_PROVIDER_UNKNOWN = 1;
+  DNS_PROVIDER_CLOUDFLARE = 2;
+  DNS_PROVIDER_OTHER = 3;
+}
+
+// ZoneDetection is what the gateway found out about a host's zone, and how.
+message ZoneDetection {
+  DnsProvider provider = 1;
+  // The zone that holds the host, e.g. "example.com".
+  string zone_name = 2;
+  // Set only when the API token can see the zone, which is what lets the
+  // gateway issue a certificate and keep the DNS record.
+  string zone_id = 3;
+  // "full" or "partial" (CNAME setup).
+  string zone_type = 4;
+  // "active", "pending", ...; a pending zone is treated as not on Cloudflare.
+  string zone_status = 5;
+  repeated string name_servers = 6;
+  // "strict", "full", "flexible", "off", or "" when it could not be read.
+  string ssl_mode = 7;
+  bool record_exists = 8;
+  bool record_proxied = 9;
+  string record_content = 10;
+  // One sentence: how this was decided.
+  string evidence = 11;
+}

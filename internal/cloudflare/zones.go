@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
-// maxZoneLookups bounds how many parent names FindZoneForHost tries, so a
-// host with many labels cannot turn into many API calls.
+// maxZoneLookups bounds how many names FindZoneForHost tries, so a host with
+// many labels cannot turn into many API calls.
 const maxZoneLookups = 6
 
 // Zone is the part of a Cloudflare zone that publishing reads.
@@ -44,9 +46,10 @@ func (c *Client) FindZone(ctx context.Context, name string) (Zone, bool, error) 
 }
 
 // FindZoneForHost walks host's parent names, most specific first, and
-// returns the first zone the token can see. app.eu.example.com tries
-// app.eu.example.com, eu.example.com and example.com. A partial (CNAME)
-// setup zone is found here even though a nameserver lookup would miss it.
+// returns the first zone the token can see, which is the longest match.
+// app.eu.example.com tries app.eu.example.com, eu.example.com and
+// example.com. Subdomain zones and partial (CNAME) setup zones are found here
+// even though a nameserver lookup of the registrable domain would miss them.
 func (c *Client) FindZoneForHost(ctx context.Context, host string) (Zone, bool, error) {
 	for _, name := range Candidates(host) {
 		z, ok, err := c.FindZone(ctx, name)
@@ -58,17 +61,44 @@ func (c *Client) FindZoneForHost(ctx context.Context, host string) (Zone, bool, 
 }
 
 // Candidates lists the names that could be host's zone, most specific first,
-// never a bare top-level label and at most maxZoneLookups names.
+// from host up to its registrable domain and never past it: a zone cannot be
+// "co.uk". It returns at most maxZoneLookups names, and none for a host that
+// has no registrable domain.
 func Candidates(host string) []string {
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
-	host = strings.TrimPrefix(host, "*.")
+	host = NormalizeHost(host)
+	apex, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if err != nil {
+		return nil
+	}
 	labels := strings.Split(host, ".")
 	var out []string
-	for i := 0; i+2 <= len(labels) && len(out) < maxZoneLookups; i++ {
+	for i := range labels {
 		if labels[i] == "" {
 			return nil
 		}
-		out = append(out, strings.Join(labels[i:], "."))
+		name := strings.Join(labels[i:], ".")
+		out = append(out, name)
+		if name == apex || len(out) == maxZoneLookups {
+			break
+		}
 	}
 	return out
+}
+
+// NormalizeHost lowercases host and drops a trailing dot and a leading
+// wildcard label.
+func NormalizeHost(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	return strings.TrimPrefix(host, "*.")
+}
+
+// SSLMode returns the zone's SSL/TLS encryption mode: "off", "flexible",
+// "full" or "strict". It needs Zone · Zone Settings · Read.
+func (c *Client) SSLMode(ctx context.Context, zoneID string) (string, error) {
+	var setting struct {
+		Value string `json:"value"`
+	}
+	path := "/zones/" + url.PathEscape(zoneID) + "/settings/ssl"
+	err := c.do(ctx, call{method: http.MethodGet, path: path, out: &setting})
+	return setting.Value, err
 }

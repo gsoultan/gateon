@@ -121,11 +121,13 @@ func TestFindZoneForHostWalksParents(t *testing.T) {
 
 func TestCandidates(t *testing.T) {
 	cases := map[string][]string{
-		"example.com":       {"example.com"},
-		"*.example.com":     {"example.com"},
-		"com":               nil,
-		"a..example.com":    nil,
-		"a.b.c.d.e.f.g.h.i": {"a.b.c.d.e.f.g.h.i", "b.c.d.e.f.g.h.i", "c.d.e.f.g.h.i", "d.e.f.g.h.i", "e.f.g.h.i", "f.g.h.i"},
+		"example.com":             {"example.com"},
+		"*.example.com":           {"example.com"},
+		"app.example.co.uk":       {"app.example.co.uk", "example.co.uk"},
+		"com":                     nil,
+		"co.uk":                   nil,
+		"a..example.com":          nil,
+		"a.b.c.d.e.f.example.com": {"a.b.c.d.e.f.example.com", "b.c.d.e.f.example.com", "c.d.e.f.example.com", "d.e.f.example.com", "e.f.example.com", "f.example.com"},
 	}
 	for host, want := range cases {
 		if got := Candidates(host); !slices.Equal(got, want) {

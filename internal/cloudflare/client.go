@@ -70,6 +70,14 @@ func New(token string) *Client {
 	}
 }
 
+// NewWithHTTPClient is New with the HTTP client the calls are made with. The
+// base URL stays fixed; tests use it to route the calls to a fake server.
+func NewWithHTTPClient(token string, hc *http.Client) *Client {
+	c := New(token)
+	c.http = hc
+	return c
+}
+
 type envelope struct {
 	Success bool            `json:"success"`
 	Errors  []apiMessage    `json:"errors"`
