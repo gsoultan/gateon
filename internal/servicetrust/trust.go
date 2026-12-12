@@ -261,20 +261,29 @@ func (t *Trust) Revoke(ctx context.Context, serial string) (Instance, error) {
 // ResignIfDue re-signs the revocation list when it is within resignBefore of
 // its next update, and reports whether it did. It never creates the CA.
 func (t *Trust) ResignIfDue(ctx context.Context) (bool, error) {
+	// Read without a lock first: every node asks every minute, and a write
+	// transaction each time would hold SQLite's one writer for nothing.
+	if rec, ok, err := t.rows.caGet(ctx, false); err != nil || !ok || !t.due(rec) {
+		return false, err
+	}
 	done := false
 	err := inTx(ctx, t.rows, func(r rows) error {
 		rec, ok, err := r.caGet(ctx, true)
 		if err != nil || !ok {
 			return err
 		}
-		now := t.now().UTC()
-		if rec.CrlNextUpdate.Valid && rec.CrlNextUpdate.V.Sub(now) > resignBefore {
-			return nil
+		if !t.due(rec) {
+			return nil // another node re-signed it first
 		}
 		done = true
-		return t.resign(ctx, r, now)
+		return t.resign(ctx, r, t.now().UTC())
 	})
 	return done, err
+}
+
+// due reports whether rec's list is within resignBefore of its next update.
+func (t *Trust) due(rec caRecord) bool {
+	return !rec.CrlNextUpdate.Valid || rec.CrlNextUpdate.V.Sub(t.now().UTC()) <= resignBefore
 }
 
 // resign signs a new list from every revoked, unexpired certificate, with

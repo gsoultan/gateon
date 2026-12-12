@@ -165,3 +165,22 @@ func TestACertificateAnotherRouteUsesIsKept(t *testing.T) {
 		t.Fatal("the shared certificate left the settings")
 	}
 }
+
+// TestTheGatewaysClientCertificateIsNeverReleasedByARoute: a route that
+// once named the gateway's own client certificate and no longer does leaves
+// it in place, because services requiring mutual TLS present it.
+func TestTheGatewaysClientCertificateIsNeverReleasedByARoute(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	client := sampleClientCert()
+	if _, err := e.certs.AddOnce(ctx, client); err != nil {
+		t.Fatal(err)
+	}
+	rt := &gateonv1.Route{Id: "rt1", Rule: "Host(`app.example.com`)",
+		Tls: &gateonv1.RouteTLSConfig{CertificateIds: []string{managedCertPrefix + client.ID}}}
+	_ = e.routes.save(rt)
+	e.svc.releaseUnused(ctx, rt.GetTls().GetCertificateIds(), &gateonv1.Route{Id: "rt1"})
+	if _, err := e.certs.Get(ctx, client.ID); err != nil {
+		t.Fatalf("the client certificate was released: %v", err)
+	}
+}

@@ -42,6 +42,10 @@ func WriteFiles(dir string, c Certificate) (Files, error) {
 	return f, nil
 }
 
+// WriteAtomic writes content to path (0600) through a temporary file in the
+// same directory and a rename, so a reader never sees half of it.
+func WriteAtomic(path, content string) error { return writeAtomic(path, content) }
+
 func writeAtomic(path, content string) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".managed-*")
 	if err != nil {
