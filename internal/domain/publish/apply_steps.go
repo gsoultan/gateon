@@ -19,6 +19,9 @@ import (
 // managed certificate's files.
 const managedCertPrefix = "managed-"
 
+// kindGRPC is both the route type and the service backend type for gRPC.
+const kindGRPC = "grpc"
+
 func (s *Service) applyCertificate(ctx context.Context, r *run) error {
 	switch r.p.out.GetCertificateSource() {
 	case srcExisting:
@@ -98,7 +101,7 @@ func (s *Service) applyService(ctx context.Context, r *run) error {
 		LoadBalancerPolicy: r.p.s.policy, HealthCheckPath: r.p.s.req.GetHealthCheckPath(),
 		DiscoveryUrl: r.p.s.req.GetDiscoveryUrl(), BackendType: "http"}
 	if r.p.s.grpc {
-		svc.BackendType = "grpc"
+		svc.BackendType = kindGRPC
 	}
 	if svc.HealthCheckPath != "" && !r.p.s.grpc {
 		svc.HealthCheckType = gateonv1.HealthCheckType_HEALTH_CHECK_TYPE_HTTP
@@ -190,8 +193,8 @@ func (s *Service) applyRoute(ctx context.Context, r *run) error {
 	rt := &gateonv1.Route{Name: r.p.s.host, Type: "http", Entrypoints: r.p.entrypoints,
 		Rule: ruleFor(r.p.s.host, r.p.s.path), ServiceId: r.res.GetServiceId(),
 		Tls: &gateonv1.RouteTLSConfig{OptionId: r.p.tlsOpt.have.GetId()}}
-	if r.p.s.grpc || r.p.service.GetBackendType() == "grpc" {
-		rt.Type = "grpc"
+	if r.p.s.grpc || r.p.service.GetBackendType() == kindGRPC {
+		rt.Type = kindGRPC
 	}
 	for _, c := range r.p.mws {
 		rt.Middlewares = append(rt.Middlewares, c.have.GetId())

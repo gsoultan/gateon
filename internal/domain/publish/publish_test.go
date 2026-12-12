@@ -267,13 +267,13 @@ func TestGRPCGetsGRPCWebForItsOwnOriginOnly(t *testing.T) {
 	if rt.GetType() != "grpc" || svc.GetBackendType() != "grpc" || svc.GetWeightedTargets()[0].GetUrl() != "h2c://10.0.0.30:9090" {
 		t.Fatalf("route %v service %v", rt, svc)
 	}
-	for _, mw := range e.mws.list("grpcweb") {
-		if got := mw.GetConfig()["allowed_origins"]; got != "https://rpc.example.com,https://www.example.com" {
-			t.Fatalf("allowed origins %q", got)
-		}
-		return
+	mws := e.mws.list("grpcweb")
+	if len(mws) == 0 {
+		t.Fatal("no gRPC-Web policy")
 	}
-	t.Fatal("no gRPC-Web policy")
+	if got := mws[0].GetConfig()["allowed_origins"]; got != "https://rpc.example.com,https://www.example.com" {
+		t.Fatalf("allowed origins %q", got)
+	}
 }
 
 // onCloudflareNameservers makes the zone look like Cloudflare's to a gateway
