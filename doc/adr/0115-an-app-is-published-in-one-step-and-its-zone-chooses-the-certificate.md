@@ -140,6 +140,8 @@ message PublishRequest {
   repeated Target upstream_targets = 17; // a cluster: several addresses, with weights
   string discovery_url = 18;       // or discovered: "dns:_web._tcp.app.internal", "consul:app"
   string load_balancer_policy = 19; // "round_robin" (default) | "least_conn" | "weighted_round_robin" | "intelligent"
+  bool grpc_web = 20;              // gRPC only; default true: browsers via gRPC-Web, devices native
+  repeated string grpc_web_origins = 21; // default ["https://<host>"]; never "*" by default
 }
 
 message PublishPlan {
@@ -277,6 +279,34 @@ paid product. They stay on the Services and Listeners pages. For gRPC on a
 proxied host, the plan reads the zone's gRPC switch (Network → gRPC) and, if
 it is off or unreadable, warns that Cloudflare will not pass gRPC until it is
 on; publish does not turn it on (zone-wide, as with the SSL mode).
+
+**gRPC for devices and browsers on one domain.** When the protocol is gRPC
+or gRPC over TLS, the wizard shows **Clients: Devices (native gRPC) and
+browsers (gRPC-Web)**, on by default. It attaches the existing `grpcweb`
+middleware (`internal/middleware/transform/grpcweb.go`) to the route, which
+already does exactly this per request:
+
+- a request with `Content-Type: application/grpc-web` (or `-text`, or the
+  gRPC-WebSocket upgrade) from a browser is translated to native gRPC before
+  it reaches the service, and the response is translated back;
+- a native gRPC request from a device or another service passes through
+  untouched (`next.ServeHTTP`), over HTTP/2.
+
+The service only ever speaks native gRPC. The route is `type: grpc`, and the
+entrypoint already offers `h2` in ALPN, so native clients negotiate HTTP/2.
+
+Browsers send gRPC-Web cross-origin, so the middleware also answers CORS. Its
+`grpc-web` preset allows every origin (`*`); publish does not use that
+default. It sets the allowed origins to `https://<host>` and lets the operator
+add the web app's origins (for example `https://www.example.com`), because a
+gRPC API any website can call from a visitor's browser is not what the
+operator asked for. Credentials stay off unless the operator turns them on,
+and they cannot be on with `*` (the middleware already refuses that).
+
+Limits the plan states: browsers can make unary and server-streaming calls
+only, since gRPC-Web has no client or bidirectional streaming; and on a
+proxied host, Cloudflare's gRPC switch matters only to the native clients,
+because gRPC-Web is ordinary HTTPS to Cloudflare.
 
 **An app that runs as a cluster.** A service already holds many targets,
 weights, a load-balancing policy and a discovery source, and the wizard
