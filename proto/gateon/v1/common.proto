@@ -145,6 +145,10 @@ message TlsClientConfig {
   string server_name = 6;
   TlsClientCertSelectionStrategy cert_selection_strategy = 7;
   repeated TlsClientIdentity cert_identities = 8;
+  // A revocation list (PEM or DER) signed by the CA in ca_file. A service
+  // whose certificate it names is refused, and so is every service once the
+  // list is past its next update. Re-read when the file changes.
+  string crl_file = 9;
 }
 
 message PowChallenge {
