@@ -175,6 +175,13 @@ var apiPermissions = map[string]apiPermission{
 	// right to change the settings it tests.
 	gateonv1connect.ApiServiceTestCloudflareTokenProcedure: writeOn(auth.ResourceGlobal),
 
+	// Publishing an app (ADR 0115), POST /v1/publish/plan and /v1/publish.
+	// The gate is write on routes; ApiService then requires write on every
+	// kind of object a publish creates, and an administrator when the plan
+	// adds a client authority.
+	gateonv1connect.ApiServicePlanPublishProcedure: writeOn(auth.ResourceRoutes),
+	gateonv1connect.ApiServicePublishProcedure:     writeOn(auth.ResourceRoutes),
+
 	// The release check (ADR 0085), GET /v1/update/status and POST
 	// /v1/update/check. The status is what the header's notice reads, so
 	// anyone who may read the gateway's status reads it. Checking makes the

@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -76,10 +75,6 @@ func InvalidateRouteTLSConfig(routeID string) {
 	tlsConfigCache.Delete(routeID)
 }
 
-// ManagedCertDir is where each node writes the certificates the gateway
-// obtained itself, from the database (ADR 0115).
-func ManagedCertDir() string { return filepath.Join(config.DataDir(), "certs", "managed") }
-
 // newCertRenewer renews managed certificates and keeps this node's files of
 // them current. The store exists once auth is set up; until then it does
 // nothing.
@@ -94,7 +89,7 @@ func newCertRenewer(ctx context.Context, s *Server) *managedcert.Renewer {
 		Issuer: managedcert.OriginCAIssuer{Cloudflare: func() *cloudflare.Client {
 			return cloudflare.FromConfig(s.GlobalStore.Get(ctx).GetCloudflare())
 		}},
-		Dir: ManagedCertDir(),
+		Dir: managedcert.Dir(),
 		Reload: func() {
 			if s.TLSManager != nil {
 				s.TLSManager.ClearCache()

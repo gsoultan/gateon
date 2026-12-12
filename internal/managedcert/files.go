@@ -7,7 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/gsoultan/gateon/internal/config"
 )
+
+// Dir is where each node writes the certificates the gateway obtained
+// itself, from the database.
+func Dir() string { return filepath.Join(config.DataDir(), "certs", "managed") }
 
 // Files are where a managed certificate is written for the TLS listener.
 type Files struct {

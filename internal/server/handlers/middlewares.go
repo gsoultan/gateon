@@ -105,6 +105,7 @@ func registerMiddlewareHandlers(mux *http.ServeMux, svc GlobalAndAuthAPI, d *Dep
 		}
 		WriteProtoResponse(w, http.StatusOK, res)
 	})
+	registerPublishHandlers(mux, svc)
 	mux.HandleFunc("GET /v1/middlewares/presets", func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, auth.ActionRead, auth.ResourceMiddlewares) {
 			return
@@ -209,4 +210,39 @@ func hasPermission(r *http.Request, action auth.Action, resource auth.Resource) 
 		return true // auth disabled; RequirePermission allows the same case
 	}
 	return auth.Allowed(r.Context(), claims.Role, action, resource)
+}
+
+// registerPublishHandlers serves publishing an app (ADR 0115). The gate is
+// write on routes, as on gRPC; ApiService checks the rest.
+func registerPublishHandlers(mux *http.ServeMux, svc GlobalAndAuthAPI) {
+	mux.HandleFunc("POST /v1/publish/plan", func(w http.ResponseWriter, r *http.Request) {
+		if !RequirePermission(w, r, auth.ActionWrite, auth.ResourceRoutes) {
+			return
+		}
+		var req gateonv1.PlanPublishRequest
+		if !DecodeProtoRequest(w, r, &req) {
+			return
+		}
+		res, err := svc.PlanPublish(r.Context(), &req)
+		if err != nil {
+			writeServiceRefusal(w, err)
+			return
+		}
+		WriteProtoResponse(w, http.StatusOK, res)
+	})
+	mux.HandleFunc("POST /v1/publish", func(w http.ResponseWriter, r *http.Request) {
+		if !RequirePermission(w, r, auth.ActionWrite, auth.ResourceRoutes) {
+			return
+		}
+		var req gateonv1.ApplyPublishRequest
+		if !DecodeProtoRequest(w, r, &req) {
+			return
+		}
+		res, err := svc.Publish(r.Context(), &req)
+		if err != nil {
+			writeServiceRefusal(w, err)
+			return
+		}
+		WriteProtoResponse(w, http.StatusOK, res)
+	})
 }
