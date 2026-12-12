@@ -24,3 +24,25 @@ func _assertAPITokenShape(m m0.APIToken) {
 		m.ExpiresAt,
 	}
 }
+
+// _assertManagedCertificateShape fails to compile if m0.ManagedCertificate gains, loses, renames or
+// reorders a field. Regenerate: `storm generate`.
+func _assertManagedCertificateShape(m m0.ManagedCertificate) {
+	type shape m0.ManagedCertificate
+	_ = shape{
+		m.ID,
+		m.Hosts,
+		m.Issuer,
+		m.KeyType,
+		m.ZoneID,
+		m.ProviderCertID,
+		m.CertPEM,
+		m.KeyPEM,
+		m.NotAfter,
+		m.RenewAfter,
+		m.LastAttemptAt,
+		m.LastError,
+		m.CreatedAt,
+		m.UpdatedAt,
+	}
+}

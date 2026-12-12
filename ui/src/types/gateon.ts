@@ -175,7 +175,22 @@ export type RouteTLSConfig = {
   certificateIds: string[];
   optionId?: string;
   acmeEnabled?: boolean;
+  /**
+   * AUTO obtains a certificate for the rule's host when the route is saved:
+   * Cloudflare Origin CA when the host is proxied through Cloudflare, Let's
+   * Encrypt otherwise (ADR 0115). The gateway sends and accepts the number.
+   */
+  certificateSource?: CertificateSourceValue;
 };
+
+/** RouteTLSConfig.certificate_source, by number as the gateway sends it. */
+export const CERTIFICATE_SOURCE = {
+  UNSPECIFIED: 0,
+  AUTO: 1,
+  CLOUDFLARE_ORIGIN_CA: 2,
+  ACME_HTTP01: 4,
+} as const;
+export type CertificateSourceValue = (typeof CERTIFICATE_SOURCE)[keyof typeof CERTIFICATE_SOURCE];
 
 export type TLSOption = {
   id: string;
@@ -611,6 +626,17 @@ export type GlobalConfig = {
   profile?: string;
   ai?: AIConfig;
   update?: UpdateConfig;
+  cloudflare?: CloudflareConfig;
+};
+
+/**
+ * The Cloudflare API token publishing uses to find a host's zone, issue an
+ * Origin CA certificate and keep its DNS record (ADR 0115). The token is
+ * write-only: the gateway sends back a placeholder, never the token.
+ */
+export type CloudflareConfig = {
+  apiToken?: string;
+  accountId?: string;
 };
 
 /** Whether the gateway looks for a newer release, and where (ADR 0085). */

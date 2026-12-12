@@ -347,6 +347,11 @@ func decryptStrict(s string) (string, error) {
 	return string(dec), nil
 }
 
+// DecryptStrict decrypts s when it carries the "enc:" prefix and returns
+// anything else unchanged; ciphertext it cannot decrypt is an error, never
+// handed back as if it were the plaintext.
+func DecryptStrict(s string) (string, error) { return decryptStrict(s) }
+
 // DecryptIfEncrypted decrypts s if it has the "enc:" prefix.
 // Returns the decrypted string or the original if not encrypted.
 func DecryptIfEncrypted(s string) string {

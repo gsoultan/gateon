@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { HealthCheckType } from "../types/gateon";
-import { healthCheckBehaviour, healthCheckProblem, showsWeights, weightsToSave } from "./serviceFormRules";
+import { healthCheckBehaviour, healthCheckProblem, pastedTargets, showsWeights, weightsToSave } from "./serviceFormRules";
 
 describe("target weights", () => {
   test("are offered where the balancer reads them: round robin (the default) and weighted", () => {
@@ -36,5 +36,33 @@ describe("health check", () => {
     expect(healthCheckBehaviour(HealthCheckType.HEALTH_CHECK_TYPE_UNSPECIFIED, "/hz", "http")).toContain("GET /hz");
     expect(healthCheckBehaviour(HealthCheckType.HEALTH_CHECK_TYPE_TCP, "/hz", "http")).toContain("TCP connection");
     expect(healthCheckBehaviour(HealthCheckType.HEALTH_CHECK_TYPE_UNSPECIFIED, "", "grpc")).toContain("gRPC health");
+  });
+});
+
+describe("pasted targets", () => {
+  test("bare addresses take the shared port and the backend's scheme", () => {
+    expect(pastedTargets("10.0.0.12\n10.0.0.13:9000, fd00::1", "8080", "http", "http")).toEqual({
+      urls: ["http://10.0.0.12:8080", "http://10.0.0.13:9000", "http://[fd00::1]:8080"],
+      error: null,
+    });
+  });
+
+  test("gRPC over TLS, plaintext gRPC and TCP write what the form writes", () => {
+    expect(pastedTargets("a:1", "", "grpc", "h2").urls).toEqual(["h2://a:1"]);
+    expect(pastedTargets("a:1", "", "grpc", undefined).urls).toEqual(["h2c://a:1"]);
+    expect(pastedTargets("a:1", "", "http", "https").urls).toEqual(["https://a:1"]);
+    expect(pastedTargets("db1", "5432", "tcp", undefined).urls).toEqual(["db1:5432"]);
+  });
+
+  test("an address with no port and no shared port refuses the whole list", () => {
+    const r = pastedTargets("10.0.0.12:80\n10.0.0.13", "", "http", "http");
+    expect(r.urls).toEqual([]);
+    expect(r.error).toContain("port");
+  });
+
+  test("a port outside 1 to 65535 is refused", () => {
+    expect(pastedTargets("a", "70000", "http", "http").error).not.toBeNull();
+    expect(pastedTargets("a", "0", "http", "http").error).not.toBeNull();
+    expect(pastedTargets("a", "80x", "http", "http").error).not.toBeNull();
   });
 });

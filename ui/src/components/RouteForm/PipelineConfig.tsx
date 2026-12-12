@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useState } from "react";
-import { Stack, MultiSelect, Select, Divider } from "@mantine/core";
+import { Stack, MultiSelect, Select, Divider, SegmentedControl, Input } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import { apiFetch, getApiErrorMessage } from "../../hooks/useGateon";
@@ -10,6 +10,14 @@ import { useMiddlewarePresets } from "../../hooks/useGateon";
 import type { RouteFormApi } from "./RoutingConfig";
 import type { Middleware } from "../../types/gateon";
 import { policyDescription } from "./policyOptions";
+import { certificateModeOf, withCertificateMode, type CertificateMode } from "./routePayload";
+
+/** What each certificate choice does, in the words the Publish an app wizard uses. */
+const CERTIFICATE_HELP: Record<CertificateMode, string> = {
+  auto: "On Cloudflare and proxied: a Cloudflare Origin CA certificate, issued when you save. Otherwise: Let's Encrypt. Gateon renews it.",
+  acme: "Let's Encrypt over HTTP-01, obtained on the first visit; port 80 must reach this gateway.",
+  choose: "Serve certificates you manage yourself.",
+};
 
 export function PipelineConfig({
   form,
@@ -107,33 +115,55 @@ export function PipelineConfig({
         )}
       />
 
-      <Divider label="TLS Settings" labelPosition="center" my="sm" />
+      <Divider label="TLS" labelPosition="center" my="sm" />
+
+      <form.Field
+        name="tls"
+        children={(field: any) => {
+          const mode = certificateModeOf(field.state.value);
+          return (
+            <Stack gap="xs">
+              <Input.Wrapper label="Certificate" description={CERTIFICATE_HELP[mode]}>
+                <SegmentedControl
+                  fullWidth
+                  mt="xs"
+                  value={mode}
+                  onChange={(v) => field.handleChange(withCertificateMode(field.state.value || { certificateIds: [] }, v as CertificateMode))}
+                  data={[
+                    { value: "auto", label: "Automatic" },
+                    { value: "acme", label: "Let's Encrypt" },
+                    { value: "choose", label: "Choose a certificate" },
+                  ]}
+                />
+              </Input.Wrapper>
+              {mode === "choose" && (
+                <MultiSelect
+                  label="Certificates"
+                  description="Ones you uploaded or pasted on the TLS page."
+                  data={certOptions}
+                  value={field.state.value?.certificateIds || []}
+                  onBlur={field.handleBlur}
+                  onChange={(v) => field.handleChange({ ...(field.state.value || {}), certificateIds: v })}
+                  placeholder="Select certificates"
+                  clearable
+                />
+              )}
+            </Stack>
+          );
+        }}
+      />
 
       <form.Field
         name="tls.optionId"
         children={(field: any) => (
           <Select
-            label="TLS Option"
+            label="TLS versions and ciphers"
+            description="A TLS option from the TLS page. Empty uses the gateway's default."
             data={tlsOptOptions}
             value={field.state.value || ""}
             onBlur={field.handleBlur}
             onChange={(v) => field.handleChange(v || "")}
             placeholder="Default policy"
-            clearable
-          />
-        )}
-      />
-
-      <form.Field
-        name="tls.certificateIds"
-        children={(field: any) => (
-          <MultiSelect
-            label="Certificates"
-            data={certOptions}
-            value={field.state.value || []}
-            onBlur={field.handleBlur}
-            onChange={(v) => field.handleChange(v)}
-            placeholder="Select certificates"
             clearable
           />
         )}

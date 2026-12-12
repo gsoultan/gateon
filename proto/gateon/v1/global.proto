@@ -64,6 +64,22 @@ message GlobalConfig {
   AIConfig ai = 21;
   // Whether the gateway looks for a newer release, and where (ADR 0085).
   UpdateConfig update = 22;
+  // The Cloudflare API token publishing uses to find a host's zone, issue an
+  // Origin CA certificate and keep its DNS record (ADR 0115).
+  CloudflareConfig cloudflare = 23;
+}
+
+// CloudflareConfig holds the credential gateon calls Cloudflare's API with.
+// Administrator-only: the token can issue certificates and change DNS records
+// in every zone it is scoped to.
+message CloudflareConfig {
+  // A custom API token. Stored like every other secret: the API returns the
+  // placeholder, and $env:/$vault:/$aws-sm: references are resolved at load.
+  // It is only ever sent to https://api.cloudflare.com.
+  string api_token = 1;
+  // Set for an account-owned token, which Cloudflare verifies only under its
+  // account. Empty for a user token.
+  string account_id = 2;
 }
 
 // UpdateConfig decides whether the gateway asks for the newest release and
