@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -41,13 +42,17 @@ func TestPassRenewsDueCertificatesAndRevokesTheOldOnes(t *testing.T) {
 	notDue, _ := s.Add(ctx, sample(30*day))
 	ob := &fakeObtainer{}
 	var told []string
-	r := &Renewer{Store: s, Issuer: ob, Renewed: func(_ context.Context, c Certificate) { told = append(told, c.ID) }}
+	dir := t.TempDir()
+	r := &Renewer{Store: func() *Store { return s }, Issuer: ob, Dir: dir, Reload: func() { told = append(told, "reload") }}
 	if n := r.Pass(ctx); n != 1 {
 		t.Fatalf("renewed %d, want 1", n)
 	}
 	got, _ := s.Get(ctx, due.ID)
-	if got.CertPEM != "NEW" || got.KeyPEM != "NEWKEY" || len(told) != 1 || told[0] != due.ID {
-		t.Fatalf("got %+v, told %v", got, told)
+	if got.CertPEM != "NEW" || got.KeyPEM != "NEWKEY" || len(told) != 1 {
+		t.Fatalf("got %+v, reloads %v", got, told)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, due.ID+".crt")); string(b) != "NEW" {
+		t.Fatalf("file holds %q after renewal", b)
 	}
 	if len(ob.revoked) != 1 || ob.revoked[0] != "cf1" {
 		t.Fatalf("revoked %v", ob.revoked)
@@ -62,7 +67,7 @@ func TestPassKeepsServingAfterAFailure(t *testing.T) {
 		ctx := context.Background()
 		c, _ := s.Add(ctx, sample(-time.Hour))
 		ob := &fakeObtainer{fail: true}
-		if n := (&Renewer{Store: s, Issuer: ob}).Pass(ctx); n != 0 {
+		if n := (&Renewer{Store: func() *Store { return s }, Issuer: ob}).Pass(ctx); n != 0 {
 			t.Fatalf("renewed %d", n)
 		}
 		got, _ := s.Get(ctx, c.ID)
@@ -79,11 +84,42 @@ func TestPassIsBoundedAndSkipsWithoutTheLock(t *testing.T) {
 		_, _ = s.Add(ctx, sample(-time.Hour))
 	}
 	ob := &fakeObtainer{}
-	locked := &Renewer{Store: s, Issuer: ob, Lock: func(context.Context) (func(), bool) { return nil, false }}
+	locked := &Renewer{Store: func() *Store { return s }, Issuer: ob, Lock: func(context.Context) (func(), bool) { return nil, false }}
 	if n := locked.Pass(ctx); n != 0 || ob.issued != 0 {
 		t.Fatalf("renewed %d without the lock", n)
 	}
-	if n := (&Renewer{Store: s, Issuer: ob}).Pass(ctx); n != renewPerPass {
+	if n := (&Renewer{Store: func() *Store { return s }, Issuer: ob}).Pass(ctx); n != renewPerPass {
 		t.Fatalf("renewed %d in one pass, want %d", n, renewPerPass)
+	}
+}
+
+// TestSyncBringsAnotherReplicasRenewalToThisNode: a node whose files are
+// missing or stale rewrites them from the database and reloads once; one
+// already current writes nothing.
+func TestSyncBringsAnotherReplicasRenewalToThisNode(t *testing.T) {
+	s, _ := openStore(t, filepath.Join(t.TempDir(), "certs.db"))
+	ctx := context.Background()
+	a, _ := s.Add(ctx, sample(day))
+	_, _ = s.Add(ctx, sample(day))
+	reloads := 0
+	r := &Renewer{Store: func() *Store { return s }, Dir: t.TempDir(), Reload: func() { reloads++ }}
+	if n := r.Sync(ctx); n != 2 || reloads != 1 {
+		t.Fatalf("first sync wrote %d, reloaded %d", n, reloads)
+	}
+	if n := r.Sync(ctx); n != 0 || reloads != 1 {
+		t.Fatalf("second sync wrote %d, reloaded %d", n, reloads)
+	}
+	got, _ := s.Get(ctx, a.ID)
+	got.CertPEM = "RENEWED ELSEWHERE"
+	_ = s.Renewed(ctx, got)
+	if n := r.Sync(ctx); n != 1 || reloads != 2 {
+		t.Fatalf("sync after renewal wrote %d, reloaded %d", n, reloads)
+	}
+}
+
+func TestNoStoreYetDoesNothing(t *testing.T) {
+	r := &Renewer{Store: func() *Store { return nil }, Dir: t.TempDir()}
+	if r.Pass(context.Background()) != 0 || r.Sync(context.Background()) != 0 {
+		t.Fatal("did work without a store")
 	}
 }

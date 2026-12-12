@@ -5,6 +5,7 @@ package auth
 
 import (
 	"github.com/gsoultan/gateon/internal/auth/apitoken"
+	"github.com/gsoultan/gateon/internal/managedcert"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -20,6 +21,10 @@ type Service interface {
 	// APITokens is the scrape-credential store (ADR 0050), or nil when there is
 	// no database yet.
 	APITokens() *apitoken.Store
+	// ManagedCertificates is the store of certificates the gateway obtained
+	// itself (ADR 0115). It lives here because the manager owns the
+	// management database's storm executor (ADR 0111).
+	ManagedCertificates() *managedcert.Store
 	VerifyToken(token string) (any, error)
 	ListUsers(page, pageSize int32, search string) ([]*gateonv1.User, int32, error)
 	UpsertUser(u *gateonv1.User) error

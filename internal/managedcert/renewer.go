@@ -33,20 +33,26 @@ type revoker interface {
 	Revoke(ctx context.Context, c Certificate) error
 }
 
-// Renewer renews managed certificates before they expire.
+// Renewer renews managed certificates before they expire and keeps this
+// node's copies of them current.
 type Renewer struct {
-	Store  *Store
+	// Store returns the store, or nil while there is no database yet (before
+	// first-run setup); a pass then does nothing.
+	Store  func() *Store
 	Issuer Obtainer
-	// Renewed is told about each certificate that was renewed, to write its
-	// files and reload TLS. Optional.
-	Renewed func(ctx context.Context, c Certificate)
-	// Lock, when set, is taken for a pass so that one replica renews; false
+	// Dir is where this node writes certificate files for its listeners.
+	Dir string
+	// Reload is called after a file changed, so handshakes read the new one.
+	Reload func()
+	// Lock, when set, is taken for renewing so that one replica renews; false
 	// means another replica holds it. Optional.
 	Lock func(ctx context.Context) (release func(), ok bool)
 }
 
-// Run renews due certificates every hour, with jitter, until ctx ends.
+// Run syncs and renews every hour, with jitter, until ctx ends. Every node
+// syncs, so a certificate one replica renewed reaches the others' files.
 func (r *Renewer) Run(ctx context.Context) {
+	r.Sync(ctx)
 	for {
 		wait := renewInterval + rand.N(renewJitter) // #nosec G404 -- jitter, not a secret
 		select {
@@ -54,6 +60,7 @@ func (r *Renewer) Run(ctx context.Context) {
 			return
 		case <-time.After(wait):
 		}
+		r.Sync(ctx)
 		r.Pass(ctx)
 	}
 }
@@ -62,6 +69,10 @@ func (r *Renewer) Run(ctx context.Context) {
 // renewed. A failure is recorded and logged; the certificate keeps being
 // served until it expires.
 func (r *Renewer) Pass(ctx context.Context) int {
+	store := r.store()
+	if store == nil {
+		return 0
+	}
 	if r.Lock != nil {
 		release, ok := r.Lock(ctx)
 		if !ok {
@@ -69,45 +80,64 @@ func (r *Renewer) Pass(ctx context.Context) int {
 		}
 		defer release()
 	}
-	due, err := r.Store.Due(ctx, time.Now(), renewPerPass)
+	due, err := store.Due(ctx, time.Now(), renewPerPass)
 	if err != nil {
 		logger.L.LogWarn("managed certificates: listing due renewals failed", "error", err)
 		return 0
 	}
 	renewed := 0
 	for _, c := range due {
-		if r.renew(ctx, c) {
+		if r.renew(ctx, store, c) {
 			renewed++
 		}
 	}
 	return renewed
 }
 
-func (r *Renewer) renew(ctx context.Context, c Certificate) bool {
+func (r *Renewer) store() *Store {
+	if r.Store == nil {
+		return nil
+	}
+	return r.Store()
+}
+
+func (r *Renewer) renew(ctx context.Context, store *Store, c Certificate) bool {
 	ctx, cancel := context.WithTimeout(ctx, renewTimeout)
 	defer cancel()
 	fresh, err := r.Issuer.Issue(ctx, c)
 	if err == nil {
 		fresh.ID = c.ID
-		err = r.Store.Renewed(ctx, fresh)
+		err = store.Renewed(ctx, fresh)
 	}
 	if err != nil {
 		logger.L.LogWarn("managed certificate renewal failed; the current one is served until it expires",
 			"id", c.ID, "hosts", c.Hosts, "not_after", c.NotAfter, "error", err)
-		if ferr := r.Store.Failed(ctx, c.ID, err.Error()); ferr != nil {
+		if ferr := store.Failed(ctx, c.ID, err.Error()); ferr != nil {
 			logger.L.LogWarn("managed certificates: recording a failed renewal failed", "id", c.ID, "error", ferr)
 		}
 		return false
 	}
-	if r.Renewed != nil {
-		r.Renewed(ctx, fresh)
-	}
-	// The replaced certificate is revoked once its successor is stored, so a
-	// leaked old key stops working; failing to is logged, not fatal.
+	r.install(fresh)
+	// The replaced certificate is revoked once its successor is stored and
+	// served, so a leaked old key stops working; failing to is logged.
 	if rv, ok := r.Issuer.(revoker); ok && c.ProviderCertID != "" && c.ProviderCertID != fresh.ProviderCertID {
 		if err := rv.Revoke(ctx, c); err != nil {
 			logger.L.LogWarn("managed certificates: revoking the replaced certificate failed", "id", c.ID, "error", err)
 		}
 	}
 	return true
+}
+
+// install writes c's files and reloads, when a directory is configured.
+func (r *Renewer) install(c Certificate) {
+	if r.Dir == "" {
+		return
+	}
+	if _, err := WriteFiles(r.Dir, c); err != nil {
+		logger.L.LogWarn("managed certificates: writing files failed", "id", c.ID, "error", err)
+		return
+	}
+	if r.Reload != nil {
+		r.Reload()
+	}
 }

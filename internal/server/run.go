@@ -152,6 +152,7 @@ func Run(ctx context.Context, s *Server, uiHandler http.Handler) {
 	upgrades := newUpgradeInstaller(s.Version, upgradeDirs, updates,
 		func() *gateonv1.UpdateConfig { return s.GlobalStore.Get(ctx).GetUpdate() })
 	wg.Go(func() { upgrades.Run(ctx) })
+	wg.Go(func() { newCertRenewer(ctx, s).Run(ctx) })
 	apiService := api.NewApiService(api.ApiServiceConfig{
 		Lifetime:           ctx,
 		Version:            s.Version,

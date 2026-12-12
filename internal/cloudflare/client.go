@@ -20,6 +20,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
 // BaseURL is the only host the client talks to. It is fixed, not
@@ -165,4 +167,12 @@ func decode(status int, raw []byte, out any) error {
 		return fmt.Errorf("cloudflare: decoding result: %w", err)
 	}
 	return nil
+}
+
+// FromConfig returns a client for cfg's token, or nil when none is saved.
+func FromConfig(cfg *gateonv1.CloudflareConfig) *Client {
+	if strings.TrimSpace(cfg.GetApiToken()) == "" {
+		return nil
+	}
+	return New(cfg.GetApiToken())
 }

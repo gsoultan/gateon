@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,8 +17,11 @@ import (
 
 	"golang.org/x/crypto/acme"
 
+	"github.com/gsoultan/gateon/internal/auth"
+	"github.com/gsoultan/gateon/internal/cloudflare"
 	"github.com/gsoultan/gateon/internal/config"
 	"github.com/gsoultan/gateon/internal/logger"
+	"github.com/gsoultan/gateon/internal/managedcert"
 	"github.com/gsoultan/gateon/internal/middleware/security/identity"
 	"github.com/gsoultan/gateon/internal/router"
 	gtls "github.com/gsoultan/gateon/internal/tls"
@@ -70,6 +74,39 @@ func InvalidateTLSCache() {
 // switched to mTLS kept serving the config it was first seen with.
 func InvalidateRouteTLSConfig(routeID string) {
 	tlsConfigCache.Delete(routeID)
+}
+
+// ManagedCertDir is where each node writes the certificates the gateway
+// obtained itself, from the database (ADR 0115).
+func ManagedCertDir() string { return filepath.Join(config.DataDir(), "certs", "managed") }
+
+// newCertRenewer renews managed certificates and keeps this node's files of
+// them current. The store exists once auth is set up; until then it does
+// nothing.
+func newCertRenewer(ctx context.Context, s *Server) *managedcert.Renewer {
+	r := &managedcert.Renewer{
+		Store: func() *managedcert.Store {
+			if !auth.Available(s.AuthManager) {
+				return nil
+			}
+			return s.AuthManager.ManagedCertificates()
+		},
+		Issuer: managedcert.OriginCAIssuer{Cloudflare: func() *cloudflare.Client {
+			return cloudflare.FromConfig(s.GlobalStore.Get(ctx).GetCloudflare())
+		}},
+		Dir: ManagedCertDir(),
+		Reload: func() {
+			if s.TLSManager != nil {
+				s.TLSManager.ClearCache()
+				InvalidateTLSCache()
+				refreshSNIBase(s.TLSManager)
+			}
+		},
+	}
+	if s.RedisClient != nil {
+		r.Lock = managedcert.RedisLock(s.RedisClient)
+	}
+	return r
 }
 
 // CreateTLSManager builds the TLS manager from global config.
