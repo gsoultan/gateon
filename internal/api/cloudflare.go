@@ -144,6 +144,24 @@ func (s *ApiService) requirePublisher(ctx context.Context) error {
 	return nil
 }
 
+// RouteCertificates is what the route save runs to obtain an automatic
+// certificate (ADR 0115, section 2a), on every transport and config import.
+func (s *ApiService) RouteCertificates() publish.RouteCertificates {
+	return publish.RouteCertificates{Publisher: s.publisher, Authorize: s.requireCertificateWriter}
+}
+
+// requireCertificateWriter: an automatic certificate is a certificate and an
+// entry in the global settings, so whoever saves the route must be allowed
+// to add both by hand.
+func (s *ApiService) requireCertificateWriter(ctx context.Context) error {
+	claims, _ := callerClaims(ctx)
+	if claims == nil || !auth.Allowed(ctx, claims.Role, auth.ActionWrite, auth.ResourceCerts) ||
+		!auth.Allowed(ctx, claims.Role, auth.ActionWrite, auth.ResourceGlobal) {
+		return status.Error(codes.PermissionDenied, "an automatic certificate needs write access to certificates and settings")
+	}
+	return nil
+}
+
 // PlanPublish says what publishing an app would create, and changes nothing.
 func (s *ApiService) PlanPublish(ctx context.Context, req *gateonv1.PlanPublishRequest) (*gateonv1.PublishPlan, error) {
 	if err := s.requirePublisher(ctx); err != nil {
@@ -213,6 +231,13 @@ func describePublish(host string, res *gateonv1.PublishResult) string {
 		b.WriteString("; error: " + res.GetError())
 	}
 	return b.String()
+}
+
+// isPublishError reports an error from the publish service, which a route
+// save returns when its automatic certificate could not be obtained.
+func isPublishError(err error) bool {
+	return errors.Is(err, publish.ErrInvalidRequest) || errors.Is(err, publish.ErrBusy) ||
+		errors.Is(err, publish.ErrPlanChanged) || errors.Is(err, publish.ErrBlocked)
 }
 
 func publishStatus(err error) error {

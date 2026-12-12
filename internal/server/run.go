@@ -194,7 +194,7 @@ func Run(ctx context.Context, s *Server, uiHandler http.Handler) {
 	// Connect/gRPC and config-import are all covered (ADR 0038).
 	bindingGuard := routebind.NewGuard(s.RouteStore, s.ServiceStore, s.MwStore)
 	routeService := route.NewService(s.RouteStore, proxyInvalidator, s.Logger, bindingGuard,
-		route.NewTLSBindingCheck(s.MwStore, s.EpStore))
+		route.NewTLSBindingCheck(s.MwStore, s.EpStore), apiService.RouteCertificates())
 	serviceService := service.NewService(s.ServiceStore, s.RouteStore, proxyInvalidator, s.Logger, bindingGuard)
 	epService := dentrypoint.NewService(s.EpStore, proxyInvalidator, s.Logger)
 

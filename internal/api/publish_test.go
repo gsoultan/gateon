@@ -101,3 +101,36 @@ func TestPublishAuditNamesWhatWasCreated(t *testing.T) {
 		}
 	}
 }
+
+// TestRouteSaveRunsTheAutomaticCertificate: UpdateRoute reaches the
+// certificate step, so a route set to Automatic whose rule names no host is
+// refused with the reason rather than saved without a certificate.
+func TestRouteSaveRunsTheAutomaticCertificate(t *testing.T) {
+	rts := &rtStore{}
+	s := &ApiService{Routes: rts, Invalidator: noopInvalidator{}}
+	_, err := s.UpdateRoute(withRole(auth.RoleAdmin), &gateonv1.UpdateRouteRequest{Route: &gateonv1.Route{
+		ServiceId: "svc-1", Rule: "PathPrefix(`/api`)",
+		Tls: &gateonv1.RouteTLSConfig{CertificateSource: gateonv1.CertificateSource_CERTIFICATE_SOURCE_AUTO},
+	}})
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "names one host") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(rts.routes) != 0 {
+		t.Fatal("the route was stored")
+	}
+}
+
+// TestAutomaticCertificateNeedsTheRightToAddOne: a viewer, or a save with no
+// caller, may not obtain a certificate through a route.
+func TestAutomaticCertificateNeedsTheRightToAddOne(t *testing.T) {
+	s := &ApiService{}
+	if err := s.requireCertificateWriter(withRole(auth.RoleViewer)); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("viewer: %v", err)
+	}
+	if err := s.requireCertificateWriter(context.Background()); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("no caller: %v", err)
+	}
+	if err := s.requireCertificateWriter(withRole(auth.RoleOperator)); err != nil {
+		t.Fatalf("operator: %v", err)
+	}
+}

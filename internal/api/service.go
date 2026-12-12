@@ -438,7 +438,7 @@ func (s *ApiService) bindingGuard() *routebind.Guard {
 
 func (s *ApiService) routeService() route.Service {
 	return route.NewService(s.Routes, s.invalidator(), logger.Default(), s.bindingGuard(),
-		route.NewTLSBindingCheck(s.Middlewares, s.EntryPoints))
+		route.NewTLSBindingCheck(s.Middlewares, s.EntryPoints), s.RouteCertificates())
 }
 
 func (s *ApiService) serviceService() service.Service {

@@ -30,36 +30,47 @@ func (s *Service) applyCertificate(ctx context.Context, r *run) error {
 }
 
 func (s *Service) issueOriginCA(ctx context.Context, r *run) error {
+	id, undo, err := s.installOriginCA(ctx, r.p.s.host, r.p.s.keyType, r.p.out.GetZone().GetZoneId())
+	if err != nil {
+		return err
+	}
+	r.certID = id
+	r.done(kindCertificate, "Cloudflare Origin CA certificate for "+r.p.s.host, id, undo)
+	return nil
+}
+
+// installOriginCA issues a Cloudflare Origin CA certificate for host, stores
+// it, writes its files and adds it to the global certificates. It returns
+// the certificate entry's id and how to take all of that back.
+func (s *Service) installOriginCA(ctx context.Context, host, keyType, zoneID string) (string, func(context.Context) error, error) {
 	store := s.certs()
 	if store == nil {
-		return errNoStore
+		return "", nil, errNoStore
 	}
-	issued, err := s.d.Issuer.Issue(ctx, managedcert.Certificate{Hosts: []string{r.p.s.host},
-		KeyType: r.p.s.keyType, ZoneID: r.p.out.GetZone().GetZoneId()})
+	issued, err := s.d.Issuer.Issue(ctx, managedcert.Certificate{Hosts: []string{host}, KeyType: keyType, ZoneID: zoneID})
 	if err != nil {
-		return stepError("issuing the Cloudflare Origin CA certificate", err)
+		return "", nil, stepError("issuing the Cloudflare Origin CA certificate", err)
 	}
 	revoke := func(ctx context.Context) error { return s.d.Issuer.Revoke(ctx, issued) }
 	stored, err := store.Add(ctx, issued)
 	if err != nil {
 		_ = revoke(ctx)
-		return stepError("storing the certificate", err)
+		return "", nil, stepError("storing the certificate", err)
 	}
+	id := managedCertPrefix + stored.ID
 	files, err := managedcert.WriteFiles(s.d.CertDir, stored)
 	if err == nil {
-		r.certID = managedCertPrefix + stored.ID
-		err = s.addCertificateEntry(ctx, &gateonv1.Certificate{Id: r.certID, Name: r.p.s.host + " (Cloudflare Origin CA)",
+		err = s.addCertificateEntry(ctx, &gateonv1.Certificate{Id: id, Name: host + " (Cloudflare Origin CA)",
 			CertFile: files.CertPath, KeyFile: files.KeyPath})
 	}
 	if err != nil {
 		_ = store.Delete(ctx, stored.ID)
 		_ = revoke(ctx)
-		return stepError("installing the certificate", err)
+		return "", nil, stepError("installing the certificate", err)
 	}
-	r.done(kindCertificate, "Cloudflare Origin CA certificate for "+r.p.s.host, r.certID, func(ctx context.Context) error {
-		return errorsJoin(s.removeCertificateEntry(ctx, r.certID), store.Delete(ctx, stored.ID), revoke(ctx))
-	})
-	return nil
+	return id, func(ctx context.Context) error {
+		return errorsJoin(s.removeCertificateEntry(ctx, id), store.Delete(ctx, stored.ID), revoke(ctx))
+	}, nil
 }
 
 func (s *Service) addCertificateEntry(ctx context.Context, c *gateonv1.Certificate) error {
@@ -184,6 +195,11 @@ func (s *Service) applyRoute(ctx context.Context, r *run) error {
 	}
 	for _, c := range r.p.mws {
 		rt.Middlewares = append(rt.Middlewares, c.have.GetId())
+	}
+	if src := r.p.s.source; src != srcExisting {
+		// Shown on the route as how its certificate is kept; the route
+		// already carries it, so saving does not obtain a second one.
+		rt.Tls.CertificateSource = src
 	}
 	if r.certID != "" {
 		rt.Tls.CertificateIds = []string{r.certID}

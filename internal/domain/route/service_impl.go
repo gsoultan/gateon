@@ -24,6 +24,7 @@ type serviceImpl struct {
 	invalidator proxy.Invalidator
 	logger      logger.Logger
 	guards      []SaveGuard
+	certs       []CertificatePreparer
 }
 
 // NewService creates a Route Service. The optional SaveGuards each refuse
@@ -34,8 +35,12 @@ type serviceImpl struct {
 func NewService(store config.RouteStore, invalidator proxy.Invalidator, l logger.Logger, guards ...SaveGuard) Service {
 	s := &serviceImpl{store: store, invalidator: invalidator, logger: l}
 	for _, g := range guards {
-		if g != nil {
-			s.guards = append(s.guards, g)
+		if g == nil {
+			continue
+		}
+		s.guards = append(s.guards, g)
+		if p, ok := g.(CertificatePreparer); ok {
+			s.certs = append(s.certs, p)
 		}
 	}
 	return s
@@ -76,11 +81,39 @@ func (s *serviceImpl) SaveRoute(ctx context.Context, rt *gateonv1.Route) error {
 	if err := s.nameIsFree(ctx, rt); err != nil {
 		return err
 	}
-	if err := s.store.Update(ctx, rt); err != nil {
+	finish, err := s.prepareCertificates(ctx, rt)
+	if err != nil {
+		return err
+	}
+	err = s.store.Update(ctx, rt)
+	finish(ctx, err == nil)
+	if err != nil {
 		return err
 	}
 	s.invalidator.InvalidateRoute(rt.Id)
 	return nil
+}
+
+// prepareCertificates runs every CertificatePreparer, and returns one finish
+// that finishes them all; if one fails, those before it are undone.
+func (s *serviceImpl) prepareCertificates(ctx context.Context, rt *gateonv1.Route) (func(context.Context, bool), error) {
+	var done []func(context.Context, bool)
+	finish := func(ctx context.Context, saved bool) {
+		for _, f := range done {
+			f(ctx, saved)
+		}
+	}
+	for _, p := range s.certs {
+		f, err := p.PrepareRouteCertificate(ctx, rt)
+		if err != nil {
+			finish(ctx, false)
+			return nil, err
+		}
+		if f != nil {
+			done = append(done, f)
+		}
+	}
+	return finish, nil
 }
 
 // ErrInvalidRule is returned for a route whose rule does not parse. The error
