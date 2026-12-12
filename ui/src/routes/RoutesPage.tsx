@@ -4,7 +4,7 @@
 import { Suspense, lazy, useCallback, useState } from "react";
 import { Card, Text, Stack, Group, Button,  Skeleton, Box } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconPlus } from "@tabler/icons-react";
+import { IconPlus, IconWorldUpload } from "@tabler/icons-react";
 import { apiFetch, getApiErrorMessage } from "../hooks/useGateon";
 import { usePermissions } from "../hooks/usePermissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import { FloatingAction, FormDrawer, PageHeader, useCreateFromLink } from "../co
 
 const RouteForm = lazy(() => import("../components/RouteForm"));
 const RouteList = lazy(() => import("../components/RouteList"));
+const PublishAppWizard = lazy(() => import("../components/PublishApp"));
 
 const ROUTE_LIST_FALLBACK = (
   <Card withBorder radius="lg" p={0} style={{ overflow: "hidden" }}>
@@ -56,6 +57,7 @@ export default function RoutesPage() {
   const { canWrite } = usePermissions();
   const [opened, { open, close }] = useDisclosure(false);
   const [editingRoute, setEditingRoute] = useState<Route | null>(null);
+  const [publishing, { open: openPublish, close: closePublish }] = useDisclosure(false);
   const queryClient = useQueryClient();
 
   const deleteMutation = useMutation({
@@ -159,12 +161,14 @@ export default function RoutesPage() {
         description="Which requests go where, and through which policies."
         actions={
           canWrite && (
-            <Button
-              leftSection={<IconPlus size={18} />}
-              onClick={handleCreate}
-            >
-              New route
-            </Button>
+            <Group gap="sm">
+              <Button variant="default" leftSection={<IconPlus size={18} />} onClick={handleCreate}>
+                New route
+              </Button>
+              <Button leftSection={<IconWorldUpload size={18} />} onClick={openPublish}>
+                Publish an app
+              </Button>
+            </Group>
           )
         }
       />
@@ -189,6 +193,11 @@ export default function RoutesPage() {
       >
         <Suspense fallback={FORM_FALLBACK}>
           <RouteForm onSuccess={close} initialData={editingRoute} />
+        </Suspense>
+      </FormDrawer>
+      <FormDrawer opened={publishing} onClose={closePublish} title="Publish an app" width="wide">
+        <Suspense fallback={FORM_FALLBACK}>
+          {publishing && <PublishAppWizard onClose={closePublish} />}
         </Suspense>
       </FormDrawer>
     </Stack>

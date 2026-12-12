@@ -174,3 +174,18 @@ message TlsClientIdentity {
   string match_header = 5;
   string match_header_value = 6;
 }
+
+// CertificateSource is where a route's certificate comes from.
+enum CertificateSource {
+  // Keep what the route has: its certificate_ids and acme_enabled.
+  CERTIFICATE_SOURCE_UNSPECIFIED = 0;
+  // Decided by the host's zone (ADR 0115, section 2).
+  CERTIFICATE_SOURCE_AUTO = 1;
+  CERTIFICATE_SOURCE_CLOUDFLARE_ORIGIN_CA = 2;
+  // Let's Encrypt over DNS-01 through Cloudflare. Not yet offered.
+  CERTIFICATE_SOURCE_ACME_DNS01_CLOUDFLARE = 3;
+  // Let's Encrypt through the existing autocert path.
+  CERTIFICATE_SOURCE_ACME_HTTP01 = 4;
+  // A certificate already in Settings → Certificates.
+  CERTIFICATE_SOURCE_EXISTING = 5;
+}

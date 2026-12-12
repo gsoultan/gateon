@@ -1739,6 +1739,37 @@ func init() {
 		}
 		return addColumns(db, dialect, `ALTER TABLE security_threats ADD COLUMN hits INTEGER NOT NULL DEFAULT 1`)
 	})
+
+	// ADR 0115. The certificates the gateway obtains itself -- Cloudflare
+	// Origin CA, and later Let's Encrypt over DNS-01 -- with what renewing
+	// them needs. The database holds them so replicas share one certificate.
+	// A new table: the release before this one never reads it.
+	Register(75, "managed_certificates", func(db *sql.DB, _ Dialect) error {
+		stmts := []string{`CREATE TABLE IF NOT EXISTS managed_certificates (
+			id TEXT PRIMARY KEY,
+			hosts TEXT NOT NULL,
+			issuer TEXT NOT NULL,
+			key_type TEXT NOT NULL DEFAULT 'ecdsa-p256',
+			zone_id TEXT NOT NULL DEFAULT '',
+			provider_cert_id TEXT NOT NULL DEFAULT '',
+			cert_pem TEXT NOT NULL,
+			key_pem TEXT NOT NULL,
+			not_after TIMESTAMP NOT NULL,
+			renew_after TIMESTAMP NOT NULL,
+			last_attempt_at TIMESTAMP,
+			last_error TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL,
+			updated_at TIMESTAMP NOT NULL
+		)`,
+			`CREATE INDEX IF NOT EXISTS idx_managed_certificates_renew_after ON managed_certificates(renew_after)`,
+		}
+		for _, q := range stmts {
+			if _, err := db.Exec(q); err != nil {
+				return fmt.Errorf("create managed_certificates: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // stormSQLiteTime is how storm's SQLite code stores an instant: UTC, fixed

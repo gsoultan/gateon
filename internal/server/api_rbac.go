@@ -170,6 +170,20 @@ var apiPermissions = map[string]apiPermission{
 	gateonv1connect.ApiServiceAnalyzeLogsProcedure:    readOn(auth.ResourceDiagnostics),
 	gateonv1connect.ApiServiceTestAIProviderProcedure: writeOn(auth.ResourceGlobal),
 
+	// The Cloudflare credential (ADR 0115), POST /v1/cloudflare/test. Like
+	// TestAIProvider it spends a call on a stored credential, so it takes the
+	// right to change the settings it tests.
+	gateonv1connect.ApiServiceTestCloudflareTokenProcedure: writeOn(auth.ResourceGlobal),
+
+	// Publishing an app (ADR 0115), POST /v1/publish/plan and /v1/publish.
+	// The gate is write on routes; ApiService then requires write on every
+	// kind of object a publish creates, and an administrator when the plan
+	// adds a client authority.
+	gateonv1connect.ApiServicePlanPublishProcedure: writeOn(auth.ResourceRoutes),
+	gateonv1connect.ApiServicePublishProcedure:     writeOn(auth.ResourceRoutes),
+	// GET /v1/certs/managed; no keys, so whoever reads certificates.
+	gateonv1connect.ApiServiceListManagedCertificatesProcedure: readOn(auth.ResourceCerts),
+
 	// The release check (ADR 0085), GET /v1/update/status and POST
 	// /v1/update/check. The status is what the header's notice reads, so
 	// anyone who may read the gateway's status reads it. Checking makes the

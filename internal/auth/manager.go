@@ -27,6 +27,7 @@ import (
 	"github.com/gsoultan/gateon/internal/db"
 	"github.com/gsoultan/gateon/internal/db/stormdb"
 	"github.com/gsoultan/gateon/internal/logger"
+	"github.com/gsoultan/gateon/internal/managedcert"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
@@ -70,6 +71,7 @@ type Manager struct {
 
 	// tokens holds the scrape credentials (ADR 0050).
 	tokens *apitoken.Store
+	certs  *managedcert.Store
 
 	// now is the clock TOTP codes are checked against; time.Now but in tests.
 	now func() time.Time
@@ -116,6 +118,7 @@ func NewManager(databaseURL, symmetricKey string, l logger.Logger) (*Manager, er
 		hashes:          admission.NewGate(admission.HashConcurrency()),
 		storm:           storm,
 		tokens:          apitoken.NewStore(storm),
+		certs:           managedcert.NewStore(storm),
 		now:             time.Now,
 	}
 	m.keys.Store(keys)
@@ -408,6 +411,12 @@ func (m *Manager) rememberSource(id, source string) bool {
 // APITokens is the scrape-credential store (ADR 0050).
 func (m *Manager) APITokens() *apitoken.Store {
 	return m.tokens
+}
+
+// ManagedCertificates is the store of certificates the gateway obtained
+// itself (ADR 0115).
+func (m *Manager) ManagedCertificates() *managedcert.Store {
+	return m.certs
 }
 
 // owedSecondFactor answers a correct password on an account that still owes a
