@@ -137,6 +137,9 @@ message PublishRequest {
   KeyType key_type = 14;         // ECDSA_P256 (default) | RSA_2048
   string existing_service_id = 15; // set: reuse this service unchanged, upstream_url ignored
   string upstream_protocol = 16;   // "http" (default) | "https" | "h2c"
+  repeated Target upstream_targets = 17; // a cluster: several addresses, with weights
+  string discovery_url = 18;       // or discovered: "dns:_web._tcp.app.internal", "consul:app"
+  string load_balancer_policy = 19; // "round_robin" (default) | "least_conn" | "weighted_round_robin" | "intelligent"
 }
 
 message PublishPlan {
@@ -274,6 +277,32 @@ paid product. They stay on the Services and Listeners pages. For gRPC on a
 proxied host, the plan reads the zone's gRPC switch (Network → gRPC) and, if
 it is off or unreadable, warns that Cloudflare will not pass gRPC until it is
 on; publish does not turn it on (zone-wide, as with the SSL mode).
+
+**An app that runs as a cluster.** A service already holds many targets,
+weights, a load-balancing policy and a discovery source, and the wizard
+exposes them rather than inventing a second model:
+
+- **Fixed addresses**: one row per instance (address, weight), with
+  "Add address". The plan connects to each and reports reachable ones per
+  row; some unreachable is a warning, none reachable is a warning that the
+  route will answer 503 until one comes up.
+- **Discovered addresses**: the service's `discovery_url` with the providers
+  the gateway already has (`internal/discovery`): DNS (A/AAAA, or SRV as
+  `_service._proto.name`), Consul, etcd, Eureka, ZooKeeper and mDNS. The plan
+  resolves it once and shows the addresses it found, so the operator sees the
+  cluster before publishing; the running service keeps re-resolving it as
+  today.
+- **Load balancing**: Round robin (default), Least connections, Weighted round
+  robin, or Intelligent, the policies `validate.go` accepts for HTTP services.
+  Weighted round robin is preselected when the operator changes a weight.
+- **Health per instance**: every address is checked on its own with the
+  existing thresholds (2 failures out, 2 successes back), so one instance
+  going down takes it out of rotation, not the app.
+
+There is no session affinity in Gateon's load balancers today; an app that
+needs sticky sessions keeps them in shared storage or a cookie of its own.
+The plan says so when more than one address is configured. Adding affinity is
+a separate decision for `net`, not part of publishing.
 
 **Health checks without `/healthz`.** The health check path is optional, and
 the wizard leaves it empty. The service is saved with
@@ -472,7 +501,8 @@ bundle):
    not on Cloudflare (ns1.example.net). Certificate: Let's Encrypt." A
    missing token shows the permissions table and a link to Settings.
 2. **Service.** New service (address, protocol, name, health check path,
-   more addresses to load-balance; the drawer checks the address is reachable)
+   more addresses or a discovery source for a cluster, load-balancing policy;
+   the drawer checks each address is reachable)
    or an existing service, shown with its addresses, health and the routes
    already using it and marked `reuse`. Then the path on the domain and the
    profile (Web app / API / Minimal). An **Advanced** section holds the certificate source,
