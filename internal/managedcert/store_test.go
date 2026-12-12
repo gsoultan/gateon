@@ -91,7 +91,7 @@ func TestKeyIsEncryptedAtRest(t *testing.T) {
 			t.Fatal(err)
 		}
 		var stored string
-		if err := database.QueryRow(`SELECT key_pem FROM managed_certificates WHERE id = '`+c.ID+`'`).Scan(&stored); err != nil {
+		if err := database.QueryRow(`SELECT key_pem FROM managed_certificates WHERE id = '` + c.ID + `'`).Scan(&stored); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.HasPrefix(stored, "enc:") || strings.Contains(stored, "secret") {
