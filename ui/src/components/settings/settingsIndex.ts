@@ -41,6 +41,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { id: "redis", section: "integrations", title: "Redis", keywords: ["cache", "shared rate limit", "cluster"] },
   { id: "otel", section: "integrations", title: "OpenTelemetry", keywords: ["otlp", "tracing", "exporter", "jaeger", "tempo"] },
   { id: "alerting", section: "integrations", title: "Alerting", keywords: ["webhook", "slack", "email", "soar", "playbook", "dispatcher", "siem"] },
+  { id: "cloudflare", section: "integrations", title: "Cloudflare", keywords: ["api token", "origin ca", "dns", "publish", "certificate", "zone"] },
   { id: "ai", section: "integrations", title: "AI provider", keywords: ["llm", "openai", "anthropic", "advisory", "model"] },
   { id: "software-update", section: "updates", title: "Software update", keywords: ["version", "upgrade", "new release", "latest", "release notes"] },
   { id: "software-install", section: "updates", title: "Install", keywords: ["upgrade", "upgrade now", "install", "rollback", "history", "self-upgrade"] },

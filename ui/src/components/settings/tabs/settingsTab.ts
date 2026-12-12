@@ -11,7 +11,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsTab; label: string; 
   { id: "security", label: "Security", description: "The WAF, detection, GeoIP and the advanced protections." },
   { id: "network", label: "Network", description: "Failover between gateways and the kernel offload." },
   { id: "storage", label: "Storage and retention", description: "Logs, how long each record is kept, and the archives." },
-  { id: "integrations", label: "Integrations", description: "Redis, OpenTelemetry, alerting and the AI provider." },
+  { id: "integrations", label: "Integrations", description: "Redis, OpenTelemetry, alerting, Cloudflare and the AI provider." },
   { id: "updates", label: "Updates", description: "The version this gateway runs, and whether a newer one is out." },
 ];
 

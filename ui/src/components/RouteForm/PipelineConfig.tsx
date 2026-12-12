@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useState } from "react";
-import { Stack, MultiSelect, Select, Divider } from "@mantine/core";
+import { Stack, MultiSelect, Select, Divider, SegmentedControl, Text, Input } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import { apiFetch, getApiErrorMessage } from "../../hooks/useGateon";
@@ -10,6 +10,7 @@ import { useMiddlewarePresets } from "../../hooks/useGateon";
 import type { RouteFormApi } from "./RoutingConfig";
 import type { Middleware } from "../../types/gateon";
 import { policyDescription } from "./policyOptions";
+import { certificateModeOf, withCertificateMode, type CertificateMode } from "./routePayload";
 
 export function PipelineConfig({
   form,
@@ -125,18 +126,49 @@ export function PipelineConfig({
       />
 
       <form.Field
-        name="tls.certificateIds"
-        children={(field: any) => (
-          <MultiSelect
-            label="Certificates"
-            data={certOptions}
-            value={field.state.value || []}
-            onBlur={field.handleBlur}
-            onChange={(v) => field.handleChange(v)}
-            placeholder="Select certificates"
-            clearable
-          />
-        )}
+        name="tls"
+        children={(field: any) => {
+          const mode = certificateModeOf(field.state.value);
+          return (
+            <Stack gap="xs">
+              <Input.Wrapper label="Certificate">
+                <SegmentedControl
+                  fullWidth
+                  value={mode}
+                  onChange={(v) => field.handleChange(withCertificateMode(field.state.value || { certificateIds: [] }, v as CertificateMode))}
+                  data={[
+                    { value: "auto", label: "Automatic" },
+                    { value: "choose", label: "Choose a certificate" },
+                    { value: "acme", label: "Let's Encrypt (HTTP-01)" },
+                  ]}
+                />
+              </Input.Wrapper>
+              {mode === "auto" && (
+                <Text size="xs" c="dimmed">
+                  Gateon obtains a certificate for the host in the rule when you save: a Cloudflare Origin CA
+                  certificate when the host is proxied through Cloudflare, Let's Encrypt otherwise. It renews it for
+                  you.
+                </Text>
+              )}
+              {mode === "acme" && (
+                <Text size="xs" c="dimmed">
+                  Obtained on the first visit; port 80 must reach this gateway.
+                </Text>
+              )}
+              {mode === "choose" && (
+                <MultiSelect
+                  label="Certificates"
+                  data={certOptions}
+                  value={field.state.value?.certificateIds || []}
+                  onBlur={field.handleBlur}
+                  onChange={(v) => field.handleChange({ ...(field.state.value || {}), certificateIds: v })}
+                  placeholder="Select certificates"
+                  clearable
+                />
+              )}
+            </Stack>
+          );
+        }}
       />
     </Stack>
   );

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-import { ROUTE_STREAM_MODE, type Route, type RouteStreamMode } from "../../types/gateon";
+import { CERTIFICATE_SOURCE, ROUTE_STREAM_MODE, type Route, type RouteStreamMode, type RouteTLSConfig } from "../../types/gateon";
 
 const isL4 = (type: Route["type"]) => type === "tcp" || type === "udp";
 
@@ -36,7 +36,38 @@ function knownStreamMode(mode: number | undefined): RouteStreamMode {
  */
 function hasTlsSettings(tls: Route["tls"]): boolean {
   if (!tls) return false;
-  return Boolean(tls.optionId) || (tls.certificateIds?.length ?? 0) > 0 || tls.acmeEnabled === true;
+  return (
+    Boolean(tls.optionId) ||
+    (tls.certificateIds?.length ?? 0) > 0 ||
+    tls.acmeEnabled === true ||
+    (tls.certificateSource ?? CERTIFICATE_SOURCE.UNSPECIFIED) !== CERTIFICATE_SOURCE.UNSPECIFIED
+  );
+}
+
+/** How a route's certificate is kept: obtained for it, chosen, or Let's Encrypt. */
+export type CertificateMode = "auto" | "choose" | "acme";
+
+/** The mode a route's tls section is in. */
+export function certificateModeOf(tls: RouteTLSConfig | undefined): CertificateMode {
+  if (tls?.certificateSource === CERTIFICATE_SOURCE.AUTO) return "auto";
+  if (tls?.acmeEnabled) return "acme";
+  return "choose";
+}
+
+/**
+ * The tls section in another mode. Automatic keeps the certificate the
+ * gateway obtained for the route, so saving again obtains nothing more;
+ * leaving it clears what only it set.
+ */
+export function withCertificateMode(tls: RouteTLSConfig, mode: CertificateMode): RouteTLSConfig {
+  switch (mode) {
+    case "auto":
+      return { ...tls, certificateSource: CERTIFICATE_SOURCE.AUTO };
+    case "acme":
+      return { ...tls, certificateSource: CERTIFICATE_SOURCE.UNSPECIFIED, acmeEnabled: true, certificateIds: [] };
+    default:
+      return { ...tls, certificateSource: CERTIFICATE_SOURCE.UNSPECIFIED, acmeEnabled: false };
+  }
 }
 
 /**
