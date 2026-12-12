@@ -5,7 +5,9 @@ Date: 2026-12-12
 ## Status
 
 Accepted 2026-12-12, for phase 1, with the changes recorded under
-"Phase 1 as built" at the end. `arch` drives: a new domain service that writes
+"Phase 1 as built" at the end. Mutual TLS to services, the first part of
+phase 2, as recorded under "Phase 2: mutual TLS as built", co-signed by `sec`
+as ADR 0086 requires for a trust anchor. `arch` drives: a new domain service that writes
 services, middlewares, routes and certificates in one operation, and a new
 outbound integration that holds a credential. `sec` challenges the credential,
 what the gateway may change in someone's DNS, and the origin exposure behind
@@ -718,3 +720,72 @@ Where the build differs from the decision above, the build is what holds.
   service form accepts a pasted list of instance addresses with a shared port,
   read by the same helpers as the wizard.
 
+## Phase 2: mutual TLS as built
+
+Where the build differs from the "Mutual TLS between Gateon and the service"
+section above, the build is what holds. Driver `arch`, Challenger `sec`.
+
+- **The CA is P-384, path length 0, with no name constraints.** P-384 because
+  it lives ten years and cannot be rolled without reinstalling `ca.crt` on
+  every instance; leaves stay P-256, cheaper in every handshake and replaced
+  within a year. Name constraints were dropped: the CA is created before the
+  instances it will sign for are known, and a constraint naming no address
+  would refuse them all. Its reach is limited instead by path length 0 (it can
+  sign no CA), by key usage (the gateway's certificate is client-only, an
+  instance's server-only, so neither can stand in for the other), and by
+  being trusted only as the `ca_file` of a service with mutual TLS on, never
+  for client-facing TLS.
+- **The CA lives in its own table, `service_ca`, not among the managed
+  certificates** (migration 76, SQLite and Postgres), so the sync that writes
+  every managed certificate to disk never writes the CA's key. The key is
+  stored encrypted, and the CA is not created at all without
+  `GATEON_ENCRYPTION_KEY`: `EncryptIfKeySet` returns plaintext when there is
+  no key, so `config.EncryptStrict` refuses instead. Replicas creating it at
+  once end with the same CA.
+- **The gateway's certificate is a managed certificate**, issuer
+  `gateon_service_client`, one per gateway under a fixed id, 30 days, renewed
+  by the existing renewer with ten days left. The renewer now sends each
+  certificate to the issuer that signed it; a renewal never creates a CA, and
+  a route never releases this certificate. It names the gateway by the URI
+  `urn:gateon:service-client`, so an instance can accept the gateway and not
+  merely anything the CA signed; the install examples check it.
+- **Gateon checks the revocation list itself, and fails closed.** Each
+  service's backend TLS names the CA's list (`crl_file`, new in
+  `TlsClientConfig`), re-read when it changes; an instance whose certificate
+  is on it is refused, and every instance is refused once the list is past
+  its next update. The list lives seven days and is re-signed with four left,
+  revoking and re-signing in one transaction with the CA row locked, so two
+  replicas revoking at once cannot each sign a list that leaves out the
+  other's revocation. Every node writes the CA and the list from the database
+  each minute, so a revocation made on one replica is refused by the others
+  within a minute. The decision above had the instance fetch the list; it is
+  the gateway that needs it, because the gateway is what connects to a
+  revoked instance.
+- **The gateway's client certificate also reloads when it changes**, checked
+  at most every ten seconds without a lock on the request path, and a
+  half-written pair keeps the previous one.
+- **An instance certificate is issued on the Services page, not on the Done
+  screen,** because a publish should not hold a key it hands out, and because
+  instances are added and replaced after publishing. It is issued only for one
+  of the service's own target addresses, at most 512 per service over its
+  life, revoked ones included; its key is returned once and kept nowhere, and
+  the audit names it by serial and fingerprint. The examples are nginx and Go;
+  the others are left to their own documentation.
+- **Turning it on is one operation on every transport**:
+  `SetServiceMutualTLS`, `IssueServiceInstanceCertificate`,
+  `RevokeServiceInstanceCertificate` and `ListServiceInstanceCertificates`,
+  over gRPC, Connect and `PUT /v1/services/{id}/mtls`,
+  `GET|POST /v1/services/{id}/certificates` and
+  `DELETE /v1/services/{id}/certificates/{serial}`. Changing it needs write on
+  services and on certificates; listing, read on services. Publishing takes
+  `mutual_tls` for a new service with a list of instances, as a plan step that
+  a failure undoes with the rest; a reused service or one found through a
+  registry is refused.
+- **Turning it off stops presenting the gateway's certificate and keeps
+  checking the instances against the CA,** because they still serve
+  certificates it signed. Going back to plaintext is a change to the targets
+  that the operator makes.
+- **TCP and UDP services are refused**: they forward bytes and have no backend
+  TLS.
+- **No expiry warning for instance certificates yet.** The list shows each
+  instance's expiry; a dashboard warning 30 days ahead is a follow-up.
