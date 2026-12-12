@@ -3,6 +3,7 @@
 
 import { HealthCheckType } from "../types/gateon";
 import { honoursWeights } from "./canaryPolicy";
+import { hasOwnPort, instanceAddress, splitInstances } from "./instanceList";
 
 // What the service form shows has to be what the gateway does (ADR 0043,
 // ADR 0047). These are the rules it shows them by, kept apart from the form so
@@ -57,4 +58,39 @@ export function healthCheckBehaviour(
     return "Each target is checked by opening a TCP connection to it.";
   }
   return `Each target is sent GET ${p}; a 5xx or no answer counts as a failure.`;
+}
+
+// targetScheme is the scheme a target URL carries for this backend type and
+// protocol, as the form writes it when an address is typed; TCP and UDP
+// targets carry none.
+export function targetScheme(backendType: string | undefined, protocol: string | undefined): string {
+  if (isL4(backendType)) return "";
+  if (backendType === "grpc") return protocol === "h2" ? "h2" : "h2c";
+  return protocol === "https" || protocol === "h2" ? "https" : "http";
+}
+
+// pastedTargets turns a pasted list of instances, the same list the Publish an
+// app wizard takes, into target URLs. An instance that names no port takes the
+// shared one; with no shared port it cannot be a target, so the list is
+// refused whole rather than saved half-addressed.
+export function pastedTargets(
+  text: string,
+  port: string,
+  backendType: string | undefined,
+  protocol: string | undefined,
+): { urls: string[]; error: string | null } {
+  const instances = splitInstances(text);
+  if (!port.trim() && instances.some((i) => !hasOwnPort(i))) {
+    return { urls: [], error: "Give a port, or write each address as host:port." };
+  }
+  const n = Number(port.trim());
+  if (port.trim() && (!/^\d+$/.test(port.trim()) || n < 1 || n > 65535)) {
+    return { urls: [], error: "The port is a number from 1 to 65535." };
+  }
+  const scheme = targetScheme(backendType, protocol);
+  const urls = instances.map((i) => {
+    const addr = instanceAddress(i, port);
+    return scheme ? `${scheme}://${addr}` : addr;
+  });
+  return { urls, error: null };
 }

@@ -10,6 +10,10 @@ import {
   TlsVersionPolicy,
 } from "../../services/gen/gateon/v1/publish_pb";
 
+import { hasOwnPort, instanceAddress, splitInstances } from "../instanceList";
+
+export { hasOwnPort, instanceAddress, splitInstances };
+
 export type PublishRequestInit = MessageInitShape<typeof PublishRequestSchema>;
 
 /** How the app is reached, as the wizard offers it (ADR 0115, section 2b). */
@@ -82,28 +86,6 @@ export function domainError(input: string): string {
   if (/^\d+(\.\d+){3}$/.test(h)) return "Publish a domain name, not an IP address.";
   if (!HOST.test(h)) return "That is not a domain name, e.g. app.example.com.";
   return "";
-}
-
-/** Splits pasted text into one instance per line, comma or space. */
-export function splitInstances(text: string): string[] {
-  return text
-    .split(/[\s,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-/** Whether an instance names its own port: "10.0.0.12:9000" or "[fd00::1]:9000", not a bare "fd00::1". */
-export function hasOwnPort(instance: string): boolean {
-  const i = instance.trim();
-  return /^\[.*\]:\d+$/.test(i) || (/:\d+$/.test(i) && i.indexOf(":") === i.lastIndexOf(":"));
-}
-
-/** An instance with the shared port, unless it names its own. */
-export function instanceAddress(instance: string, port: string): string {
-  const i = instance.trim();
-  if (hasOwnPort(i)) return i;
-  const host = i.includes(":") && !i.startsWith("[") ? `[${i}]` : i;
-  return port.trim() ? `${host}:${port.trim()}` : host;
 }
 
 /** Why the service cannot be published yet, or "" when it can. */

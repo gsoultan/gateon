@@ -19,10 +19,8 @@ import {
 } from "@mantine/core";
 import { IconPlus, IconX } from "@tabler/icons-react";
 import { useServices } from "../../hooks/useGateon";
+import { MAX_INSTANCES } from "../instanceList";
 import { PROTOCOLS, splitInstances, type Protocol, type PublishForm } from "./publishRequest";
-
-/** The instance list is bounded as the gateway bounds it. */
-const MAX_INSTANCES = 64;
 
 const LB_POLICIES = [
   { value: "round_robin", label: "Round robin" },
