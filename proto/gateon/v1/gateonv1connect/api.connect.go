@@ -235,6 +235,18 @@ const (
 	// ApiServiceListManagedCertificatesProcedure is the fully-qualified name of the ApiService's
 	// ListManagedCertificates RPC.
 	ApiServiceListManagedCertificatesProcedure = "/gateon.v1.ApiService/ListManagedCertificates"
+	// ApiServiceSetServiceMutualTLSProcedure is the fully-qualified name of the ApiService's
+	// SetServiceMutualTLS RPC.
+	ApiServiceSetServiceMutualTLSProcedure = "/gateon.v1.ApiService/SetServiceMutualTLS"
+	// ApiServiceIssueServiceInstanceCertificateProcedure is the fully-qualified name of the
+	// ApiService's IssueServiceInstanceCertificate RPC.
+	ApiServiceIssueServiceInstanceCertificateProcedure = "/gateon.v1.ApiService/IssueServiceInstanceCertificate"
+	// ApiServiceRevokeServiceInstanceCertificateProcedure is the fully-qualified name of the
+	// ApiService's RevokeServiceInstanceCertificate RPC.
+	ApiServiceRevokeServiceInstanceCertificateProcedure = "/gateon.v1.ApiService/RevokeServiceInstanceCertificate"
+	// ApiServiceListServiceInstanceCertificatesProcedure is the fully-qualified name of the
+	// ApiService's ListServiceInstanceCertificates RPC.
+	ApiServiceListServiceInstanceCertificatesProcedure = "/gateon.v1.ApiService/ListServiceInstanceCertificates"
 )
 
 // ApiServiceClient is a client for the gateon.v1.ApiService service.
@@ -353,6 +365,19 @@ type ApiServiceClient interface {
 	// ListManagedCertificates lists the certificates the gateway obtained and
 	// renews itself, without their keys.
 	ListManagedCertificates(context.Context, *connect.Request[v1.ListManagedCertificatesRequest]) (*connect.Response[v1.ListManagedCertificatesResponse], error)
+	// Mutual TLS to services (ADR 0115, phase 2).
+	// SetServiceMutualTLS turns presenting the gateway's certificate to a
+	// service on or off.
+	SetServiceMutualTLS(context.Context, *connect.Request[v1.SetServiceMutualTLSRequest]) (*connect.Response[v1.SetServiceMutualTLSResponse], error)
+	// IssueServiceInstanceCertificate signs a certificate for one of a
+	// service's instances and returns its key once.
+	IssueServiceInstanceCertificate(context.Context, *connect.Request[v1.IssueServiceInstanceCertificateRequest]) (*connect.Response[v1.IssueServiceInstanceCertificateResponse], error)
+	// RevokeServiceInstanceCertificate adds an instance's certificate to the
+	// revocation list the gateway checks.
+	RevokeServiceInstanceCertificate(context.Context, *connect.Request[v1.RevokeServiceInstanceCertificateRequest]) (*connect.Response[v1.RevokeServiceInstanceCertificateResponse], error)
+	// ListServiceInstanceCertificates lists a service's instance certificates,
+	// without keys, and whether it uses mutual TLS.
+	ListServiceInstanceCertificates(context.Context, *connect.Request[v1.ListServiceInstanceCertificatesRequest]) (*connect.Response[v1.ListServiceInstanceCertificatesResponse], error)
 }
 
 // NewApiServiceClient constructs a client for the gateon.v1.ApiService service. By default, it uses
@@ -810,6 +835,30 @@ func NewApiServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(apiServiceMethods.ByName("ListManagedCertificates")),
 			connect.WithClientOptions(opts...),
 		),
+		setServiceMutualTLS: connect.NewClient[v1.SetServiceMutualTLSRequest, v1.SetServiceMutualTLSResponse](
+			httpClient,
+			baseURL+ApiServiceSetServiceMutualTLSProcedure,
+			connect.WithSchema(apiServiceMethods.ByName("SetServiceMutualTLS")),
+			connect.WithClientOptions(opts...),
+		),
+		issueServiceInstanceCertificate: connect.NewClient[v1.IssueServiceInstanceCertificateRequest, v1.IssueServiceInstanceCertificateResponse](
+			httpClient,
+			baseURL+ApiServiceIssueServiceInstanceCertificateProcedure,
+			connect.WithSchema(apiServiceMethods.ByName("IssueServiceInstanceCertificate")),
+			connect.WithClientOptions(opts...),
+		),
+		revokeServiceInstanceCertificate: connect.NewClient[v1.RevokeServiceInstanceCertificateRequest, v1.RevokeServiceInstanceCertificateResponse](
+			httpClient,
+			baseURL+ApiServiceRevokeServiceInstanceCertificateProcedure,
+			connect.WithSchema(apiServiceMethods.ByName("RevokeServiceInstanceCertificate")),
+			connect.WithClientOptions(opts...),
+		),
+		listServiceInstanceCertificates: connect.NewClient[v1.ListServiceInstanceCertificatesRequest, v1.ListServiceInstanceCertificatesResponse](
+			httpClient,
+			baseURL+ApiServiceListServiceInstanceCertificatesProcedure,
+			connect.WithSchema(apiServiceMethods.ByName("ListServiceInstanceCertificates")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -889,6 +938,10 @@ type apiServiceClient struct {
 	planPublish                       *connect.Client[v1.PlanPublishRequest, v1.PublishPlan]
 	publish                           *connect.Client[v1.ApplyPublishRequest, v1.PublishResult]
 	listManagedCertificates           *connect.Client[v1.ListManagedCertificatesRequest, v1.ListManagedCertificatesResponse]
+	setServiceMutualTLS               *connect.Client[v1.SetServiceMutualTLSRequest, v1.SetServiceMutualTLSResponse]
+	issueServiceInstanceCertificate   *connect.Client[v1.IssueServiceInstanceCertificateRequest, v1.IssueServiceInstanceCertificateResponse]
+	revokeServiceInstanceCertificate  *connect.Client[v1.RevokeServiceInstanceCertificateRequest, v1.RevokeServiceInstanceCertificateResponse]
+	listServiceInstanceCertificates   *connect.Client[v1.ListServiceInstanceCertificatesRequest, v1.ListServiceInstanceCertificatesResponse]
 }
 
 // GetStatus calls gateon.v1.ApiService.GetStatus.
@@ -1261,6 +1314,26 @@ func (c *apiServiceClient) ListManagedCertificates(ctx context.Context, req *con
 	return c.listManagedCertificates.CallUnary(ctx, req)
 }
 
+// SetServiceMutualTLS calls gateon.v1.ApiService.SetServiceMutualTLS.
+func (c *apiServiceClient) SetServiceMutualTLS(ctx context.Context, req *connect.Request[v1.SetServiceMutualTLSRequest]) (*connect.Response[v1.SetServiceMutualTLSResponse], error) {
+	return c.setServiceMutualTLS.CallUnary(ctx, req)
+}
+
+// IssueServiceInstanceCertificate calls gateon.v1.ApiService.IssueServiceInstanceCertificate.
+func (c *apiServiceClient) IssueServiceInstanceCertificate(ctx context.Context, req *connect.Request[v1.IssueServiceInstanceCertificateRequest]) (*connect.Response[v1.IssueServiceInstanceCertificateResponse], error) {
+	return c.issueServiceInstanceCertificate.CallUnary(ctx, req)
+}
+
+// RevokeServiceInstanceCertificate calls gateon.v1.ApiService.RevokeServiceInstanceCertificate.
+func (c *apiServiceClient) RevokeServiceInstanceCertificate(ctx context.Context, req *connect.Request[v1.RevokeServiceInstanceCertificateRequest]) (*connect.Response[v1.RevokeServiceInstanceCertificateResponse], error) {
+	return c.revokeServiceInstanceCertificate.CallUnary(ctx, req)
+}
+
+// ListServiceInstanceCertificates calls gateon.v1.ApiService.ListServiceInstanceCertificates.
+func (c *apiServiceClient) ListServiceInstanceCertificates(ctx context.Context, req *connect.Request[v1.ListServiceInstanceCertificatesRequest]) (*connect.Response[v1.ListServiceInstanceCertificatesResponse], error) {
+	return c.listServiceInstanceCertificates.CallUnary(ctx, req)
+}
+
 // ApiServiceHandler is an implementation of the gateon.v1.ApiService service.
 type ApiServiceHandler interface {
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
@@ -1377,6 +1450,19 @@ type ApiServiceHandler interface {
 	// ListManagedCertificates lists the certificates the gateway obtained and
 	// renews itself, without their keys.
 	ListManagedCertificates(context.Context, *connect.Request[v1.ListManagedCertificatesRequest]) (*connect.Response[v1.ListManagedCertificatesResponse], error)
+	// Mutual TLS to services (ADR 0115, phase 2).
+	// SetServiceMutualTLS turns presenting the gateway's certificate to a
+	// service on or off.
+	SetServiceMutualTLS(context.Context, *connect.Request[v1.SetServiceMutualTLSRequest]) (*connect.Response[v1.SetServiceMutualTLSResponse], error)
+	// IssueServiceInstanceCertificate signs a certificate for one of a
+	// service's instances and returns its key once.
+	IssueServiceInstanceCertificate(context.Context, *connect.Request[v1.IssueServiceInstanceCertificateRequest]) (*connect.Response[v1.IssueServiceInstanceCertificateResponse], error)
+	// RevokeServiceInstanceCertificate adds an instance's certificate to the
+	// revocation list the gateway checks.
+	RevokeServiceInstanceCertificate(context.Context, *connect.Request[v1.RevokeServiceInstanceCertificateRequest]) (*connect.Response[v1.RevokeServiceInstanceCertificateResponse], error)
+	// ListServiceInstanceCertificates lists a service's instance certificates,
+	// without keys, and whether it uses mutual TLS.
+	ListServiceInstanceCertificates(context.Context, *connect.Request[v1.ListServiceInstanceCertificatesRequest]) (*connect.Response[v1.ListServiceInstanceCertificatesResponse], error)
 }
 
 // NewApiServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1830,6 +1916,30 @@ func NewApiServiceHandler(svc ApiServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(apiServiceMethods.ByName("ListManagedCertificates")),
 		connect.WithHandlerOptions(opts...),
 	)
+	apiServiceSetServiceMutualTLSHandler := connect.NewUnaryHandler(
+		ApiServiceSetServiceMutualTLSProcedure,
+		svc.SetServiceMutualTLS,
+		connect.WithSchema(apiServiceMethods.ByName("SetServiceMutualTLS")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiServiceIssueServiceInstanceCertificateHandler := connect.NewUnaryHandler(
+		ApiServiceIssueServiceInstanceCertificateProcedure,
+		svc.IssueServiceInstanceCertificate,
+		connect.WithSchema(apiServiceMethods.ByName("IssueServiceInstanceCertificate")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiServiceRevokeServiceInstanceCertificateHandler := connect.NewUnaryHandler(
+		ApiServiceRevokeServiceInstanceCertificateProcedure,
+		svc.RevokeServiceInstanceCertificate,
+		connect.WithSchema(apiServiceMethods.ByName("RevokeServiceInstanceCertificate")),
+		connect.WithHandlerOptions(opts...),
+	)
+	apiServiceListServiceInstanceCertificatesHandler := connect.NewUnaryHandler(
+		ApiServiceListServiceInstanceCertificatesProcedure,
+		svc.ListServiceInstanceCertificates,
+		connect.WithSchema(apiServiceMethods.ByName("ListServiceInstanceCertificates")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/gateon.v1.ApiService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ApiServiceGetStatusProcedure:
@@ -1980,6 +2090,14 @@ func NewApiServiceHandler(svc ApiServiceHandler, opts ...connect.HandlerOption) 
 			apiServicePublishHandler.ServeHTTP(w, r)
 		case ApiServiceListManagedCertificatesProcedure:
 			apiServiceListManagedCertificatesHandler.ServeHTTP(w, r)
+		case ApiServiceSetServiceMutualTLSProcedure:
+			apiServiceSetServiceMutualTLSHandler.ServeHTTP(w, r)
+		case ApiServiceIssueServiceInstanceCertificateProcedure:
+			apiServiceIssueServiceInstanceCertificateHandler.ServeHTTP(w, r)
+		case ApiServiceRevokeServiceInstanceCertificateProcedure:
+			apiServiceRevokeServiceInstanceCertificateHandler.ServeHTTP(w, r)
+		case ApiServiceListServiceInstanceCertificatesProcedure:
+			apiServiceListServiceInstanceCertificatesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2283,4 +2401,20 @@ func (UnimplementedApiServiceHandler) Publish(context.Context, *connect.Request[
 
 func (UnimplementedApiServiceHandler) ListManagedCertificates(context.Context, *connect.Request[v1.ListManagedCertificatesRequest]) (*connect.Response[v1.ListManagedCertificatesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.ListManagedCertificates is not implemented"))
+}
+
+func (UnimplementedApiServiceHandler) SetServiceMutualTLS(context.Context, *connect.Request[v1.SetServiceMutualTLSRequest]) (*connect.Response[v1.SetServiceMutualTLSResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.SetServiceMutualTLS is not implemented"))
+}
+
+func (UnimplementedApiServiceHandler) IssueServiceInstanceCertificate(context.Context, *connect.Request[v1.IssueServiceInstanceCertificateRequest]) (*connect.Response[v1.IssueServiceInstanceCertificateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.IssueServiceInstanceCertificate is not implemented"))
+}
+
+func (UnimplementedApiServiceHandler) RevokeServiceInstanceCertificate(context.Context, *connect.Request[v1.RevokeServiceInstanceCertificateRequest]) (*connect.Response[v1.RevokeServiceInstanceCertificateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.RevokeServiceInstanceCertificate is not implemented"))
+}
+
+func (UnimplementedApiServiceHandler) ListServiceInstanceCertificates(context.Context, *connect.Request[v1.ListServiceInstanceCertificatesRequest]) (*connect.Response[v1.ListServiceInstanceCertificatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("gateon.v1.ApiService.ListServiceInstanceCertificates is not implemented"))
 }

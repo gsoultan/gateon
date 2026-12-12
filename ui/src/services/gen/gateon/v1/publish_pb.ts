@@ -531,7 +531,8 @@ export type ManagedCertificate = Message<"gateon.v1.ManagedCertificate"> & {
   hosts: string[];
 
   /**
-   * "cloudflare_origin_ca" or "acme_dns01".
+   * "cloudflare_origin_ca", "acme_dns01", or "gateon_service_client" for the
+   * certificate the gateway presents to services that require mutual TLS.
    *
    * @generated from field: string issuer = 3;
    */

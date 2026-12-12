@@ -148,6 +148,20 @@ service ApiService {
   // ListManagedCertificates lists the certificates the gateway obtained and
   // renews itself, without their keys.
   rpc ListManagedCertificates(ListManagedCertificatesRequest) returns (ListManagedCertificatesResponse);
+
+  // Mutual TLS to services (ADR 0115, phase 2).
+  // SetServiceMutualTLS turns presenting the gateway's certificate to a
+  // service on or off.
+  rpc SetServiceMutualTLS(SetServiceMutualTLSRequest) returns (SetServiceMutualTLSResponse);
+  // IssueServiceInstanceCertificate signs a certificate for one of a
+  // service's instances and returns its key once.
+  rpc IssueServiceInstanceCertificate(IssueServiceInstanceCertificateRequest) returns (IssueServiceInstanceCertificateResponse);
+  // RevokeServiceInstanceCertificate adds an instance's certificate to the
+  // revocation list the gateway checks.
+  rpc RevokeServiceInstanceCertificate(RevokeServiceInstanceCertificateRequest) returns (RevokeServiceInstanceCertificateResponse);
+  // ListServiceInstanceCertificates lists a service's instance certificates,
+  // without keys, and whether it uses mutual TLS.
+  rpc ListServiceInstanceCertificates(ListServiceInstanceCertificatesRequest) returns (ListServiceInstanceCertificatesResponse);
 }
 
 message RunDeepScanRequest {}

@@ -190,7 +190,8 @@ message PublishResult {
 message ManagedCertificate {
   string id = 1;
   repeated string hosts = 2;
-  // "cloudflare_origin_ca" or "acme_dns01".
+  // "cloudflare_origin_ca", "acme_dns01", or "gateon_service_client" for the
+  // certificate the gateway presents to services that require mutual TLS.
   string issuer = 3;
   // "ecdsa-p256" or "rsa-2048".
   string key_type = 4;

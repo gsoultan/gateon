@@ -21,6 +21,11 @@ type Files struct {
 	KeyPath  string
 }
 
+// FilesOf names the files of certificate id under dir.
+func FilesOf(dir, id string) Files {
+	return Files{CertPath: filepath.Join(dir, id+".crt"), KeyPath: filepath.Join(dir, id+".key")}
+}
+
 // WriteFiles writes c's chain and key under dir (0700) as <id>.crt and
 // <id>.key (0600), each through a temporary file and a rename, so a
 // handshake never reads half a certificate. Every replica writes its own
@@ -32,7 +37,7 @@ func WriteFiles(dir string, c Certificate) (Files, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Files{}, fmt.Errorf("create %s: %w", dir, err)
 	}
-	f := Files{CertPath: filepath.Join(dir, c.ID+".crt"), KeyPath: filepath.Join(dir, c.ID+".key")}
+	f := FilesOf(dir, c.ID)
 	if err := writeAtomic(f.KeyPath, c.KeyPEM); err != nil {
 		return Files{}, err
 	}
