@@ -137,7 +137,8 @@ func registerServiceMTLSHandlers(mux *http.ServeMux, svc ServiceMTLSAPI) {
 			return
 		}
 		req.ServiceId = r.PathValue("id")
-		writeResult(w, func() (proto.Message, error) { return svc.SetServiceMutualTLS(r.Context(), &req) })
+		res, err := svc.SetServiceMutualTLS(r.Context(), &req)
+		writeResult(w, res, err)
 	})
 	mux.HandleFunc("GET /v1/services/{id}/certificates", func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, auth.ActionRead, auth.ResourceServices) {
@@ -145,7 +146,8 @@ func registerServiceMTLSHandlers(mux *http.ServeMux, svc ServiceMTLSAPI) {
 		}
 		page, pageSize, _ := ParsePagination(r)
 		req := &gateonv1.ListServiceInstanceCertificatesRequest{ServiceId: r.PathValue("id"), Page: page, PageSize: pageSize}
-		writeResult(w, func() (proto.Message, error) { return svc.ListServiceInstanceCertificates(r.Context(), req) })
+		res, err := svc.ListServiceInstanceCertificates(r.Context(), req)
+		writeResult(w, res, err)
 	})
 	mux.HandleFunc("POST /v1/services/{id}/certificates", func(w http.ResponseWriter, r *http.Request) {
 		var req gateonv1.IssueServiceInstanceCertificateRequest
@@ -153,20 +155,21 @@ func registerServiceMTLSHandlers(mux *http.ServeMux, svc ServiceMTLSAPI) {
 			return
 		}
 		req.ServiceId = r.PathValue("id")
-		writeResult(w, func() (proto.Message, error) { return svc.IssueServiceInstanceCertificate(r.Context(), &req) })
+		res, err := svc.IssueServiceInstanceCertificate(r.Context(), &req)
+		writeResult(w, res, err)
 	})
 	mux.HandleFunc("DELETE /v1/services/{id}/certificates/{serial}", func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, auth.ActionWrite, auth.ResourceServices) {
 			return
 		}
 		req := &gateonv1.RevokeServiceInstanceCertificateRequest{ServiceId: r.PathValue("id"), Serial: r.PathValue("serial")}
-		writeResult(w, func() (proto.Message, error) { return svc.RevokeServiceInstanceCertificate(r.Context(), req) })
+		res, err := svc.RevokeServiceInstanceCertificate(r.Context(), req)
+		writeResult(w, res, err)
 	})
 }
 
-// writeResult writes call's response, or its refusal.
-func writeResult(w http.ResponseWriter, call func() (proto.Message, error)) {
-	res, err := call()
+// writeResult writes res, or the refusal err.
+func writeResult(w http.ResponseWriter, res proto.Message, err error) {
 	if err != nil {
 		writeServiceRefusal(w, err)
 		return
