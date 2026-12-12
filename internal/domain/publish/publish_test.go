@@ -6,6 +6,7 @@ package publish
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 
@@ -69,9 +70,21 @@ func TestPlanWithoutCloudflareUsesLetsEncrypt(t *testing.T) {
 	if got := steps(p.GetSteps()); !strings.Contains(got, "dns_record:skip") || strings.Contains(got, "zone_setting") {
 		t.Fatalf("steps %s", got)
 	}
-	// Without a token the zone cannot be acted on, so "only Cloudflare" is a
-	// blocker rather than a promise the gateway cannot keep.
-	if len(p.GetBlockers()) == 0 {
+	// A zone Cloudflare does not serve has no Cloudflare to accept only:
+	// the default publishes, with no origin-pull step and no client
+	// certificate demanded of visitors.
+	if len(p.GetBlockers()) != 0 || strings.Contains(steps(p.GetSteps()), "client_authority") {
+		t.Fatalf("blockers %v, steps %s", p.GetBlockers(), steps(p.GetSteps()))
+	}
+}
+
+// TestPlanOnCloudflareWithoutATokenBlocksAcceptingOnlyCloudflare: the zone
+// is on Cloudflare but cannot be acted on, so "only Cloudflare" would be a
+// promise the gateway cannot keep.
+func TestPlanOnCloudflareWithoutATokenBlocksAcceptingOnlyCloudflare(t *testing.T) {
+	e := newEnv(t, false)
+	onCloudflareNameservers(e)
+	if p := mustPlan(t, e, appRequest()); len(p.GetBlockers()) == 0 {
 		t.Fatal("restricting to Cloudflare without a token was not blocked")
 	}
 	req := appRequest()
@@ -185,6 +198,7 @@ func TestApplyRefusesAChangedPlan(t *testing.T) {
 
 func TestApplyRefusesABlockedPlan(t *testing.T) {
 	e := newEnv(t, false)
+	onCloudflareNameservers(e)
 	p := mustPlan(t, e, appRequest())
 	if _, err := e.svc.Apply(context.Background(), appRequest(), p.GetPlanHash()); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("err = %v", err)
@@ -260,4 +274,12 @@ func TestGRPCGetsGRPCWebForItsOwnOriginOnly(t *testing.T) {
 		return
 	}
 	t.Fatal("no gRPC-Web policy")
+}
+
+// onCloudflareNameservers makes the zone look like Cloudflare's to a gateway
+// with no token: it can see the zone is there, and cannot act on it.
+func onCloudflareNameservers(e *env) {
+	e.svc.d.Zones.LookupNS = func(context.Context, string) ([]*net.NS, error) {
+		return []*net.NS{{Host: "ada.ns.cloudflare.com."}, {Host: "bob.ns.cloudflare.com."}}, nil
+	}
 }

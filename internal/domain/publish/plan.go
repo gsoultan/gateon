@@ -89,6 +89,12 @@ func (s *Service) plan(ctx context.Context, req *gateonv1.PublishRequest) (*plan
 	}
 	p := &plan{s: sp, out: &gateonv1.PublishPlan{}}
 	p.out.Zone = s.d.Zones.Detect(ctx, sp.host)
+	// Accepting only Cloudflare means something only for a zone Cloudflare
+	// serves; elsewhere every visitor connects directly, and requiring
+	// Cloudflare's client certificate would refuse them all.
+	if !p.onCloudflare() {
+		sp.restrict = false
+	}
 	s.planCertificate(ctx, p)
 	s.planService(ctx, p)
 	s.planPolicies(ctx, p)
