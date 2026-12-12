@@ -340,6 +340,47 @@ needs sticky sessions keeps them in shared storage or a cookie of its own.
 The plan says so when more than one address is configured. Adding affinity is
 a separate decision for `net`, not part of publishing.
 
+**Mutual TLS between Gateon and the service, without running a CA.** A
+service can already be called over TLS with a client certificate
+(`TlsClientConfig`: `cert_file`, `key_file`, `ca_file`, `server_name`, and
+per-request identities, ADR 0014), but the operator has to create a CA, a
+server certificate for every instance and a client certificate for Gateon,
+and rotate them. Publish offers one switch under More, **"Encrypt and verify
+traffic to the service (mutual TLS)"**, off by default:
+
+1. **A private CA, once.** The first time it is used, Gateon creates an
+   internal CA (ECDSA P-256, 10 years, name constraints limited to the
+   service addresses it issues for), key encrypted with `GATEON_ENCRYPTION_KEY`
+   in the managed-certificate table. It is used only between Gateon and its
+   services: it is never offered as a trust anchor for client-facing TLS, and
+   it never signs a certificate for a public name.
+2. **Gateon's client certificate.** Issued from it, 30 days, renewed by the
+   renewer at 10 days left, set as the service's `cert_file`/`key_file`. The
+   service verifies Gateon with the CA certificate, so nothing else on the
+   private network can call it.
+3. **A server certificate per instance.** Issued for the instance's IP (an IP
+   SAN; a name if the operator gave one), 1 year. The Done screen offers a
+   download per instance with `server.crt`, `server.key` and `ca.crt`, plus
+   copy-paste configuration for nginx, Caddy, Envoy, Go and Node that requires
+   a client certificate signed by `ca.crt`. Gateon verifies the instance
+   against the same CA (`ca_file`), never with `skip_verify`.
+4. **The target becomes `https://`** (or `h2://` for gRPC), so the route,
+   health checks and WebSocket upgrades all use the same identity.
+
+The private key of an instance's certificate leaves Gateon once, in that
+download, which the audit log records with the certificate's fingerprint; the
+operator can re-issue (and the old one is listed as revoked in a CRL the
+instance can fetch) at any time. Instance certificates expire after a year and
+the dashboard warns 30 days ahead, because Gateon cannot install a renewal on
+a server it does not run on. Automatic renewal on the instance needs an agent
+or an ACME endpoint on Gateon, and is a follow-up, not part of this record.
+
+An operator who already has a CA uploads its certificate and Gateon's client
+key pair instead, exactly as on the Services page today.
+
+This creates a trust anchor, so it needs `sec` sign-off as ADR 0086 requires
+for built-in CAs, and it ships in phase 2.
+
 **Health checks without `/healthz`.** The health check path is optional, and
 the wizard leaves it empty. The service is saved with
 `HEALTH_CHECK_TYPE_UNSPECIFIED` (Auto), which already checks each target by
@@ -588,7 +629,7 @@ status code is shown raw.
    automatic certificate on any route (section 2a); plan and publish for the Origin CA and existing HTTP-01 paths; DNS record creation;
    shared profile middlewares; restrict-to-Cloudflare; managed certificate
    table and Origin CA renewal; the wizard.
-2. **Phase 2.** Let's Encrypt over DNS-01 through Cloudflare, which lets a
+2. **Phase 2.** Mutual TLS to services through Gateon's private CA; Let's Encrypt over DNS-01 through Cloudflare, which lets a
    DNS-only host get a certificate when the gateway has no inbound port 80,
    and opens the door to wildcard certificates.
 3. **Phase 3, to decide separately.** A gateway on a private network with no
