@@ -5,8 +5,9 @@ import { expect, test } from "bun:test";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 
 import { RouteSchema, Route_StreamMode } from "../../services/gen/gateon/v1/route_pb";
-import type { Route } from "../../types/gateon";
-import { formValuesToRoute, routeToFormValues } from "./routePayload";
+import { CertificateSource } from "../../services/gen/gateon/v1/common_pb";
+import { CERTIFICATE_SOURCE, type Route } from "../../types/gateon";
+import { certificateModeOf, formValuesToRoute, routeToFormValues, withCertificateMode } from "./routePayload";
 
 // The gateway sends routes as protojson and decodes PUT /v1/routes with
 // protojson and DiscardUnknown. These two helpers are those halves, taken from
@@ -85,4 +86,21 @@ test("editing and saving a route keeps its stream mode", () => {
 test("a stream mode the dashboard does not know is shown and saved as auto", () => {
   const values = routeToFormValues({ ...fromGateway(stored()), streamMode: 7 as never });
   expect(values.streamMode).toBe(0);
+});
+
+test("a route set to Automatic keeps its tls section, and the mode reads back", () => {
+  const values = routeToFormValues({ id: "", type: "http", entrypoints: [], rule: "Host(`a.example.com`)", priority: 0, middlewares: [], serviceId: "s" });
+  const auto = withCertificateMode(values.tls!, "auto");
+  expect(certificateModeOf(auto)).toBe("auto");
+  expect(formValuesToRoute({ ...values, tls: auto }).tls?.certificateSource).toBe(CERTIFICATE_SOURCE.AUTO);
+  const acme = withCertificateMode(auto, "acme");
+  expect(certificateModeOf(acme)).toBe("acme");
+  expect(acme.certificateSource).toBe(CERTIFICATE_SOURCE.UNSPECIFIED);
+  expect(certificateModeOf(withCertificateMode(acme, "choose"))).toBe("choose");
+});
+
+test("Automatic reaches the gateway as the proto's AUTO", () => {
+  const values = routeToFormValues({ id: "", type: "http", entrypoints: [], rule: "Host(`a.example.com`)", priority: 0, middlewares: [], serviceId: "s" });
+  const route = formValuesToRoute({ ...values, tls: withCertificateMode(values.tls!, "auto") });
+  expect(fromJson(RouteSchema, onTheWire(route)).tls?.certificateSource).toBe(CertificateSource.AUTO);
 });

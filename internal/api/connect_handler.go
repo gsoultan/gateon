@@ -85,6 +85,38 @@ func (h *ConnectHandler) TestAIProvider(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(res), nil
 }
 
+func (h *ConnectHandler) TestCloudflareToken(ctx context.Context, req *connect.Request[gateonv1.TestCloudflareTokenRequest]) (*connect.Response[gateonv1.TestCloudflareTokenResponse], error) {
+	res, err := h.s.TestCloudflareToken(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (h *ConnectHandler) PlanPublish(ctx context.Context, req *connect.Request[gateonv1.PlanPublishRequest]) (*connect.Response[gateonv1.PublishPlan], error) {
+	res, err := h.s.PlanPublish(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (h *ConnectHandler) Publish(ctx context.Context, req *connect.Request[gateonv1.ApplyPublishRequest]) (*connect.Response[gateonv1.PublishResult], error) {
+	res, err := h.s.Publish(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (h *ConnectHandler) ListManagedCertificates(ctx context.Context, req *connect.Request[gateonv1.ListManagedCertificatesRequest]) (*connect.Response[gateonv1.ListManagedCertificatesResponse], error) {
+	res, err := h.s.ListManagedCertificates(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}
+
 func (h *ConnectHandler) GetUpdateStatus(ctx context.Context, req *connect.Request[gateonv1.GetUpdateStatusRequest]) (*connect.Response[gateonv1.GetUpdateStatusResponse], error) {
 	res, err := h.s.GetUpdateStatus(ctx, req.Msg)
 	if err != nil {

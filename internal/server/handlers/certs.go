@@ -62,6 +62,20 @@ func registerCertHandlers(mux *http.ServeMux, svc GlobalAndAuthAPI) {
 	})
 	// The CA certificates compiled into the binary, for naming in a ca_file
 	// instead of uploading one. Same service method as the RPC.
+	// The certificates the gateway obtained and renews itself (ADR 0115).
+	mux.HandleFunc("GET /v1/certs/managed", func(w http.ResponseWriter, r *http.Request) {
+		if !RequirePermission(w, r, auth.ActionRead, auth.ResourceCerts) {
+			return
+		}
+		page, pageSize, _ := ParsePagination(r)
+		res, err := svc.ListManagedCertificates(r.Context(),
+			&gateonv1.ListManagedCertificatesRequest{Page: page, PageSize: pageSize})
+		if err != nil {
+			writeServiceRefusal(w, err)
+			return
+		}
+		WriteProtoResponse(w, http.StatusOK, res)
+	})
 	mux.HandleFunc("GET /v1/certs/builtin", func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, auth.ActionRead, auth.ResourceCerts) {
 			return

@@ -63,6 +63,12 @@ func mapRouteSaveError(err error) error {
 	if errors.Is(err, route.ErrInvalidRule) || errors.Is(err, route.ErrInvalidStreamMode) {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
+	if _, ok := status.FromError(err); ok {
+		return err
+	}
+	if isPublishError(err) {
+		return publishStatus(err)
+	}
 	return mapBindingRefusal(err)
 }
 

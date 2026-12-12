@@ -23,6 +23,7 @@ import (
 	"github.com/gsoultan/gateon/internal/domain/entrypoint"
 	dmw "github.com/gsoultan/gateon/internal/domain/middleware"
 	"github.com/gsoultan/gateon/internal/domain/proxy"
+	"github.com/gsoultan/gateon/internal/domain/publish"
 	"github.com/gsoultan/gateon/internal/domain/route"
 	"github.com/gsoultan/gateon/internal/domain/service"
 	dtls "github.com/gsoultan/gateon/internal/domain/tls"
@@ -100,6 +101,11 @@ type ApiService struct {
 	// across REST, Connect and gRPC (ADR 0070).
 	advisoryOnce sync.Once
 	advisorySvc  *advisory.Service
+
+	// publishOnce builds the publish service once, because it holds the
+	// limit on concurrent publishes (ADR 0115).
+	publishOnce sync.Once
+	publishSvc  *publish.Service
 
 	// appliesOnChange is set when the global store reports every change it
 	// stores (config.GlobalRegistry does), so the running subsystems are
@@ -432,7 +438,7 @@ func (s *ApiService) bindingGuard() *routebind.Guard {
 
 func (s *ApiService) routeService() route.Service {
 	return route.NewService(s.Routes, s.invalidator(), logger.Default(), s.bindingGuard(),
-		route.NewTLSBindingCheck(s.Middlewares, s.EntryPoints))
+		route.NewTLSBindingCheck(s.Middlewares, s.EntryPoints), s.RouteCertificates())
 }
 
 func (s *ApiService) serviceService() service.Service {
