@@ -1,0 +1,22 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+syntax = "proto3";
+
+package gateon.v1;
+
+option go_package = "github.com/gsoultan/gateon/proto/gateon/v1;gateonv1";
+
+// Publishing an app in one step, and the Cloudflare credential it uses
+// (ADR 0115).
+
+message TestCloudflareTokenRequest {}
+
+message TestCloudflareTokenResponse {
+  // True when Cloudflare accepted the saved token as active.
+  bool ok = 1;
+  // False when no token is saved; the dashboard then offers to add one.
+  bool configured = 2;
+  // What happened, in words that never carry the token.
+  string message = 3;
+}

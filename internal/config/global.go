@@ -310,6 +310,9 @@ func decryptSensitiveFields(c *gateonv1.GlobalConfig) error {
 	if c.Audit != nil {
 		resolve("audit.signature_key", &c.Audit.SignatureKey)
 	}
+	if c.Cloudflare != nil {
+		resolve("cloudflare.api_token", &c.Cloudflare.ApiToken)
+	}
 	if c.SecurityAdvanced != nil && c.SecurityAdvanced.Pow != nil {
 		resolve("security_advanced.pow.secret", &c.SecurityAdvanced.Pow.Secret)
 		// Older installs persisted the shipped literal into global.json before
@@ -353,6 +356,9 @@ func encryptSensitiveFields(c *gateonv1.GlobalConfig) {
 	}
 	if c.Geoip != nil {
 		c.Geoip.MaxmindLicenseKey = EncryptIfKeySet(c.Geoip.MaxmindLicenseKey)
+	}
+	if c.Cloudflare != nil {
+		c.Cloudflare.ApiToken = EncryptIfKeySet(c.Cloudflare.ApiToken)
 	}
 	if c.SecurityAdvanced != nil && c.SecurityAdvanced.Pow != nil {
 		c.SecurityAdvanced.Pow.Secret = EncryptIfKeySet(c.SecurityAdvanced.Pow.Secret)
@@ -519,6 +525,12 @@ var secretFields = []secretField{
 			return nil
 		}
 		return &c.Geoip.MaxmindLicenseKey
+	}},
+	{"cloudflare.api_token", "", func(c *gateonv1.GlobalConfig) *string {
+		if c.GetCloudflare() == nil {
+			return nil
+		}
+		return &c.Cloudflare.ApiToken
 	}},
 	{"ai.api_key", "", func(c *gateonv1.GlobalConfig) *string {
 		if c.GetAi() == nil {

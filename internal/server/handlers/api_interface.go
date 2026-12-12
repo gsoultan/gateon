@@ -51,6 +51,7 @@ type GlobalAndAuthAPI interface {
 	AnalyzeConfig(ctx context.Context, req *gateonv1.AnalyzeConfigRequest) (*gateonv1.AnalyzeConfigResponse, error)
 	AnalyzeLogs(ctx context.Context, req *gateonv1.AnalyzeLogsRequest) (*gateonv1.AnalyzeLogsResponse, error)
 	TestAIProvider(ctx context.Context, req *gateonv1.TestAIProviderRequest) (*gateonv1.TestAIProviderResponse, error)
+	TestCloudflareToken(ctx context.Context, req *gateonv1.TestCloudflareTokenRequest) (*gateonv1.TestCloudflareTokenResponse, error)
 	GetUpdateStatus(ctx context.Context, req *gateonv1.GetUpdateStatusRequest) (*gateonv1.GetUpdateStatusResponse, error)
 	CheckForUpdate(ctx context.Context, req *gateonv1.CheckForUpdateRequest) (*gateonv1.CheckForUpdateResponse, error)
 	InstallUpdate(ctx context.Context, req *gateonv1.InstallUpdateRequest) (*gateonv1.InstallUpdateResponse, error)

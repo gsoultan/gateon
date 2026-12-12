@@ -170,6 +170,11 @@ var apiPermissions = map[string]apiPermission{
 	gateonv1connect.ApiServiceAnalyzeLogsProcedure:    readOn(auth.ResourceDiagnostics),
 	gateonv1connect.ApiServiceTestAIProviderProcedure: writeOn(auth.ResourceGlobal),
 
+	// The Cloudflare credential (ADR 0115), POST /v1/cloudflare/test. Like
+	// TestAIProvider it spends a call on a stored credential, so it takes the
+	// right to change the settings it tests.
+	gateonv1connect.ApiServiceTestCloudflareTokenProcedure: writeOn(auth.ResourceGlobal),
+
 	// The release check (ADR 0085), GET /v1/update/status and POST
 	// /v1/update/check. The status is what the header's notice reads, so
 	// anyone who may read the gateway's status reads it. Checking makes the

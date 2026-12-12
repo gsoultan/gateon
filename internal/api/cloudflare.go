@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/gsoultan/gateon/internal/cloudflare"
 	"github.com/gsoultan/gateon/internal/telemetry"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
@@ -68,4 +69,26 @@ func isCloudflareReachable() (bool, time.Duration) {
 	}
 	defer conn.Close()
 	return true, time.Since(start)
+}
+
+// TestCloudflareToken asks Cloudflare whether the saved API token is active
+// (ADR 0115). A failure is an answer, not an error: the dashboard shows the
+// message beside the token field.
+func (s *ApiService) TestCloudflareToken(ctx context.Context, _ *gateonv1.TestCloudflareTokenRequest) (*gateonv1.TestCloudflareTokenResponse, error) {
+	cf := s.liveGlobalConfig(ctx).GetCloudflare()
+	if cf.GetApiToken() == "" {
+		return &gateonv1.TestCloudflareTokenResponse{Message: "No Cloudflare API token is saved."}, nil
+	}
+	st, err := cloudflare.New(cf.GetApiToken()).VerifyToken(ctx, cf.GetAccountId())
+	res := &gateonv1.TestCloudflareTokenResponse{Configured: true}
+	switch {
+	case err != nil:
+		res.Message = err.Error()
+	case !st.Active():
+		res.Message = "Cloudflare says the token is " + st.Status + "."
+	default:
+		res.Ok = true
+		res.Message = "Cloudflare accepted the token."
+	}
+	return res, nil
 }

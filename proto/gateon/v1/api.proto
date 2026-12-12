@@ -18,6 +18,7 @@ import "gateon/v1/auth.proto";
 import "gateon/v1/trace.proto";
 import "gateon/v1/diagnostics.proto";
 import "gateon/v1/audit.proto";
+import "gateon/v1/publish.proto";
 import "gateon/v1/advisory.proto";
 
 service ApiService {
@@ -134,6 +135,10 @@ service ApiService {
   rpc AnalyzeLogs(AnalyzeLogsRequest) returns (AnalyzeLogsResponse);
   // TestAIProvider makes one call with the saved provider settings.
   rpc TestAIProvider(TestAIProviderRequest) returns (TestAIProviderResponse);
+
+  // TestCloudflareToken asks Cloudflare whether the saved API token is
+  // active (ADR 0115).
+  rpc TestCloudflareToken(TestCloudflareTokenRequest) returns (TestCloudflareTokenResponse);
 }
 
 message RunDeepScanRequest {}

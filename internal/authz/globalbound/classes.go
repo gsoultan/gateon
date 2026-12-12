@@ -65,6 +65,7 @@ var classes = map[protoreflect.FullName]Class{
 	"gateon.v1.GlobalConfig.profile":           Operational,
 	"gateon.v1.GlobalConfig.ai":                Boundary, // where findings and log lines are sent, and the key sent with them (ADR 0070)
 	"gateon.v1.GlobalConfig.update":            Boundary, // the host the gateway asks for releases, and so which version it offers (ADR 0085)
+	"gateon.v1.GlobalConfig.cloudflare":        Boundary, // a token that issues certificates and edits DNS (ADR 0115)
 
 	// --- tls ---
 	"gateon.v1.TlsConfig.enabled":            Operational,

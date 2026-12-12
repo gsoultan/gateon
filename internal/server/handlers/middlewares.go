@@ -92,6 +92,19 @@ func registerMiddlewareHandlers(mux *http.ServeMux, svc GlobalAndAuthAPI, d *Dep
 		}
 		WriteProtoResponse(w, http.StatusOK, res)
 	})
+	// The test spends a call on the stored token, so it takes the right to
+	// change the settings it tests (ADR 0115).
+	mux.HandleFunc("POST /v1/cloudflare/test", func(w http.ResponseWriter, r *http.Request) {
+		if !RequirePermission(w, r, auth.ActionWrite, auth.ResourceGlobal) {
+			return
+		}
+		res, err := svc.TestCloudflareToken(r.Context(), &gateonv1.TestCloudflareTokenRequest{})
+		if err != nil {
+			WriteHTTPError(w, http.StatusInternalServerError, "the token could not be tested")
+			return
+		}
+		WriteProtoResponse(w, http.StatusOK, res)
+	})
 	mux.HandleFunc("GET /v1/middlewares/presets", func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, auth.ActionRead, auth.ResourceMiddlewares) {
 			return
