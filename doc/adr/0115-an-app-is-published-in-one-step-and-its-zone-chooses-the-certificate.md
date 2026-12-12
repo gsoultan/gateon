@@ -25,6 +25,12 @@ operator five screens today, in an order they have to know:
    (`POST /v1/certs/paste`), add a `Certificate` entry pointing at the files,
    pick `builtin:cloudflare-origin-ca-*` as its `ca_file` (ADR 0086); or tick
    `RouteTLSConfig.acme_enabled` and hope port 80 is reachable.
+   **This step is the one this record removes entirely** (section 2): Gateon
+   finds out whether the domain's zone is on Cloudflare; if it is, Gateon
+   generates the certificate for that domain or subdomain through Cloudflare's
+   API; if it is not, Gateon uses Let's Encrypt. The operator chooses nothing
+   and pastes nothing, whether the route is made by the publish wizard or on
+   the Routes page.
 4. **Routes**: create a route with `Host(\`app.example.com\`)`, choose the
    HTTPS entrypoints, attach the service, the middlewares and the certificate.
 5. **Outside Gateon**: create the DNS record, and if the zone is on
@@ -201,6 +207,38 @@ Before that, the plan checks that the host resolves to the gateway's public
 address and that an entrypoint answers on port 80; a blocker names the record
 to create. The check matters because a failed validation counts against Let's
 Encrypt's failed-validation limit for the host.
+
+### 2a. An automatic certificate on any route, not only a published one
+
+The choice in section 2 is a capability of its own, `internal/domain/tls`
+`CertificateResolver`, and publish is only one caller. `RouteTLSConfig` gains
+a `certificate_source` field (new tag; `CERTIFICATE_SOURCE_UNSPECIFIED` keeps
+today's behaviour, so existing routes are untouched). Set to `AUTO`, a route
+created or edited on the Routes page, over REST or over gRPC gets exactly what
+a published one gets:
+
+1. Gateon takes the route's host from its rule (`router.HostFromRule`).
+2. It looks the host's zone up on Cloudflare (section 2, Detection).
+3. **On Cloudflare and proxied:** it generates a key, sends a CSR for that
+   exact host (`app.example.com` or `dev.app.example.com`, never a wildcard
+   the operator did not ask for) to `POST /certificates`, stores the result as
+   a managed certificate (section 6) and attaches it to the route.
+4. **Otherwise:** Let's Encrypt, DNS-01 through Cloudflare when the zone is on
+   Cloudflare but the record is DNS-only, HTTP-01 through autocert when it is
+   not on Cloudflare.
+
+The route form shows a **Certificate: Automatic** choice next to "Choose a
+certificate" and "Let's Encrypt (HTTP-01)", with the same one-line detection
+the wizard shows ("example.com is on Cloudflare; Gateon will issue a
+Cloudflare Origin CA certificate for app.example.com"). The certificate is
+obtained when the route is saved, inside the same deadline as a publish, and a
+failure leaves the route unsaved with the reason, rather than saving a route
+that cannot complete a handshake. Changing the host in the rule obtains a new
+certificate for the new host; the old managed certificate is revoked (Origin
+CA) or left to expire (Let's Encrypt) once no route uses it.
+
+`acme_enabled` keeps working exactly as it does and is what `ACME_HTTP01`
+means; nothing migrates existing routes to `AUTO`.
 
 ### 3. What a profile creates
 
@@ -402,8 +440,8 @@ status code is shown raw.
 
 ## Phasing
 
-1. **Phase 1.** Cloudflare credential and token test; detection; plan and
-   publish for the Origin CA and existing HTTP-01 paths; DNS record creation;
+1. **Phase 1.** Cloudflare credential and token test; detection; the
+   automatic certificate on any route (section 2a); plan and publish for the Origin CA and existing HTTP-01 paths; DNS record creation;
    shared profile middlewares; restrict-to-Cloudflare; managed certificate
    table and Origin CA renewal; the wizard.
 2. **Phase 2.** Let's Encrypt over DNS-01 through Cloudflare, which lets a
