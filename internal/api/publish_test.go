@@ -74,10 +74,10 @@ func TestPublishAddingAClientAuthorityNeedsAnAdmin(t *testing.T) {
 func TestPublishErrorsKeepTheirMeaning(t *testing.T) {
 	for err, want := range map[error]codes.Code{
 		fmt.Errorf("%w: host is empty", publish.ErrInvalidRequest): codes.InvalidArgument,
-		publish.ErrPlanChanged:            codes.FailedPrecondition,
-		publish.ErrBlocked:                codes.FailedPrecondition,
-		publish.ErrBusy:                   codes.ResourceExhausted,
-		errors.New("disk full"):           codes.Internal,
+		publish.ErrPlanChanged:  codes.FailedPrecondition,
+		publish.ErrBlocked:      codes.FailedPrecondition,
+		publish.ErrBusy:         codes.ResourceExhausted,
+		errors.New("disk full"): codes.Internal,
 	} {
 		if got := status.Code(publishStatus(err)); got != want {
 			t.Errorf("%v: %v, want %v", err, got, want)
