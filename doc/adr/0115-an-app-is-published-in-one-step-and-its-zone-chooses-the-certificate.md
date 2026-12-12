@@ -1,0 +1,439 @@
+# 115. An app is published in one step, and its zone chooses the certificate
+
+Date: 2026-12-12
+
+## Status
+
+Proposed. `arch` drives: a new domain service that writes services,
+middlewares, routes and certificates in one operation, and a new outbound
+integration that holds a credential. `sec` challenges the credential, what the
+gateway may change in someone's DNS, and the origin exposure behind Cloudflare.
+`api` owns the new RPCs, the stored secret and the new table; `ux` the wizard;
+`net` the entrypoint and reachability checks; `ops` the new tunables. No code
+lands until this record is accepted.
+
+## Context
+
+Putting an app that runs on a private network on the internet takes an
+operator five screens today, in an order they have to know:
+
+1. **Services**: create a service whose target is the private address
+   (`http://10.0.0.12:8080`), with a health check.
+2. **Middlewares**: create, or find, the WAF, rate limit, security headers and
+   compression middlewares.
+3. **Certificates**: obtain a certificate somewhere else and paste it
+   (`POST /v1/certs/paste`), add a `Certificate` entry pointing at the files,
+   pick `builtin:cloudflare-origin-ca-*` as its `ca_file` (ADR 0086); or tick
+   `RouteTLSConfig.acme_enabled` and hope port 80 is reachable.
+4. **Routes**: create a route with `Host(\`app.example.com\`)`, choose the
+   HTTPS entrypoints, attach the service, the middlewares and the certificate.
+5. **Outside Gateon**: create the DNS record, and if the zone is on
+   Cloudflare, decide whether it is proxied, set the SSL mode, and remember
+   that a proxied origin should accept only Cloudflare.
+
+Each step is ordinary and each has a form. The difficulty is the sequence and
+the knowledge between the steps: which certificate source works for this
+domain, which entrypoint serves 443, whether a Cloudflare-proxied origin is
+reachable from anyone else. Mistakes show up as a site that does not load, a
+browser warning, or an origin that the WAF in front of it does not protect.
+
+What already exists and this design builds on:
+
+- Routes, services and middlewares are separate stores
+  (`config.RouteStore`, `ServiceStore`, `MiddlewareStore`), each written
+  through its domain service (`internal/domain/{route,service,middleware}`).
+  There is no transaction across them; the config import writes them one at a
+  time and reports partial failure (`importEach`).
+- ACME is `golang.org/x/crypto/acme/autocert`: HTTP-01 and TLS-ALPN-01 only,
+  issued lazily at the first handshake, authorised per host by the host policy
+  in `internal/server/tls.go` (global domain list, or a route with
+  `acme_enabled`). DNS-01 was removed from the schema on 2026-08-30 because
+  autocert cannot do it (`AcmeConfig` reserves tags 5 and 6).
+- Cloudflare's Origin CA roots and the Authenticated Origin Pulls CA are
+  built in and pinned (ADR 0086).
+- `GetCloudflareIPs` fetches Cloudflare's published ranges, and
+  `trust_cloudflare_headers` decides whether `CF-Connecting-IP` is believed
+  (invariant 8: the resolver alone decides).
+- Stored secrets are write-only on every transport and accept `$env:`,
+  `$vault:` and `$aws-sm:` references (ADR 0033, `storedsecret`).
+
+What Cloudflare offers today (checked against `cloudflare/cloudflare-docs` and
+`cloudflare/cloudflare-go` v7 on 2026-12-12):
+
+| Need | Endpoint | Token permission |
+| :--- | :--- | :--- |
+| Verify the token | `GET /user/tokens/verify` (user token) or `GET /accounts/{id}/tokens/verify` (account-owned token) | none beyond the token |
+| Find the zone for a host | `GET /zones?name=<candidate>` → `id`, `status`, `type` (`full`/`partial`), `name_servers` | Zone · Zone · Read |
+| Read SSL mode | `GET /zones/{id}/settings/ssl` | Zone · Zone Settings · Read |
+| Read/create the host's record, write DNS-01 TXT | `GET/POST/DELETE /zones/{id}/dns_records` (`proxied` flag on A/AAAA/CNAME) | Zone · DNS · Edit |
+| Issue/revoke an Origin CA certificate | `POST /certificates` `{csr, hostnames[], request_type: origin-ecc\|origin-rsa, requested_validity: 7\|30\|90\|365\|730\|1095\|5475}`, `DELETE /certificates/{id}` | Zone · SSL and Certificates · Edit |
+
+Facts that shape the design:
+
+- **Service Keys are gone.** The Origin CA key (`X-Auth-User-Service-Key`)
+  stopped working on 2026-09-30. An API token with SSL and Certificates · Edit
+  is the only way to issue Origin CA certificates by API.
+- **An Origin CA certificate is trusted only by Cloudflare.** It works for a
+  proxied (orange-cloud) record in Full (strict) mode and nowhere else; a
+  DNS-only record with one is a browser warning.
+- **Cloudflare sends no expiry notice** for Origin CA certificates.
+- **Universal SSL covers the apex and first-level subdomains** of a full-setup
+  zone. `dev.app.example.com`, proxied, gets no edge certificate without
+  Total TLS or Advanced Certificate Manager. A partial (CNAME) setup zone gets
+  a certificate per proxied host at any depth.
+- **A partial-setup zone is not on Cloudflare's nameservers**, so an NS lookup
+  does not find it; only the API does.
+- **Automatic SSL/TLS** is the default mode for new zones: Cloudflare probes
+  the origin and picks the strictest mode that works, so a valid Origin CA
+  certificate is enough to reach Full (strict) there.
+- **Zone-level Authenticated Origin Pulls with Cloudflare's shared
+  certificate proves the connection came from Cloudflare, not from this
+  account.** Any Cloudflare customer can point a proxied record at an origin
+  address and present the same client certificate.
+
+## Decision
+
+### 1. Publishing is one operation that writes ordinary objects
+
+A new domain service, `internal/domain/publish`, takes one request and
+produces the service, middlewares, route, certificate and (optionally) DNS
+record that an operator would have built by hand. **There is no new "app"
+entity.** What it creates is a normal service, normal middlewares and a normal
+route, edited afterwards on the existing pages; a second way to edit the same
+thing is how settings come to save without being read.
+
+It is two calls, so the operator always sees what will happen before it does:
+
+- **`PlanPublish(PublishRequest) → PublishPlan`**. No side effects. Detects
+  the zone, checks everything that can be checked, and returns the ordered
+  steps (`create`/`reuse`/`skip` for each object), the evidence behind the
+  certificate choice, warnings, blockers, and a `plan_hash`.
+- **`Publish(PublishRequest, plan_hash) → PublishResult`**. Re-plans, refuses
+  with `FailedPrecondition` if the hash differs (the world changed since the
+  operator reviewed it), and applies the steps.
+
+```proto
+message PublishRequest {
+  string host = 1;               // "app.example.com"; no wildcard in v1
+  string upstream_url = 2;       // "http://10.0.0.12:8080"
+  string path_prefix = 3;        // default "/"
+  PublishProfile profile = 4;    // WEB_APP (default) | API | MINIMAL
+  CertificateSource certificate_source = 5; // AUTO (default) | CLOUDFLARE_ORIGIN_CA
+                                            // | ACME_DNS01_CLOUDFLARE | ACME_HTTP01 | EXISTING
+  string existing_certificate_id = 6;
+  bool manage_dns_record = 7;    // default true when the zone is on Cloudflare and the token can edit DNS
+  bool cloudflare_proxied = 8;   // default true
+  string public_address = 9;     // the record's target; default the detected public IP
+  bool restrict_to_cloudflare = 10; // default true when proxied
+  repeated string entrypoint_ids = 11; // default: every enabled HTTPS entrypoint on :443
+  string health_check_path = 12;
+}
+
+message PublishPlan {
+  ZoneDetection zone = 1;
+  CertificateSource certificate_source = 2; // what AUTO resolved to
+  repeated PublishStep steps = 3;
+  repeated string warnings = 4;
+  repeated string blockers = 5;  // non-empty => Publish refuses
+  string plan_hash = 6;
+}
+
+message ZoneDetection {
+  DnsProvider provider = 1;      // CLOUDFLARE | OTHER | UNKNOWN
+  string zone_name = 2;          // "example.com"
+  string zone_id = 3;
+  string zone_type = 4;          // "full" | "partial"
+  string zone_status = 5;        // "active" | "pending" | ...
+  repeated string name_servers = 6;
+  string ssl_mode = 7;           // "strict", "full", "flexible", "off", or "" if unreadable
+  bool record_exists = 8;
+  bool record_proxied = 9;
+  string record_content = 10;
+  string evidence = 11;          // one sentence: how this was decided
+}
+```
+
+`PublishResult` lists each step with its outcome and the ids of what it
+created, and `rolled_back` when it undid them.
+
+### 2. The zone decides the certificate
+
+`AUTO` resolves in this order; every branch is stated in the plan's
+`evidence` so the operator can see why.
+
+| Zone | Record | Certificate | Why |
+| :--- | :--- | :--- | :--- |
+| On Cloudflare, token can issue | proxied | **Cloudflare Origin CA** (ECDSA P-256, `origin-ecc`), chained to `builtin:cloudflare-origin-ca-ecc` | Cloudflare is the only client; no public CA, no inbound port 80, no rate limit |
+| On Cloudflare, token can edit DNS | DNS-only | **Let's Encrypt, DNS-01** through Cloudflare | Browsers connect directly, so the certificate must be publicly trusted; DNS-01 needs no inbound port |
+| On Cloudflare, no usable token | any | **Let's Encrypt, HTTP-01** (existing autocert path) if the host resolves to this gateway, otherwise a blocker naming the token permission that is missing | Detection by nameservers alone can see the zone but cannot act on it |
+| Not on Cloudflare | — | **Let's Encrypt, HTTP-01/TLS-ALPN-01** (existing autocert path) | The only automatic path that needs no DNS credential |
+
+**Detection** uses the API when a token is configured: query `GET /zones?name=`
+for the host, then each parent label in turn up to the registrable domain
+(`golang.org/x/net/publicsuffix`, already a dependency), and take the longest
+active match. That finds partial-setup and subdomain zones. Without a token,
+or if no zone matches, the gateway looks up the registrable domain's NS
+records; names under `ns.cloudflare.com` mean "on Cloudflare, but this gateway
+cannot act on it", which is reported, not acted on. A zone in `pending` status
+is treated as not on Cloudflare, since its nameservers have not moved.
+
+The Origin CA private key is generated in the gateway and never leaves it;
+Cloudflare receives only the CSR. Validity defaults to **365 days** with
+renewal at 30 days remaining, not Cloudflare's 15-year default: a key that
+leaks should stop working within a year, and renewal is automatic, so a short
+life costs nothing.
+
+**Let's Encrypt over DNS-01** is new code, because autocert has no DNS-01. It
+uses the low-level `golang.org/x/crypto/acme` client that is already in the
+tree (`AuthorizeOrder`, `DNS01ChallengeRecord`, `Accept`, `WaitOrder`,
+`CreateOrderCert`) and the Cloudflare client below to write and delete the
+`_acme-challenge` TXT record. The TXT record is removed whether the order
+succeeds or fails. Renewal is at one third of the certificate's lifetime
+remaining, read from the certificate rather than assumed to be 90 days,
+because Let's Encrypt is shortening its lifetimes.
+
+**The HTTP-01 path is the one that exists.** Publish sets
+`RouteTLSConfig.acme_enabled`, which the host policy already honours, and then
+calls the TLS manager's `GetCertificate` with a synthetic ClientHello for the
+host inside the publish deadline. The certificate is issued during the publish
+and the result says so, instead of "it will be issued on the first visit".
+Before that, the plan checks that the host resolves to the gateway's public
+address and that an entrypoint answers on port 80; a blocker names the record
+to create. The check matters because a failed validation counts against Let's
+Encrypt's failed-validation limit for the host.
+
+### 3. What a profile creates
+
+Middlewares are **shared, not per app**. Each profile reuses a named
+middleware if one with that name and type exists (`publish-waf`,
+`publish-security-headers`, `publish-ratelimit`, `publish-compress`) and
+creates it with the current defaults otherwise, so ten published apps add
+four middlewares, not forty. The plan says which are reused.
+
+| Profile | Middlewares |
+| :--- | :--- |
+| `WEB_APP` | waf, security_headers, ratelimit, compress |
+| `API` | waf, ratelimit |
+| `MINIMAL` | none |
+
+When the record is proxied and `restrict_to_cloudflare` is on, the route also
+gets:
+
+- an `ipfilter` middleware allowing only Cloudflare's published ranges,
+  fetched once at publish time (`GetCloudflareIPs`) and stored in the
+  middleware, where an operator can see and edit them; and
+- a TLS option requiring a client certificate from
+  `builtin:cloudflare-origin-pull-ca`, with Authenticated Origin Pulls turned
+  on for the zone (same SSL and Certificates · Edit permission).
+
+Together these mean the origin answers Cloudflare and nobody else, which is
+the reason to proxy in the first place. The plan states the limit plainly:
+zone-level origin pulls with Cloudflare's shared certificate prove the
+connection came from Cloudflare, not from this account; a per-zone client
+certificate is the stronger follow-up.
+
+Publish **does not change global settings**. If `trust_cloudflare_headers` is
+off for a proxied app, the plan warns that every client will appear as a
+Cloudflare address and links to the setting; it does not flip it, because
+that changes client identity for every route (invariant 8).
+
+Publish **does not change zone-wide Cloudflare settings**. If the SSL mode is
+`flexible` or `off`, the plan warns that the origin certificate will not be
+checked and that `flexible` sends visitors' traffic to the origin unencrypted;
+it does not set Full (strict), because that applies to every host in the zone,
+including ones this gateway does not serve.
+
+### 4. Order, failure and undo
+
+There is no transaction across the stores, so publish orders its writes so
+that nothing is reachable before everything it needs exists, and undoes its
+own writes on failure:
+
+1. **Certificate** (slowest, most likely to fail, nothing depends on it yet).
+2. **Service.**
+3. **Middlewares** (created ones only; reused ones are never touched).
+4. **Route**, last among the gateway's objects, so traffic is not routed
+   until the service, middlewares and certificate exist.
+5. **DNS record**, last of all, so visitors are not sent to a host the gateway
+   does not yet serve. An existing record is never overwritten: a record with
+   a different target is a blocker, a matching one is `reuse`.
+
+On failure, every object this call created is deleted in reverse order, an
+Origin CA certificate it issued is revoked, and the result reports
+`rolled_back` with the step that failed and the error, in words an operator
+can act on: the permission or the record, never a raw API body. (This is the
+management API answering its operator, not ADR 0106's refusal to a client.)
+A rollback that
+itself fails is reported per object, so nothing is left behind silently.
+
+Publishes are serialised per host, and at most four run at once; a fifth is
+refused with `ResourceExhausted`. Each publish has a deadline,
+`GATEON_PUBLISH_TIMEOUT` (default 120 s on every tier), which bounds DNS-01
+propagation waits.
+
+Unpublish is not in this decision. It is a follow-up that removes what a
+publish created, using the audit entry below to know which objects those were.
+
+### 5. The Cloudflare credential
+
+A new `GlobalConfig.cloudflare` block holds `api_token` as a stored secret,
+write-only on every transport exactly as other global secrets are (ADR 0033),
+and an optional `account_id` for verifying account-owned tokens. A reference
+(`$env:GATEON_CLOUDFLARE_API_TOKEN`, `$vault:…`) is accepted. Writing it needs
+the same administrator permission as the rest of the global security boundary
+(ADR 0040).
+
+The client is a small hand-written one in `internal/cloudflare` (six
+endpoints), not `cloudflare-go`: the base URL is the constant
+`https://api.cloudflare.com/client/v4`, never configurable, so the token
+cannot be sent anywhere else; every call has a 10 s timeout and its response
+body is capped at 1 MiB; a 429 is honoured with `Retry-After` and not retried
+past the publish deadline. Nothing logs the token or the
+`Authorization` header.
+
+The dashboard asks for a **custom token scoped to specific zones** with:
+
+| Permission | Used for |
+| :--- | :--- |
+| Zone · Zone · Read | finding the zone, its type and status |
+| Zone · Zone Settings · Read | reading the SSL mode to warn about it |
+| Zone · DNS · Edit | reading and creating the host's record; DNS-01 TXT records |
+| Zone · SSL and Certificates · Edit | issuing and revoking Origin CA certificates; Authenticated Origin Pulls |
+
+Each is optional: a missing one narrows what `AUTO` can choose, and the plan
+says which permission would have allowed what. Cloudflare's verify endpoint
+reports whether a token is active, not what it may do, so "Test token" checks
+that it is active and can read zones; edit permissions are discovered when a
+plan reads the zone, and a 403 at apply time rolls back and names the
+permission.
+
+### 6. Managed certificates
+
+A new table, `managed_certificates`, through storm (ADR 0111), records each
+certificate the gateway obtained itself: hosts, issuer (`cloudflare_origin_ca`
+or `acme_dns01`), Cloudflare zone and certificate ids, `not_after`,
+`renew_after`, last attempt and last error, and the PEM chain and private key,
+the key encrypted with the existing `enc:` scheme (`GATEON_ENCRYPTION_KEY`).
+Autocert's HTTP-01 certificates stay in autocert's cache as today.
+
+The database is the source of truth so that replicas share one certificate:
+each node writes the chain and key to `certs/managed/` in its data directory
+(0600, directory 0700) when the table changes, and the `Certificate` entry
+points there, so the handshake path reads certificates exactly as it does now.
+
+One renewer goroutine, started with the server's context and stopped with it,
+wakes hourly with jitter and renews at most four certificates per pass. With
+Redis it takes a lock so one replica renews; without Redis there is one node.
+A renewal failure is a diagnostic and an alert (`alerting`), and the
+certificate keeps being served until it expires; it is never dropped early.
+
+`ListManagedCertificates` (paginated) shows them on every transport, and the
+Certificates page marks a managed certificate as such with its issuer and
+renewal date.
+
+### 7. Every transport
+
+| | gRPC / Connect | REST | Dashboard |
+| :--- | :--- | :--- | :--- |
+| Plan | `PlanPublish` | `POST /v1/publish/plan` | wizard, as the operator types |
+| Apply | `Publish` | `POST /v1/publish` | wizard, Publish button |
+| Credential | `UpdateGlobalConfig` (`cloudflare`) | `PUT /v1/global` | Settings → Cloudflare |
+| Token test | `TestCloudflareToken` | `POST /v1/cloudflare/test` | Settings → Cloudflare, Test |
+| Certificates | `ListManagedCertificates` | `GET /v1/certs/managed` | Certificates page |
+
+All transports call the same `publish.Service`. Publish needs write on
+routes, services, middlewares and certificates; it checks all four before it
+plans, so an operator who could not have built the pieces by hand cannot build
+them this way either. Each apply writes one audit entry listing every object
+created or reused, every Cloudflare change, and the certificate fingerprint,
+never key material (ADR 0060).
+
+### 8. The dashboard
+
+A **Publish app** action on the Routes page and in the Overview quick
+actions opens a lazy-loaded drawer (its own chunk; nothing in the initial
+bundle):
+
+1. **Domain.** The host. As soon as it is a valid name the drawer plans, and
+   shows the detection as one line: "example.com is on Cloudflare (full
+   setup, active). Certificate: Cloudflare Origin CA." or "example.com is
+   not on Cloudflare (ns1.example.net). Certificate: Let's Encrypt." A
+   missing token shows the permissions table and a link to Settings.
+2. **App.** Upstream URL, path, profile (Web app / API / Minimal), health
+   check path. An **Advanced** section holds the certificate source,
+   DNS record, proxied, restrict-to-Cloudflare and entrypoint overrides.
+3. **Review.** The plan's steps as a list, each with create / reuse / skip and
+   its target ("Create DNS record app.example.com A 203.0.113.4, proxied"),
+   warnings above, blockers disabling Publish.
+4. **Result.** Each step with its outcome, links to the created route,
+   service and certificate, or what failed and what was rolled back.
+
+Every step has loading, empty and error states; no Cloudflare error body or
+status code is shown raw.
+
+## Consequences
+
+- The common case is one form. Everything it creates is visible and editable
+  where it always was; nothing about routing, middleware chains or the
+  handshake path changes, so the request path is untouched (no `perf` or
+  `mem` budget is spent per request).
+- The gateway now holds a credential that can change DNS and issue
+  certificates for the zones it is scoped to. The token is write-only,
+  scope-limited by the operator, sent to one fixed host, and every change it
+  makes is audited.
+- The gateway may now **create DNS records**. It never edits or deletes one it
+  did not create, never overwrites, and does so only after the operator
+  reviewed that exact step.
+- DNS-01 brings back what the 2026-08-30 removal said required a different
+  ACME client, without replacing autocert: autocert keeps HTTP-01 and
+  TLS-ALPN-01, and the new issuer handles DNS-01 for Cloudflare zones only.
+  Other DNS providers are out of scope.
+- New tunables, each with an environment variable and the same default on
+  every tier: `GATEON_PUBLISH_TIMEOUT` (120 s),
+  `GATEON_CLOUDFLARE_API_TOKEN` (reference target, unset),
+  `GATEON_MANAGED_CERT_ORIGIN_VALIDITY_DAYS` (365),
+  `GATEON_MANAGED_CERT_RENEW_BEFORE_DAYS` (30 for Origin CA).
+- Compatibility (ADR 0102): the migration only adds a table, and the proto
+  only adds fields and messages at new tags. The latest release must still
+  start on a global configuration that carries a `cloudflare` block it does
+  not know; `make check-compat` proves that rather than this record assuming
+  it.
+- The new domain package and the Cloudflare client each stay under ten files.
+
+## Phasing
+
+1. **Phase 1.** Cloudflare credential and token test; detection; plan and
+   publish for the Origin CA and existing HTTP-01 paths; DNS record creation;
+   shared profile middlewares; restrict-to-Cloudflare; managed certificate
+   table and Origin CA renewal; the wizard.
+2. **Phase 2.** Let's Encrypt over DNS-01 through Cloudflare, which lets a
+   DNS-only host get a certificate when the gateway has no inbound port 80,
+   and opens the door to wildcard certificates.
+3. **Phase 3, to decide separately.** A gateway on a private network with no
+   inbound port at all cannot be reached by Cloudflare's proxy either; it
+   needs Cloudflare Tunnel (`cloudflared`). Running a tunnel connector inside
+   Gateon is a large dependency and a new trust boundary and gets its own ADR.
+
+## Alternatives considered
+
+- **An "app" entity that owns its route, service and middlewares.** Rejected:
+  two places to edit one route, and the second is the one that drifts.
+- **`cloudflare-go` v7.** A large generated SDK for six endpoints, with a
+  configurable base URL. A small client with a fixed host and capped
+  responses is easier to review than to trust.
+- **Replacing autocert with `lego` or `certmagic`.** `certmagic` replaces the
+  TLS manager; `lego` brings a dependency tree sized for a hundred DNS
+  providers. `x/crypto/acme`, already in the tree, does DNS-01.
+- **Detection by NS records only.** Misses partial-setup zones and cannot
+  tell whether the gateway can act; kept as the fallback evidence.
+- **Origin CA for every Cloudflare zone.** Breaks every DNS-only host with a
+  browser warning.
+- **Setting the zone to Full (strict) automatically.** Zone-wide; it would
+  change hosts this gateway does not serve.
+- **An asynchronous publish job with polling.** A state table and a poller
+  for an operation an operator runs and watches; a synchronous call with a
+  deadline and a per-step result is enough.
+- **The 15-year Origin CA default.** A leaked key would be good for fifteen
+  years, and nothing notices when it finally expires.
+
+Driver: `arch` · Challenger: `sec`. Consulted: `api`, `ux`, `net`, `ops`.
