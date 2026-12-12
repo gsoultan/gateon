@@ -8,6 +8,9 @@ import (
 	"errors"
 	"net/http"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/gsoultan/gateon/internal/audit"
 	"github.com/gsoultan/gateon/internal/auth"
 	"github.com/gsoultan/gateon/internal/authz/routebind"
@@ -111,6 +114,11 @@ func registerRouteHandlers(mux *http.ServeMux, d *Deps) {
 		if err := d.RouteService.SaveRoute(r.Context(), &rt); err != nil {
 			if errors.Is(err, routebind.ErrRequiresAdmin) {
 				WriteHTTPError(w, http.StatusForbidden, err.Error())
+				return
+			}
+			// The automatic certificate's refusals carry a gRPC status.
+			if st, ok := status.FromError(err); ok && st.Code() != codes.Unknown {
+				writeServiceRefusal(w, err)
 				return
 			}
 			WriteHTTPError(w, http.StatusBadRequest, err.Error())

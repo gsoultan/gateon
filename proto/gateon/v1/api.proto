@@ -18,6 +18,7 @@ import "gateon/v1/auth.proto";
 import "gateon/v1/trace.proto";
 import "gateon/v1/diagnostics.proto";
 import "gateon/v1/audit.proto";
+import "gateon/v1/publish.proto";
 import "gateon/v1/advisory.proto";
 
 service ApiService {
@@ -134,6 +135,19 @@ service ApiService {
   rpc AnalyzeLogs(AnalyzeLogsRequest) returns (AnalyzeLogsResponse);
   // TestAIProvider makes one call with the saved provider settings.
   rpc TestAIProvider(TestAIProviderRequest) returns (TestAIProviderResponse);
+
+  // TestCloudflareToken asks Cloudflare whether the saved API token is
+  // active (ADR 0115).
+  rpc TestCloudflareToken(TestCloudflareTokenRequest) returns (TestCloudflareTokenResponse);
+
+  // PlanPublish says what publishing an app would create, and changes
+  // nothing (ADR 0115).
+  rpc PlanPublish(PlanPublishRequest) returns (PublishPlan);
+  // Publish creates what the plan with plan_hash said, or nothing.
+  rpc Publish(ApplyPublishRequest) returns (PublishResult);
+  // ListManagedCertificates lists the certificates the gateway obtained and
+  // renews itself, without their keys.
+  rpc ListManagedCertificates(ListManagedCertificatesRequest) returns (ListManagedCertificatesResponse);
 }
 
 message RunDeepScanRequest {}

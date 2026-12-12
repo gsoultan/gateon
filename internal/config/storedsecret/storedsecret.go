@@ -168,6 +168,14 @@ var fields = []Field{
 		}
 		return nil
 	}},
+	// The Cloudflare token only ever goes to Cloudflare's fixed API host, so
+	// nothing in the config can redirect it (ADR 0115).
+	{Name: "cloudflare.api_token", Ptr: func(c *gateonv1.GlobalConfig) *string {
+		if cf := c.GetCloudflare(); cf != nil {
+			return &cf.ApiToken
+		}
+		return nil
+	}},
 	// The AI provider's key goes where the provider and base URL say; kept
 	// only while both are unchanged (ADR 0070).
 	{Name: "ai.api_key", Destination: func(c *gateonv1.GlobalConfig) string {

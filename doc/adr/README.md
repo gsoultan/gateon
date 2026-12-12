@@ -124,6 +124,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0112](./0112-the-waf-audit-log-holds-what-matched-and-has-a-size.md) | The WAF audit log holds what matched, and has a size | Accepted |
 | [0113](./0113-traces-are-written-in-large-blocks.md) | Traces are written in large blocks | Accepted |
 | [0114](./0114-a-repeated-refusal-is-one-counted-row.md) | A repeated refusal is one counted row | Accepted |
+| [0115](./0115-an-app-is-published-in-one-step-and-its-zone-chooses-the-certificate.md) | An app is published in one step, and its zone chooses the certificate | Proposed |
 
 ## Conventions
 

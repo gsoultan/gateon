@@ -7,6 +7,8 @@ package gateon.v1;
 
 option go_package = "github.com/gsoultan/gateon/proto/gateon/v1;gateonv1";
 
+import "gateon/v1/common.proto";
+
 message ListRoutesRequest {
   int32 page = 1;
   int32 page_size = 2;
@@ -72,4 +74,8 @@ message RouteTLSConfig {
   repeated string certificate_ids = 1;
   string option_id = 2;
   bool acme_enabled = 3;
+  // AUTO obtains a certificate for the host in the rule when the route is
+  // saved, chosen by the host's zone (ADR 0115, section 2a). UNSPECIFIED
+  // keeps certificate_ids and acme_enabled as they are.
+  CertificateSource certificate_source = 4;
 }

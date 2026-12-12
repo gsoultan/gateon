@@ -16,13 +16,6 @@ AlertPlaybook.action=challenge
 # being authorised (string(action)), so no literal "write" appears.
 Permission.action=write
 
-# Candidates, not verdicts: the HTTP proxy picks its transport from the target
-# URL, and pkg/l4 compares only "tcp" and "udp". Whether http/grpc/graphql
-# change anything deserves ten minutes before anyone relies on them.
-Service.backend_type=graphql
-Service.backend_type=grpc
-Service.backend_type=http
-
 # Read by no Go code (Target is not a *Config message, so the field check never
 # asked). Not inert from the dashboard: choosing a protocol rewrites the scheme
 # of the target URL, which is what the gateway reads; the field is a display
@@ -32,3 +25,20 @@ Target.protocol=h2
 Target.protocol=h2c
 Target.protocol=http
 Target.protocol=https
+
+# Publish and managed-certificate messages are results the gateway reports, not
+# settings anyone chooses (ADR 0115). The check reads the comment on the line
+# after a field as that field's own, so the values below belong to the next
+# field down, and each is written by the code that reports it rather than
+# compared by code that reads it.
+ManagedCertificate.issuer=ecdsa-p256
+ManagedCertificate.issuer=rsa-2048
+PublishStep.id=done
+PublishStep.id=failed
+PublishStep.id=rollback_failed
+PublishStep.id=rolled_back
+PublishStep.kind=reuse
+PublishStep.kind=skip
+ZoneDetection.zone_id=partial
+ZoneDetection.zone_type=active
+ZoneDetection.zone_type=pending

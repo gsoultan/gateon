@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/gsoultan/gateon/internal/auth/apitoken"
+	"github.com/gsoultan/gateon/internal/managedcert"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -133,6 +134,16 @@ func (h *Holder) APITokens() *apitoken.Store {
 		return nil
 	}
 	return s.APITokens()
+}
+
+// ManagedCertificates is the backing service's managed-certificate store,
+// or nil before Setup.
+func (h *Holder) ManagedCertificates() *managedcert.Store {
+	s := h.Get()
+	if s == nil {
+		return nil
+	}
+	return s.ManagedCertificates()
 }
 
 // VerifyToken denies every token while no backing service exists. This is the

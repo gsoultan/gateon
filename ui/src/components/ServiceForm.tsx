@@ -29,6 +29,8 @@ import { backendTlsProblem, defaultTlsClientConfig } from "./serviceTlsDefaults"
 import { BackendTlsIdentities } from "./BackendTlsIdentities";
 import { healthCheckBehaviour, healthCheckProblem, showsWeights, weightsToSave } from "./serviceFormRules";
 import { FieldGrid, FormActions, FormSection } from "./layout";
+import { MAX_INSTANCES } from "./instanceList";
+import { PasteTargets } from "./Services/PasteTargets";
 
 const isL4Backend = (bt: string | undefined) => bt === "tcp" || bt === "udp";
 
@@ -377,7 +379,7 @@ export function ServiceForm({
                     Backend Targets
                   </Text>
                   <Text size="xs" c="dimmed" mt={2}>
-                    Add one or more backend URLs. Load is distributed by the selected policy.
+                    Add each backend address, or paste a list of them. Load is shared by the policy below.
                   </Text>
                 </div>
                 <Button
@@ -520,6 +522,31 @@ export function ServiceForm({
                       </Paper>
                     )})}
                   </Stack>
+                )}
+              />
+              <form.Subscribe
+                selector={(s) => ({
+                  backendType: s.values.backendType,
+                  protocol: s.values.weightedTargets?.[0]?.protocol,
+                  count: s.values.weightedTargets?.filter((t) => t.url?.trim()).length ?? 0,
+                })}
+                children={({ backendType, protocol, count }) => (
+                  <PasteTargets
+                    backendType={backendType}
+                    protocol={protocol}
+                    disabled={count >= MAX_INSTANCES}
+                    onAdd={(urls) => {
+                      const kept = (form.state.values.weightedTargets || []).filter((t) => t.url?.trim());
+                      const added = urls.map((url) => ({
+                        url,
+                        weight: 1,
+                        protocol: isL4Backend(backendType) ? undefined : protocol,
+                        proxyProtocolEnabled: false,
+                        proxyProtocolVersion: ProxyProtocolVersion.PROXY_PROTOCOL_VERSION_UNSPECIFIED,
+                      }));
+                      form.setFieldValue("weightedTargets", [...kept, ...added].slice(0, MAX_INSTANCES));
+                    }}
+                  />
                 )}
               />
             </Stack>

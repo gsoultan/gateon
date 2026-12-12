@@ -1,0 +1,220 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+syntax = "proto3";
+
+package gateon.v1;
+
+option go_package = "github.com/gsoultan/gateon/proto/gateon/v1;gateonv1";
+
+import "gateon/v1/common.proto";
+
+// Publishing an app in one step, and the Cloudflare credential it uses
+// (ADR 0115).
+
+message TestCloudflareTokenRequest {}
+
+message TestCloudflareTokenResponse {
+  // True when Cloudflare accepted the saved token as active.
+  bool ok = 1;
+  // False when no token is saved; the dashboard then offers to add one.
+  bool configured = 2;
+  // What happened, in words that never carry the token.
+  string message = 3;
+}
+
+// DnsProvider is who serves a host's zone, as far as the gateway can tell.
+enum DnsProvider {
+  DNS_PROVIDER_UNSPECIFIED = 0;
+  // Neither the API nor a nameserver lookup gave an answer.
+  DNS_PROVIDER_UNKNOWN = 1;
+  DNS_PROVIDER_CLOUDFLARE = 2;
+  DNS_PROVIDER_OTHER = 3;
+}
+
+// ZoneDetection is what the gateway found out about a host's zone, and how.
+message ZoneDetection {
+  DnsProvider provider = 1;
+  // The zone that holds the host, e.g. "example.com".
+  string zone_name = 2;
+  // Set only when the API token can see the zone, which is what lets the
+  // gateway issue a certificate and keep the DNS record.
+  string zone_id = 3;
+  // "full" or "partial" (CNAME setup).
+  string zone_type = 4;
+  // "active", "pending", ...; a pending zone is treated as not on Cloudflare.
+  string zone_status = 5;
+  repeated string name_servers = 6;
+  // "strict", "full", "flexible", "off", or "" when it could not be read.
+  string ssl_mode = 7;
+  bool record_exists = 8;
+  bool record_proxied = 9;
+  string record_content = 10;
+  // One sentence: how this was decided.
+  string evidence = 11;
+}
+
+// PublishProfile chooses the shared policies a published route gets.
+enum PublishProfile {
+  // WEB_APP.
+  PUBLISH_PROFILE_UNSPECIFIED = 0;
+  // WAF, security headers, rate limit, compression.
+  PUBLISH_PROFILE_WEB_APP = 1;
+  // WAF and rate limit.
+  PUBLISH_PROFILE_API = 2;
+  // None.
+  PUBLISH_PROFILE_MINIMAL = 3;
+}
+
+// TlsVersionPolicy is the TLS versions a published route accepts. TLS 1.0
+// and 1.1 are not offered.
+enum TlsVersionPolicy {
+  // TLS13_ONLY.
+  TLS_VERSION_POLICY_UNSPECIFIED = 0;
+  TLS_VERSION_POLICY_TLS13_ONLY = 1;
+  TLS_VERSION_POLICY_TLS12_AND_13 = 2;
+}
+
+// CertificateKeyType is the key a certificate the gateway obtains is made
+// with. ECDSA P-256 unless asked otherwise.
+enum CertificateKeyType {
+  CERTIFICATE_KEY_TYPE_UNSPECIFIED = 0;
+  CERTIFICATE_KEY_TYPE_ECDSA_P256 = 1;
+  CERTIFICATE_KEY_TYPE_RSA_2048 = 2;
+}
+
+// PublishRequest is "this host, this upstream". Every boolean is named so
+// that false is the default.
+message PublishRequest {
+  // "app.example.com"; no wildcard.
+  string host = 1;
+  // One instance, e.g. "http://10.0.0.12:8080". Ignored when
+  // upstream_targets, discovery_url or existing_service_id is set.
+  string upstream_url = 2;
+  // Default "/".
+  string path_prefix = 3;
+  PublishProfile profile = 4;
+  // Unspecified means AUTO here.
+  CertificateSource certificate_source = 5;
+  string existing_certificate_id = 6;
+  // True leaves the DNS record to the operator even when the gateway could
+  // create it.
+  bool skip_dns_record = 7;
+  // True makes the record DNS-only (grey cloud) instead of proxied.
+  bool dns_only = 8;
+  // The record's target; default the gateway's detected public address.
+  string public_address = 9;
+  // True lets any source reach a proxied route; by default it accepts only
+  // Cloudflare's origin-pull client certificate.
+  bool allow_any_source = 10;
+  // Default: every HTTPS entrypoint listening on port 443.
+  repeated string entrypoint_ids = 11;
+  // Empty checks that each instance's port answers.
+  string health_check_path = 12;
+  TlsVersionPolicy tls_versions = 13;
+  CertificateKeyType key_type = 14;
+  // Reuse this service unchanged.
+  string existing_service_id = 15;
+  // "http" (default), "https", "h2c" (gRPC) or "h2" (gRPC over TLS).
+  string upstream_protocol = 16;
+  // A cluster: one target per instance.
+  repeated Target upstream_targets = 17;
+  // Or a registry: "dns:...", "consul:...", ...
+  string discovery_url = 18;
+  // "round_robin" (default), "least_conn", "weighted_round_robin",
+  // "intelligent".
+  string load_balancer_policy = 19;
+  // gRPC only: true serves native gRPC only, without translating gRPC-Web
+  // from browsers.
+  bool grpc_web_disabled = 20;
+  // Origins allowed to call over gRPC-Web, besides https://<host>.
+  repeated string grpc_web_origins = 21;
+  // The service's name; default derived from the host.
+  string service_name = 22;
+}
+
+// PublishStep is one object a publish creates, reuses or skips.
+message PublishStep {
+  // "certificate", "service", "middleware", "tls_option", "zone_setting",
+  // "route", "dns_record".
+  string kind = 1;
+  // "create", "reuse" or "skip".
+  string action = 2;
+  string name = 3;
+  // Why, in one sentence.
+  string detail = 4;
+  // Set in a result: the object's id.
+  string id = 5;
+  // Set in a result: "done", "failed", "rolled_back" or "rollback_failed".
+  string outcome = 6;
+  string error = 7;
+}
+
+message PublishPlan {
+  ZoneDetection zone = 1;
+  // What AUTO resolved to.
+  CertificateSource certificate_source = 2;
+  repeated PublishStep steps = 3;
+  repeated string warnings = 4;
+  // Non-empty: Publish refuses.
+  repeated string blockers = 5;
+  // Publish refuses when the plan it computes has a different hash.
+  string plan_hash = 6;
+}
+
+message PlanPublishRequest {
+  PublishRequest request = 1;
+}
+
+message ApplyPublishRequest {
+  PublishRequest request = 1;
+  // From the plan the operator reviewed.
+  string plan_hash = 2;
+}
+
+message PublishResult {
+  bool ok = 1;
+  repeated PublishStep steps = 2;
+  // True when a step failed and what had been created was undone.
+  bool rolled_back = 3;
+  // Why it failed, in words that carry no credential.
+  string error = 4;
+  string route_id = 5;
+  string service_id = 6;
+  // https://<host><path>
+  string url = 7;
+}
+
+// ManagedCertificate is a certificate the gateway obtained and renews
+// itself (ADR 0115, section 6). It never carries the key.
+message ManagedCertificate {
+  string id = 1;
+  repeated string hosts = 2;
+  // "cloudflare_origin_ca" or "acme_dns01".
+  string issuer = 3;
+  // "ecdsa-p256" or "rsa-2048".
+  string key_type = 4;
+  // RFC 3339.
+  string not_after = 5;
+  string renew_after = 6;
+  // "" unless the last renewal failed, and "" again once one succeeds.
+  string last_error = 7;
+  string last_attempt_at = 8;
+  // The id of its entry in the global certificates, which routes name.
+  string certificate_id = 9;
+}
+
+message ListManagedCertificatesRequest {
+  // From 0.
+  int32 page = 1;
+  // At most 100.
+  int32 page_size = 2;
+}
+
+message ListManagedCertificatesResponse {
+  repeated ManagedCertificate certificates = 1;
+  int32 total_count = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+}
+
