@@ -127,7 +127,7 @@ func (s *Service) applyMutualTLS(ctx context.Context, r *run) error {
 	if err := s.d.MutualTLS(ctx, r.res.GetServiceId()); err != nil {
 		return stepError("turning on mutual TLS", err)
 	}
-	r.done(kindMutualTLS, r.p.s.serviceNm, r.res.GetServiceId(), func(context.Context) error { return nil })
+	r.done(kindMutualTLS, "Mutual TLS to "+r.p.s.serviceNm, r.res.GetServiceId(), func(context.Context) error { return nil })
 	return nil
 }
 

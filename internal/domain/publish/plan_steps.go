@@ -132,7 +132,7 @@ func (s *Service) planMutualTLS(p *plan) {
 		p.block("Mutual TLS needs a list of instances, because each is issued a certificate for its own address; " +
 			"instances found through a registry are not known in advance.")
 	default:
-		p.step(kindMutualTLS, actionCreate, p.s.serviceNm, "The gateway presents its own certificate to each instance "+
+		p.step(kindMutualTLS, actionCreate, "Mutual TLS to "+p.s.serviceNm, "The gateway presents its own certificate to each instance "+
 			"and checks theirs; issue each instance its certificate on the Services page.")
 	}
 }

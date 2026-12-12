@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-import { Fragment, useCallback, useState } from 'react'
+import { Fragment, Suspense, lazy, useCallback, useState } from 'react'
 import { Card, Text, Stack, Group, Button,  Table, ActionIcon, Badge, TextInput, Center, Box, Menu, Tooltip, Paper, SimpleGrid, Pagination, Skeleton } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconPlus, IconServer, IconSearch, IconDotsVertical, IconEdit, IconTrash, IconExternalLink, IconActivity, IconChevronDown, IconChevronRight, IconRocket } from '@tabler/icons-react'
+import { IconPlus, IconServer, IconSearch, IconDotsVertical, IconEdit, IconTrash, IconExternalLink, IconActivity, IconChevronDown, IconChevronRight, IconRocket, IconShieldLock } from '@tabler/icons-react'
 import { useServices, apiFetch, getApiErrorMessage } from '../hooks/useGateon'
 import { usePermissions } from '../hooks/usePermissions'
 import { useIsMobile } from '../hooks/useMobile'
@@ -18,7 +18,14 @@ import { FloatingAction, FormDrawer, PageHeader, useCreateFromLink } from "../co
 import { StatusChip, circuitState, ratioState } from "../components/status";
 import { useAllRouteStats } from "../hooks/useRouteStats";
 import { CircuitEvents } from "../components/Services/CircuitEvents";
-import type { TargetStats } from "../types/gateon";
+import type { Service, TargetStats } from "../types/gateon";
+
+// A TCP or UDP service forwards bytes and has no backend TLS to add mutual TLS to.
+const isL4Service = (s: Service) => s.backendType === 'tcp' || s.backendType === 'udp'
+
+// Opened from one menu item, so it loads then rather than with the page.
+const ServiceMutualTLS = lazy(() => import("../components/Services/ServiceMutualTLS").then((m) => ({ default: m.ServiceMutualTLS })));
+
 
 export default function ServicesPage() {
   const { canWrite } = usePermissions()
@@ -83,6 +90,7 @@ export default function ServicesPage() {
 
   const [editingService, setEditingService] = useState<any>(null)
   const [canaryService, setCanaryService] = useState<any>(null)
+  const [mtlsService, setMtlsService] = useState<Service | null>(null)
 
   const handleEdit = (service: any) => {
     setEditingService(service)
@@ -204,6 +212,7 @@ export default function ServicesPage() {
                               <Menu.Dropdown>
                                 <Menu.Item leftSection={<IconEdit size={14} />} onClick={() => handleEdit(s)}>Edit</Menu.Item>
                                 <Menu.Item leftSection={<IconRocket size={14} />} color="brand" onClick={() => handleCanary(s)}>Canary Deployment</Menu.Item>
+                                {!isL4Service(s) && <Menu.Item leftSection={<IconShieldLock size={14} />} onClick={() => setMtlsService(s)}>Mutual TLS</Menu.Item>}
                                 <Menu.Divider />
                                 <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => setPendingDelete(s)}>Delete</Menu.Item>
                               </Menu.Dropdown>
@@ -327,6 +336,7 @@ export default function ServicesPage() {
                                 <Menu.Label>Actions</Menu.Label>
                                 <Menu.Item leftSection={<IconEdit size={14} />} onClick={() => handleEdit(s)}>Edit</Menu.Item>
                                 <Menu.Item leftSection={<IconRocket size={14} />} color="brand" onClick={() => handleCanary(s)}>Canary Deployment</Menu.Item>
+                                {!isL4Service(s) && <Menu.Item leftSection={<IconShieldLock size={14} />} onClick={() => setMtlsService(s)}>Mutual TLS</Menu.Item>}
                                 <Menu.Divider />
                                 <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => setPendingDelete(s)}>Delete</Menu.Item>
                               </Menu.Dropdown>
@@ -399,6 +409,19 @@ export default function ServicesPage() {
           onSuccess={close} 
           initialData={editingService}
         />
+      </FormDrawer>
+
+      <FormDrawer
+        opened={mtlsService !== null}
+        onClose={() => setMtlsService(null)}
+        title={mtlsService ? `Mutual TLS: ${mtlsService.name || mtlsService.id}` : 'Mutual TLS'}
+        width="wide"
+      >
+        {mtlsService && (
+          <Suspense fallback={<Skeleton height={160} radius="md" />}>
+            <ServiceMutualTLS service={mtlsService} canWrite={canWrite} />
+          </Suspense>
+        )}
       </FormDrawer>
 
       <FormDrawer
