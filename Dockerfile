@@ -31,8 +31,10 @@ RUN bun run build
 
 # ---- Stage 2: builder -------------------------------------------------------
 # bookworm + clang/llvm/libbpf lets `go generate` compile the XDP program so the
-# Linux build (manager_linux.go) links the bpf2go loader. Pin to go.mod's Go.
-FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS builder
+# Linux build (manager_linux.go) links the bpf2go loader. Pinned to go.mod's
+# exact Go, not the minor tag: the base image sets GOTOOLCHAIN=local, so a
+# golang:1.27 that still resolves to an older patch than go.mod fails the build.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS builder
 # nodejs is here for `buf generate` below: the TypeScript stubs are produced by
 # protoc-gen-es / protoc-gen-connect-es, which are node scripts under
 # ui/node_modules/.bin (`#!/usr/bin/env node`). Without node on PATH `buf
