@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -15,9 +16,11 @@ import (
 	"github.com/gsoultan/gateon/internal/domain/service"
 	"github.com/gsoultan/gateon/internal/request"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func registerServiceHandlers(mux *http.ServeMux, apiService *api.ApiService, d *Deps) {
+	registerServiceMTLSHandlers(mux, apiService)
 	mux.HandleFunc("GET /v1/services", func(w http.ResponseWriter, r *http.Request) {
 		if !RequirePermission(w, r, auth.ActionRead, auth.ResourceServices) {
 			return
@@ -114,4 +117,62 @@ func registerServiceHandlers(mux *http.ServeMux, apiService *api.ApiService, d *
 		}
 		WriteProtoResponse(w, http.StatusOK, resp)
 	})
+}
+
+// ServiceMTLSAPI is mutual TLS to services (ADR 0115, phase 2): the same
+// methods the RPCs call, so REST is held to the same checks.
+type ServiceMTLSAPI interface {
+	SetServiceMutualTLS(ctx context.Context, req *gateonv1.SetServiceMutualTLSRequest) (*gateonv1.SetServiceMutualTLSResponse, error)
+	IssueServiceInstanceCertificate(ctx context.Context, req *gateonv1.IssueServiceInstanceCertificateRequest) (*gateonv1.IssueServiceInstanceCertificateResponse, error)
+	RevokeServiceInstanceCertificate(ctx context.Context, req *gateonv1.RevokeServiceInstanceCertificateRequest) (*gateonv1.RevokeServiceInstanceCertificateResponse, error)
+	ListServiceInstanceCertificates(ctx context.Context, req *gateonv1.ListServiceInstanceCertificatesRequest) (*gateonv1.ListServiceInstanceCertificatesResponse, error)
+}
+
+// registerServiceMTLSHandlers serves mutual TLS to services. The gate here
+// is the one on gRPC; the service method checks the rest.
+func registerServiceMTLSHandlers(mux *http.ServeMux, svc ServiceMTLSAPI) {
+	mux.HandleFunc("PUT /v1/services/{id}/mtls", func(w http.ResponseWriter, r *http.Request) {
+		var req gateonv1.SetServiceMutualTLSRequest
+		if !RequirePermission(w, r, auth.ActionWrite, auth.ResourceServices) || !DecodeProtoRequest(w, r, &req) {
+			return
+		}
+		req.ServiceId = r.PathValue("id")
+		res, err := svc.SetServiceMutualTLS(r.Context(), &req)
+		writeResult(w, res, err)
+	})
+	mux.HandleFunc("GET /v1/services/{id}/certificates", func(w http.ResponseWriter, r *http.Request) {
+		if !RequirePermission(w, r, auth.ActionRead, auth.ResourceServices) {
+			return
+		}
+		page, pageSize, _ := ParsePagination(r)
+		req := &gateonv1.ListServiceInstanceCertificatesRequest{ServiceId: r.PathValue("id"), Page: page, PageSize: pageSize}
+		res, err := svc.ListServiceInstanceCertificates(r.Context(), req)
+		writeResult(w, res, err)
+	})
+	mux.HandleFunc("POST /v1/services/{id}/certificates", func(w http.ResponseWriter, r *http.Request) {
+		var req gateonv1.IssueServiceInstanceCertificateRequest
+		if !RequirePermission(w, r, auth.ActionWrite, auth.ResourceServices) || !DecodeProtoRequest(w, r, &req) {
+			return
+		}
+		req.ServiceId = r.PathValue("id")
+		res, err := svc.IssueServiceInstanceCertificate(r.Context(), &req)
+		writeResult(w, res, err)
+	})
+	mux.HandleFunc("DELETE /v1/services/{id}/certificates/{serial}", func(w http.ResponseWriter, r *http.Request) {
+		if !RequirePermission(w, r, auth.ActionWrite, auth.ResourceServices) {
+			return
+		}
+		req := &gateonv1.RevokeServiceInstanceCertificateRequest{ServiceId: r.PathValue("id"), Serial: r.PathValue("serial")}
+		res, err := svc.RevokeServiceInstanceCertificate(r.Context(), req)
+		writeResult(w, res, err)
+	})
+}
+
+// writeResult writes res, or the refusal err.
+func writeResult(w http.ResponseWriter, res proto.Message, err error) {
+	if err != nil {
+		writeServiceRefusal(w, err)
+		return
+	}
+	WriteProtoResponse(w, http.StatusOK, res)
 }

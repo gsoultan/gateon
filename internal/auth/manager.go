@@ -28,6 +28,7 @@ import (
 	"github.com/gsoultan/gateon/internal/db/stormdb"
 	"github.com/gsoultan/gateon/internal/logger"
 	"github.com/gsoultan/gateon/internal/managedcert"
+	"github.com/gsoultan/gateon/internal/servicetrust"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
@@ -72,6 +73,7 @@ type Manager struct {
 	// tokens holds the scrape credentials (ADR 0050).
 	tokens *apitoken.Store
 	certs  *managedcert.Store
+	trust  *servicetrust.Trust
 
 	// now is the clock TOTP codes are checked against; time.Now but in tests.
 	now func() time.Time
@@ -119,6 +121,7 @@ func NewManager(databaseURL, symmetricKey string, l logger.Logger) (*Manager, er
 		storm:           storm,
 		tokens:          apitoken.NewStore(storm),
 		certs:           managedcert.NewStore(storm),
+		trust:           servicetrust.New(storm),
 		now:             time.Now,
 	}
 	m.keys.Store(keys)
@@ -417,6 +420,11 @@ func (m *Manager) APITokens() *apitoken.Store {
 // itself (ADR 0115).
 func (m *Manager) ManagedCertificates() *managedcert.Store {
 	return m.certs
+}
+
+// ServiceTrust is the CA for mutual TLS to services (ADR 0115, phase 2).
+func (m *Manager) ServiceTrust() *servicetrust.Trust {
+	return m.trust
 }
 
 // owedSecondFactor answers a correct password on an account that still owes a

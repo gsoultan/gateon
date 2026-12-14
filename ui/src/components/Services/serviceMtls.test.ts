@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+import { expect, test } from "bun:test";
+import { create } from "@bufbuild/protobuf";
+import { ServiceInstanceCertificateSchema } from "../../services/gen/gateon/v1/service_pb";
+import { GATEWAY_URI, fileStem, goSnippet, hostPort, instanceRows, nginxSnippet, shortFingerprint } from "./serviceMtls";
+
+const cert = (instance: string, serial: string, revokedAt = "") =>
+  create(ServiceInstanceCertificateSchema, { instance, serial, revokedAt });
+
+test("targets are read as the gateway issues certificates for them", () => {
+  expect(hostPort("https://10.0.0.12:8080")).toEqual({ host: "10.0.0.12", port: "8080" });
+  expect(hostPort("h2://[fd00::1]:9000")).toEqual({ host: "fd00::1", port: "9000" });
+  expect(hostPort("app.internal:443")).toEqual({ host: "app.internal", port: "443" });
+  expect(hostPort("")).toBeNull();
+});
+
+test("each instance shows its newest certificate that is not revoked", () => {
+  const rows = instanceRows(
+    ["https://10.0.0.12:8080", "https://10.0.0.12:8081", "https://10.0.0.13:8080"],
+    [cert("10.0.0.12", "c", "2026-12-12T00:00:00Z"), cert("10.0.0.12", "b"), cert("10.0.0.12", "a")],
+  );
+  expect(rows.map((r) => r.host)).toEqual(["10.0.0.12", "10.0.0.13"]);
+  expect(rows[0].current?.serial).toBe("b");
+  expect(rows[1].current).toBeUndefined();
+});
+
+test("file names and fingerprints are safe to show and save", () => {
+  expect(fileStem("fd00::1")).toBe("fd00-1");
+  expect(fileStem("../etc/passwd")).toBe("etc-passwd");
+  expect(shortFingerprint("0123456789abcdef0123")).toBe("0123 4567 89ab cdef");
+});
+
+test("the install snippets name the instance's files and accept only the gateway", () => {
+  expect(nginxSnippet("10.0.0.12", "8080")).toContain("listen 8080 ssl;");
+  expect(nginxSnippet("10.0.0.12", "8080")).toContain("ssl_verify_client      on;");
+  const go = goSnippet("10.0.0.12", "8080");
+  expect(go).toContain(GATEWAY_URI);
+  expect(go).toContain('ListenAndServeTLS("10.0.0.12.crt", "10.0.0.12.key")');
+  expect(go).toContain("RequireAndVerifyClientCert");
+});

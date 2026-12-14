@@ -124,3 +124,82 @@ enum HealthCheckType {
   HEALTH_CHECK_TYPE_TCP = 3;
   HEALTH_CHECK_TYPE_CUSTOM = 4;
 }
+
+// Mutual TLS to services (ADR 0115, phase 2). The gateway runs a small CA of
+// its own: it signs the certificate the gateway presents to a service, and a
+// certificate for each of the service's instances, which the gateway checks
+// against the same CA and its revocation list. The CA's key never leaves the
+// gateway's database, where it is stored encrypted.
+
+message SetServiceMutualTLSRequest {
+  string service_id = 1;
+  // true: present the gateway's certificate, check each instance against
+  // the service CA, and switch http and h2c targets to https and h2.
+  // false: stop presenting it; instances are still checked against the CA,
+  // and targets keep their scheme.
+  bool enabled = 2;
+}
+
+message SetServiceMutualTLSResponse {
+  Service service = 1;
+  // The CA certificate each instance installs to check the gateway. Public.
+  string ca_certificate_pem = 2;
+}
+
+// One certificate issued to one instance. Never carries the key.
+message ServiceInstanceCertificate {
+  // Hexadecimal.
+  string serial = 1;
+  string service_id = 2;
+  // The instance's address as given: an IP address or host name, with or
+  // without a port.
+  string instance = 3;
+  // SHA-256 of the DER certificate, lowercase hexadecimal.
+  string fingerprint = 4;
+  // RFC 3339.
+  string not_after = 5;
+  string issued_at = 6;
+  string issued_by = 7;
+  // "" unless revoked.
+  string revoked_at = 8;
+}
+
+message IssueServiceInstanceCertificateRequest {
+  string service_id = 1;
+  // One of the service's targets' addresses.
+  string instance = 2;
+}
+
+message IssueServiceInstanceCertificateResponse {
+  ServiceInstanceCertificate certificate = 1;
+  string certificate_pem = 2;
+  // The only copy: the gateway does not keep it.
+  string private_key_pem = 3;
+  string ca_certificate_pem = 4;
+}
+
+message RevokeServiceInstanceCertificateRequest {
+  string service_id = 1;
+  string serial = 2;
+}
+
+message RevokeServiceInstanceCertificateResponse {
+  ServiceInstanceCertificate certificate = 1;
+}
+
+message ListServiceInstanceCertificatesRequest {
+  string service_id = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+}
+
+message ListServiceInstanceCertificatesResponse {
+  repeated ServiceInstanceCertificate certificates = 1;
+  int32 total_count = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+  // Whether the service presents the gateway's certificate now.
+  bool mutual_tls = 5;
+  // "" until the CA exists.
+  string ca_certificate_pem = 6;
+}

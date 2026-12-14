@@ -1770,6 +1770,40 @@ func init() {
 		}
 		return nil
 	})
+	Register(76, "service_ca", func(db *sql.DB, dialect Dialect) error {
+		bigint := "BIGINT"
+		if dialect.Driver == DriverSQLite {
+			bigint = "INTEGER"
+		}
+		stmts := []string{`CREATE TABLE IF NOT EXISTS service_ca (
+			id TEXT PRIMARY KEY,
+			cert_pem TEXT NOT NULL,
+			key_pem TEXT NOT NULL,
+			crl_pem TEXT NOT NULL DEFAULT '',
+			crl_number ` + bigint + ` NOT NULL DEFAULT 0,
+			crl_next_update TIMESTAMP,
+			created_at TIMESTAMP NOT NULL,
+			updated_at TIMESTAMP NOT NULL
+		)`,
+			`CREATE TABLE IF NOT EXISTS service_instance_certificates (
+			serial TEXT PRIMARY KEY,
+			service_id TEXT NOT NULL,
+			instance TEXT NOT NULL,
+			fingerprint TEXT NOT NULL,
+			not_after TIMESTAMP NOT NULL,
+			issued_at TIMESTAMP NOT NULL,
+			issued_by TEXT NOT NULL DEFAULT '',
+			revoked_at TIMESTAMP
+		)`,
+			`CREATE INDEX IF NOT EXISTS idx_service_instance_certificates_service ON service_instance_certificates(service_id)`,
+		}
+		for _, q := range stmts {
+			if _, err := db.Exec(q); err != nil {
+				return fmt.Errorf("create service CA tables: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // stormSQLiteTime is how storm's SQLite code stores an instant: UTC, fixed

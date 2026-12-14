@@ -45,6 +45,7 @@ export type PublishForm = {
   healthCheckPath: string;
   serviceName: string;
   loadBalancerPolicy: string;
+  mutualTls: boolean;
 };
 
 export const EMPTY_FORM: PublishForm = {
@@ -65,6 +66,7 @@ export const EMPTY_FORM: PublishForm = {
   healthCheckPath: "",
   serviceName: "",
   loadBalancerPolicy: "round_robin",
+  mutualTls: false,
 };
 
 /** The host as the gateway will read it: no scheme, path, port or trailing dot. */
@@ -123,5 +125,6 @@ export function toPublishRequest(f: PublishForm): PublishRequestInit {
   req.healthCheckPath = f.healthCheckPath.trim();
   req.serviceName = f.serviceName.trim();
   req.loadBalancerPolicy = f.loadBalancerPolicy;
+  req.mutualTls = f.mutualTls;
   return req;
 }

@@ -49,5 +49,5 @@ func (m *ManagedCertificate) Schema(t *storm.Table) {
 	t.Col(&m.LastAttemptAt).WithoutTimeZone()
 	t.Col(&m.CreatedAt).WithoutTimeZone()
 	t.Col(&m.UpdatedAt).WithoutTimeZone()
-	t.Index(&m.RenewAfter)
+	t.Index(&m.RenewAfter).Named("idx_managed_certificates_renew_after")
 }

@@ -28,6 +28,9 @@ type Issuer string
 const (
 	IssuerCloudflareOriginCA Issuer = "cloudflare_origin_ca"
 	IssuerACMEDNS01          Issuer = "acme_dns01"
+	// IssuerGateonServiceClient is the gateway's own client certificate for
+	// mutual TLS to services, signed by its service CA (ADR 0115, phase 2).
+	IssuerGateonServiceClient Issuer = "gateon_service_client"
 )
 
 // MaxPageSize bounds one List page.
@@ -113,6 +116,32 @@ func (s *Store) Add(ctx context.Context, c Certificate) (Certificate, error) {
 		return Certificate{}, err
 	}
 	if err := s.rows.insert(ctx, &rec); err != nil {
+		return Certificate{}, fmt.Errorf("store managed certificate: %w", err)
+	}
+	return c, nil
+}
+
+// AddOnce stores c under its own id, c.ID, unless that id is already
+// stored, and returns what the table holds. It is for a certificate there
+// is exactly one of: two replicas adding it at once both insert the same
+// id, and the loser reads the winner's.
+func (s *Store) AddOnce(ctx context.Context, c Certificate) (Certificate, error) {
+	if c.ID == "" {
+		return Certificate{}, errors.New("AddOnce needs the certificate's id")
+	}
+	if got, err := s.Get(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+		return got, err
+	}
+	now := s.now().UTC()
+	c.CreatedAt, c.UpdatedAt = now, now
+	rec, err := recordOf(&c)
+	if err != nil {
+		return Certificate{}, err
+	}
+	if err := s.rows.insert(ctx, &rec); err != nil {
+		if got, gerr := s.Get(ctx, c.ID); gerr == nil {
+			return got, nil
+		}
 		return Certificate{}, fmt.Errorf("store managed certificate: %w", err)
 	}
 	return c, nil
