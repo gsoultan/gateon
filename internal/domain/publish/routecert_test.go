@@ -8,6 +8,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/gsoultan/gateon/internal/managedcert"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -54,7 +55,8 @@ func TestAutoRouteOffCloudflareUsesLetsEncrypt(t *testing.T) {
 }
 
 // TestAutoRouteOnADNSOnlyRecordUsesLetsEncrypt: browsers reach the gateway
-// directly, and do not trust the Origin CA.
+// directly, and do not trust the Origin CA, so the certificate is Let's
+// Encrypt's, obtained over DNS-01 because the token can act on the zone.
 func TestAutoRouteOnADNSOnlyRecordUsesLetsEncrypt(t *testing.T) {
 	e := newEnv(t, true)
 	e.zone.records["r1"] = cfRecord("app.example.com", "203.0.113.4", false)
@@ -62,8 +64,24 @@ func TestAutoRouteOnADNSOnlyRecordUsesLetsEncrypt(t *testing.T) {
 	if _, err := e.svc.PrepareRouteCertificate(context.Background(), rt); err != nil {
 		t.Fatal(err)
 	}
-	if !rt.GetTls().GetAcmeEnabled() || e.issuer.issued != 0 {
-		t.Fatalf("route tls %+v, issued %d", rt.GetTls(), e.issuer.issued)
+	if rt.GetTls().GetAcmeEnabled() || len(e.issuer.issuers) != 1 || e.issuer.issuers[0] != managedcert.IssuerACMEDNS01 {
+		t.Fatalf("route tls %+v, issued by %v", rt.GetTls(), e.issuer.issuers)
+	}
+}
+
+// TestARouteMovedFromHTTP01ToDNS01GetsItsCertificate: a route already on
+// HTTP-01 is not "covered" when the operator asks for DNS-01; that was the
+// shortcut for an unchanged save, and it would have kept the old source.
+func TestARouteMovedFromHTTP01ToDNS01GetsItsCertificate(t *testing.T) {
+	e := newEnv(t, true)
+	rt := autoRoute("app.example.com")
+	rt.Tls.AcmeEnabled = true
+	rt.Tls.CertificateSource = gateonv1.CertificateSource_CERTIFICATE_SOURCE_ACME_DNS01_CLOUDFLARE
+	if _, err := e.svc.PrepareRouteCertificate(context.Background(), rt); err != nil {
+		t.Fatal(err)
+	}
+	if rt.GetTls().GetAcmeEnabled() || len(e.issuer.issuers) != 1 || e.issuer.issuers[0] != managedcert.IssuerACMEDNS01 {
+		t.Fatalf("route tls %+v, issued by %v", rt.GetTls(), e.issuer.issuers)
 	}
 }
 

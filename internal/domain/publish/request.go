@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gsoultan/gateon/internal/cloudflare"
+	"github.com/gsoultan/gateon/internal/managedcert"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -229,7 +230,7 @@ func normalizeGRPC(s *spec) error {
 
 func keyTypeOf(k gateonv1.CertificateKeyType) string {
 	if k == gateonv1.CertificateKeyType_CERTIFICATE_KEY_TYPE_RSA_2048 {
-		return "rsa-2048"
+		return managedcert.KeyRSA2048
 	}
 	return "ecdsa-p256"
 }

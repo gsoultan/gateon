@@ -119,7 +119,11 @@ func (s *ApiService) publisher() *publish.Service {
 			Routes: s.routeService(), Services: s.serviceService(), Middlewares: s.middlewareService(),
 			TLSOptions: s.tlsOptionService(), Globals: s.Globals, Entrypoints: s.EntryPoints,
 			Zones: publish.ZoneDetector{Cloudflare: cf}, Cloudflare: cf, Certs: certs,
-			Issuer: managedcert.OriginCAIssuer{Cloudflare: cf}, CertDir: managedcert.Dir(),
+			Issuer: managedcert.ByIssuer{
+				managedcert.IssuerCloudflareOriginCA: managedcert.OriginCAIssuer{Cloudflare: cf},
+				managedcert.IssuerACMEDNS01:          managedcert.ACMEDNS01Issuer{Cloudflare: cf, Account: s.acmeAccount()},
+			},
+			CertDir:       managedcert.Dir(),
 			PublicAddress: getPublicIP, InvalidateTLS: s.invalidator().InvalidateTLS, WarmACME: s.warmACME,
 			MutualTLS: func(ctx context.Context, serviceID string) error {
 				_, _, err := s.serviceMTLS().Enable(ctx, serviceID)
@@ -258,6 +262,14 @@ func publishStatus(err error) error {
 	default:
 		return status.Error(codes.Internal, "publishing failed: "+err.Error())
 	}
+}
+
+// acmeAccount is the gateway's ACME account, from the TLS manager.
+func (s *ApiService) acmeAccount() func(context.Context) (managedcert.ACMEAccount, error) {
+	return managedcert.AccountFrom(func() managedcert.AccountSource {
+		m, _ := s.TLSManager.(managedcert.AccountSource)
+		return m
+	})
 }
 
 // warmACME obtains host's Let's Encrypt certificate now, through the same

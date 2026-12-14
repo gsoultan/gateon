@@ -67,8 +67,9 @@ export function CloudflareSettingsCard({ config, onChange, disabled: formDisable
           <Stack gap={2}>
             <Title order={3}>Cloudflare</Title>
             <Text size="sm" c="dimmed">
-              When an app you publish is on Cloudflare, Gateon uses this token to issue its Cloudflare Origin CA
-              certificate and create its DNS record. Without one, Gateon uses Let's Encrypt.
+              When an app you publish is on Cloudflare, Gateon uses this token to issue its certificate (Cloudflare
+              Origin CA when proxied, Let's Encrypt over DNS-01 when DNS only) and create its DNS record. Without one,
+              Gateon uses Let's Encrypt over HTTP-01, which needs port 80 to reach this gateway.
             </Text>
           </Stack>
         </Group>

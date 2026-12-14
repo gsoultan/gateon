@@ -180,7 +180,9 @@ export type RouteTLSConfig = {
   /**
    * AUTO obtains a certificate for the rule's host when the route is saved:
    * Cloudflare Origin CA when the host is proxied through Cloudflare, Let's
-   * Encrypt otherwise (ADR 0115). The gateway sends and accepts the number.
+   * Encrypt over DNS-01 on any other record in a Cloudflare zone the token can
+   * act on, and over HTTP-01 elsewhere (ADR 0115). The gateway sends and
+   * accepts the number.
    */
   certificateSource?: CertificateSourceValue;
 };

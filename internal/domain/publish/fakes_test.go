@@ -157,6 +157,7 @@ func (f fakeEntrypoints) List(context.Context) []*gateonv1.EntryPoint { return f
 type fakeIssuer struct {
 	mu      sync.Mutex
 	issued  int
+	issuers []managedcert.Issuer
 	revoked []string
 	fail    bool
 }
@@ -168,7 +169,11 @@ func (f *fakeIssuer) Issue(_ context.Context, c managedcert.Certificate) (manage
 		return c, errors.New("cloudflare: rate limited")
 	}
 	f.issued++
-	c.Issuer, c.CertPEM, c.KeyPEM, c.ProviderCertID = managedcert.IssuerCloudflareOriginCA, "CERT", "KEY", "cf-cert-1"
+	f.issuers = append(f.issuers, c.Issuer)
+	c.CertPEM, c.KeyPEM, c.ProviderCertID = "CERT", "KEY", ""
+	if c.Issuer == managedcert.IssuerCloudflareOriginCA {
+		c.ProviderCertID = "cf-cert-1"
+	}
 	return c, nil
 }
 

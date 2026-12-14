@@ -12,4 +12,4 @@ export const ACME_CHALLENGE_TYPES = [
 ];
 
 export const ACME_CHALLENGE_NOTE =
-  "Wildcard certificates need DNS-01, which this gateway does not support; issue them elsewhere and upload them.";
+  "These settings cover HTTP-01 and TLS-ALPN-01. A route's Automatic certificate on a Cloudflare zone uses DNS-01 for its exact host; wildcard certificates are not obtained, so issue them elsewhere and upload them.";

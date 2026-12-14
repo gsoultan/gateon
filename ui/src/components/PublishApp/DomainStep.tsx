@@ -57,7 +57,7 @@ export function DomainStep({ form, set }: StepProps) {
         label="Certificate"
         description={
           form.certificate === "auto"
-            ? "On Cloudflare and proxied: a Cloudflare Origin CA certificate. Otherwise: Let's Encrypt."
+            ? "On Cloudflare: Cloudflare Origin CA when proxied, Let's Encrypt over DNS-01 when DNS only. Elsewhere: Let's Encrypt over HTTP-01."
             : "Let's Encrypt over HTTP-01; port 80 must reach this gateway."
         }
       >

@@ -93,6 +93,13 @@ func newCertRenewer(ctx context.Context, s *Server) *managedcert.Renewer {
 			managedcert.IssuerCloudflareOriginCA: managedcert.OriginCAIssuer{Cloudflare: func() *cloudflare.Client {
 				return cloudflare.FromConfig(s.GlobalStore.Get(ctx).GetCloudflare())
 			}},
+			managedcert.IssuerACMEDNS01: managedcert.ACMEDNS01Issuer{
+				Cloudflare: func() *cloudflare.Client { return cloudflare.FromConfig(s.GlobalStore.Get(ctx).GetCloudflare()) },
+				Account: managedcert.AccountFrom(func() managedcert.AccountSource {
+					m, _ := s.TLSManager.(managedcert.AccountSource)
+					return m
+				}),
+			},
 			managedcert.IssuerGateonServiceClient: servicetrust.ClientIssuer{Trust: func() *servicetrust.Trust {
 				return serviceTrust(s)
 			}},

@@ -6,6 +6,10 @@ package tls
 import (
 	"cmp"
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -616,4 +620,70 @@ func (m *Manager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, 
 		return nil, err
 	}
 	return certManager.GetCertificate(hello)
+}
+
+// acmeAccountKeyName is where autocert keeps the account key in its cache;
+// the DNS-01 issuer reads and writes the same entry, so the gateway has one
+// ACME account, shared by its HTTP-01 and DNS-01 certificates and, through a
+// shared cache, by every replica.
+const acmeAccountKeyName = "acme_account+key"
+
+// ACMEClient returns an ACME client for the gateway's account, against the
+// configured CA, and the account's contact address. The account key is
+// created and cached the first time either issuer needs it.
+func (m *Manager) ACMEClient(ctx context.Context) (*acme.Client, string, error) {
+	am, err := m.acmeManager()
+	if err != nil {
+		return nil, "", err
+	}
+	key, err := acmeAccountKey(ctx, am.Cache)
+	if err != nil {
+		return nil, "", err
+	}
+	return &acme.Client{Key: key, DirectoryURL: am.Client.DirectoryURL, HTTPClient: am.Client.HTTPClient}, am.Email, nil
+}
+
+func acmeAccountKey(ctx context.Context, cache autocert.Cache) (crypto.Signer, error) {
+	data, err := cache.Get(ctx, acmeAccountKeyName)
+	if err == nil {
+		return parseAccountKey(data)
+	}
+	if !errors.Is(err, autocert.ErrCacheMiss) {
+		return nil, fmt.Errorf("read the ACME account key: %w", err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate the ACME account key: %w", err)
+	}
+	der, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return nil, err
+	}
+	if err := cache.Put(ctx, acmeAccountKeyName, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der})); err != nil {
+		return nil, fmt.Errorf("store the ACME account key: %w", err)
+	}
+	return key, nil
+}
+
+// parseAccountKey reads the key autocert wrote: EC or PKCS #1 RSA, or PKCS #8.
+func parseAccountKey(data []byte) (crypto.Signer, error) {
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, errors.New("the cached ACME account key is not PEM")
+	}
+	switch block.Type {
+	case "EC PRIVATE KEY":
+		return x509.ParseECPrivateKey(block.Bytes)
+	case "RSA PRIVATE KEY":
+		return x509.ParsePKCS1PrivateKey(block.Bytes)
+	}
+	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse the cached ACME account key: %w", err)
+	}
+	s, ok := k.(crypto.Signer)
+	if !ok {
+		return nil, errors.New("the cached ACME account key cannot sign")
+	}
+	return s, nil
 }
