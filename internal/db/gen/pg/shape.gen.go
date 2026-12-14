@@ -46,3 +46,35 @@ func _assertManagedCertificateShape(m m0.ManagedCertificate) {
 		m.UpdatedAt,
 	}
 }
+
+// _assertServiceCAShape fails to compile if m0.ServiceCA gains, loses, renames or
+// reorders a field. Regenerate: `storm generate`.
+func _assertServiceCAShape(m m0.ServiceCA) {
+	type shape m0.ServiceCA
+	_ = shape{
+		m.ID,
+		m.CertPEM,
+		m.KeyPEM,
+		m.CRLPEM,
+		m.CRLNumber,
+		m.CRLNextUpdate,
+		m.CreatedAt,
+		m.UpdatedAt,
+	}
+}
+
+// _assertServiceInstanceCertificateShape fails to compile if m0.ServiceInstanceCertificate gains, loses, renames or
+// reorders a field. Regenerate: `storm generate`.
+func _assertServiceInstanceCertificateShape(m m0.ServiceInstanceCertificate) {
+	type shape m0.ServiceInstanceCertificate
+	_ = shape{
+		m.Serial,
+		m.ServiceID,
+		m.Instance,
+		m.Fingerprint,
+		m.NotAfter,
+		m.IssuedAt,
+		m.IssuedBy,
+		m.RevokedAt,
+	}
+}

@@ -46,6 +46,14 @@ test("the defaults are TLS 1.3 only, ECDSA, Automatic, proxied and Cloudflare on
   expect(wire.upstreamTargets.map((t) => t.url)).toEqual(["10.0.0.12:8080"]);
 });
 
+test("mutual TLS is off by default and reaches the request when turned on", () => {
+  const base = { ...EMPTY_FORM, host: "a.example.com", instances: ["10.0.0.12"], port: "8080" };
+  expect(create(PublishRequestSchema, toPublishRequest(base)).mutualTls).toBe(false);
+  const on = create(PublishRequestSchema, toPublishRequest({ ...base, mutualTls: true }));
+  expect(fromBinary(PublishRequestSchema, toBinary(PublishRequestSchema, on)).mutualTls).toBe(true);
+  expect(toPublishRequest({ ...base, mutualTls: true, serviceMode: "existing", existingServiceId: "s1" }).mutualTls).toBeUndefined();
+});
+
 test("an existing service sends no instances", () => {
   const req = toPublishRequest({ ...EMPTY_FORM, host: "a.example.com", serviceMode: "existing", existingServiceId: "s1", instances: ["10.0.0.1"] });
   expect(req.existingServiceId).toBe("s1");

@@ -7,6 +7,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gsoultan/gateon/internal/db"
 	"github.com/gsoultan/gateon/internal/db/stormdb"
@@ -30,4 +31,11 @@ func openCertStore(t *testing.T) *managedcert.Store {
 	}
 	t.Cleanup(storm.Close)
 	return managedcert.NewStore(storm)
+}
+
+func sampleClientCert() managedcert.Certificate {
+	now := time.Now().UTC()
+	return managedcert.Certificate{ID: "gateon-service-client", Hosts: []string{"gateon service client"},
+		Issuer: managedcert.IssuerGateonServiceClient, KeyType: managedcert.KeyECDSAP256,
+		CertPEM: "CERT", KeyPEM: "KEY", NotAfter: now.Add(30 * 24 * time.Hour), RenewAfter: now.Add(20 * 24 * time.Hour)}
 }

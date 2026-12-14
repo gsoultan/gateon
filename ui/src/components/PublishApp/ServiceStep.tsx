@@ -13,6 +13,7 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  Switch,
   Text,
   TextInput,
   Textarea,
@@ -174,6 +175,13 @@ export function ServiceStep({ form, set }: StepProps) {
               placeholder="e.g. /healthz"
               value={form.healthCheckPath}
               onChange={(e) => set({ healthCheckPath: e.currentTarget.value })}
+            />
+
+            <Switch
+              label="Mutual TLS to the app"
+              description="Gateon proves itself to each instance with its own certificate, and checks theirs. After publishing, download each instance's certificate from the Services page."
+              checked={form.mutualTls}
+              onChange={(e) => set({ mutualTls: e.currentTarget.checked })}
             />
 
             <Accordion variant="contained">

@@ -6,6 +6,7 @@ package auth
 import (
 	"github.com/gsoultan/gateon/internal/auth/apitoken"
 	"github.com/gsoultan/gateon/internal/managedcert"
+	"github.com/gsoultan/gateon/internal/servicetrust"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -25,6 +26,9 @@ type Service interface {
 	// itself (ADR 0115). It lives here because the manager owns the
 	// management database's storm executor (ADR 0111).
 	ManagedCertificates() *managedcert.Store
+	// ServiceTrust is the CA for mutual TLS to services (ADR 0115, phase 2),
+	// on the same database for the same reason.
+	ServiceTrust() *servicetrust.Trust
 	VerifyToken(token string) (any, error)
 	ListUsers(page, pageSize int32, search string) ([]*gateonv1.User, int32, error)
 	UpsertUser(u *gateonv1.User) error

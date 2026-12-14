@@ -24,7 +24,7 @@ func TestMain(m *testing.M) { os.Exit(dbtest.Run(m)) }
 // models is every table on storm. A model added to the package and not here
 // is not checked, so add it here in the same change.
 func models() []any {
-	return []any{&model.APIToken{}}
+	return []any{&model.APIToken{}, &model.ManagedCertificate{}, &model.ServiceCA{}, &model.ServiceInstanceCertificate{}}
 }
 
 func build(t *testing.T) *schema.Schema {

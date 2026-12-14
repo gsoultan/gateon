@@ -183,6 +183,13 @@ var apiPermissions = map[string]apiPermission{
 	gateonv1connect.ApiServicePublishProcedure:     writeOn(auth.ResourceRoutes),
 	// GET /v1/certs/managed; no keys, so whoever reads certificates.
 	gateonv1connect.ApiServiceListManagedCertificatesProcedure: readOn(auth.ResourceCerts),
+	// Mutual TLS to services (ADR 0115, phase 2). Changing it writes the
+	// service and creates or signs certificates; ApiService also requires
+	// write on certificates. Listing returns no keys.
+	gateonv1connect.ApiServiceSetServiceMutualTLSProcedure:              writeOn(auth.ResourceServices),
+	gateonv1connect.ApiServiceIssueServiceInstanceCertificateProcedure:  writeOn(auth.ResourceServices),
+	gateonv1connect.ApiServiceRevokeServiceInstanceCertificateProcedure: writeOn(auth.ResourceServices),
+	gateonv1connect.ApiServiceListServiceInstanceCertificatesProcedure:  readOn(auth.ResourceServices),
 
 	// The release check (ADR 0085), GET /v1/update/status and POST
 	// /v1/update/check. The status is what the header's notice reads, so

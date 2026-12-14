@@ -10,6 +10,8 @@ import (
 	"fmt"
 
 	"github.com/gsoultan/gateon/internal/config"
+	"github.com/gsoultan/gateon/internal/logger"
+	"github.com/gsoultan/gateon/internal/tls/reload"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -36,13 +38,17 @@ func CreateTLSClientConfig(cfg *gateonv1.TlsClientConfig) (*tls.Config, error) {
 	}
 
 	if cfg.CertFile != "" && cfg.KeyFile != "" {
-		certFile := config.ResolvePath(cfg.CertFile)
-		keyFile := config.ResolvePath(cfg.KeyFile)
-		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		// Read again when the files change, so a certificate renewed on disk
+		// is presented without rebuilding the pool (package reload).
+		pair, err := reload.NewKeyPair(config.ResolvePath(cfg.CertFile), config.ResolvePath(cfg.KeyFile))
 		if err != nil {
 			return nil, fmt.Errorf("failed to load client certificate: %w", err)
 		}
-		tlsConfig.Certificates = []tls.Certificate{cert}
+		pair.OnError = func(err error) {
+			logger.L.LogWarn("backend TLS: a changed client certificate could not be read; the previous one is still presented",
+				"cert_file", cfg.CertFile, "error", err)
+		}
+		tlsConfig.GetClientCertificate = pair.Certificate
 	}
 
 	if cfg.CaFile != "" {
@@ -57,7 +63,32 @@ func CreateTLSClientConfig(cfg *gateonv1.TlsClientConfig) (*tls.Config, error) {
 		tlsConfig.RootCAs = caPool
 	}
 
+	if cfg.CrlFile != "" {
+		if err := withCRL(tlsConfig, cfg); err != nil {
+			return nil, err
+		}
+	}
+
 	return tlsConfig, nil
+}
+
+// withCRL refuses services the revocation list names. It needs a CA to
+// check the list's signature against and verification left on: a list
+// checked over a chain that was never verified would prove nothing.
+func withCRL(tlsConfig *tls.Config, cfg *gateonv1.TlsClientConfig) error {
+	if cfg.CaFile == "" || cfg.SkipVerify {
+		return errors.New("a revocation list needs a CA file and certificate verification on")
+	}
+	crl, err := reload.NewCRL(config.ResolvePath(cfg.CrlFile))
+	if err != nil {
+		return err
+	}
+	crl.OnError = func(err error) {
+		logger.L.LogWarn("backend TLS: a changed revocation list could not be read; the previous one is still used",
+			"crl_file", cfg.CrlFile, "error", err)
+	}
+	tlsConfig.VerifyConnection = crl.Verify
+	return nil
 }
 
 // ValidateClientConfig reports why the proxy could not build cfg as written.
