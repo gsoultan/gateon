@@ -108,6 +108,9 @@ func (k *Keeper) Pass(ctx context.Context) {
 	if _, err := t.ResignIfDue(ctx); err != nil {
 		logger.L.LogWarn("service CA: re-signing the revocation list failed; it is retried every minute", "error", err)
 	}
+	if err := writeOriginPullCA(ctx, t, k.Dir); err != nil {
+		logger.L.LogWarn("origin-pull CA: writing its file failed", "dir", k.Dir, "error", err)
+	}
 	certPEM, crlPEM, ok, err := t.Existing(ctx)
 	if err != nil {
 		logger.L.LogWarn("service CA: reading it failed", "error", err)

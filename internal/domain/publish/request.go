@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gsoultan/gateon/internal/cloudflare"
+	"github.com/gsoultan/gateon/internal/managedcert"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -52,6 +53,9 @@ type spec struct {
 	source    gateonv1.CertificateSource
 	proxied   bool
 	restrict  bool
+	// zonePull: restrict with the zone's own origin-pull certificate rather
+	// than Cloudflare's shared one (ADR 0115, phase 3). Decided at planning.
+	zonePull  bool
 	grpcWeb   bool
 	origins   []string
 	serviceNm string
@@ -229,7 +233,7 @@ func normalizeGRPC(s *spec) error {
 
 func keyTypeOf(k gateonv1.CertificateKeyType) string {
 	if k == gateonv1.CertificateKeyType_CERTIFICATE_KEY_TYPE_RSA_2048 {
-		return "rsa-2048"
+		return managedcert.KeyRSA2048
 	}
 	return "ecdsa-p256"
 }

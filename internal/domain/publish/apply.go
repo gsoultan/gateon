@@ -74,7 +74,7 @@ func (s *Service) Apply(ctx context.Context, req *gateonv1.PublishRequest, planH
 func (s *Service) applySteps(ctx context.Context, r *run) error {
 	steps := []func(context.Context, *run) error{
 		s.applyCertificate, s.applyService, s.applyMutualTLS, s.applyMiddlewares, s.applyTLSOption,
-		s.applyZoneSetting, s.applyRoute, s.applyDNS,
+		s.applyZonePull, s.applyZoneSetting, s.applyRoute, s.applyDNS,
 	}
 	for _, step := range steps {
 		if err := step(ctx, r); err != nil {
