@@ -7,7 +7,10 @@ Date: 2026-12-12
 Accepted 2026-12-12, for phase 1, with the changes recorded under
 "Phase 1 as built" at the end. Mutual TLS to services, the first part of
 phase 2, as recorded under "Phase 2: mutual TLS as built", co-signed by `sec`
-as ADR 0086 requires for a trust anchor. `arch` drives: a new domain service that writes
+as ADR 0086 requires for a trust anchor. Let's Encrypt over DNS-01 and the
+zone's own origin-pull certificate, the rest of phase 2, as recorded under
+"Phase 2: DNS-01 and the zone's origin-pull certificate as built", also
+co-signed by `sec`, since the second adds a trust anchor. `arch` drives: a new domain service that writes
 services, middlewares, routes and certificates in one operation, and a new
 outbound integration that holds a credential. `sec` challenges the credential,
 what the gateway may change in someone's DNS, and the origin exposure behind
@@ -789,3 +792,59 @@ section above, the build is what holds. Driver `arch`, Challenger `sec`.
   TLS.
 - **No expiry warning for instance certificates yet.** The list shows each
   instance's expiry; a dashboard warning 30 days ahead is a follow-up.
+
+## Phase 2: DNS-01 and the zone's origin-pull certificate as built
+
+Driver: `arch` · Challenger: `sec`.
+
+- **Automatic means DNS-01 for a host that is DNS-only on a Cloudflare zone
+  the token can act on**, in the wizard and on a route's Automatic
+  certificate. It used to mean HTTP-01, which a gateway on a private network
+  cannot answer. A host off Cloudflare, or on a zone the token cannot see,
+  still gets HTTP-01. A route already on HTTP-01 keeps it when saved
+  unchanged; one switched to DNS-01 explicitly is not treated as covered by
+  its HTTP-01 certificate.
+- **The DNS-01 issuer is `managedcert.ACMEDNS01Issuer`**, on
+  `x/crypto/acme`. It writes `_acme-challenge.<host>` as a TXT record through
+  the saved token, waits up to 60 seconds to see it through 1.1.1.1 (best
+  effort: the CA asks Cloudflare's own nameservers), answers, and removes the
+  record on a context of its own, so a cancelled order still removes it. It
+  writes a record only for a host the certificate was asked for: an
+  authorization for any other name is refused before the zone is touched.
+- **One ACME account.** The issuer uses the account key autocert keeps in its
+  cache (`acme_account+key`), and creates it there when there is none, so
+  the HTTP-01 and DNS-01 certificates share one account at the CA and, with
+  Redis, across replicas.
+- **Renewal is read from the certificate**: at a third of its lifetime left.
+  The certificate is a managed certificate with issuer `acme_dns01`, renewed
+  by the existing renewer through `ByIssuer`; it is not revoked when a route
+  stops using it, it expires.
+- **The zone's own origin-pull certificate is signed by a second private CA,**
+  `Gateon Cloudflare origin-pull CA`, kept as a second row of `service_ca`
+  (id `cloudflare-origin-pull`), so the table needed no migration. It signs
+  only origin-pull certificates (client authentication, a URI naming the
+  zone, a year), and the service CA signs only for services, so neither's
+  certificate passes where the other's is expected; a test proves that with
+  handshakes, and that another gateway's origin-pull CA is refused too. Its
+  key is sealed with `GATEON_ENCRYPTION_KEY`; without one, publishing keeps
+  the shared check and says why.
+- **Publishing behind Cloudflare uploads one certificate per zone**
+  (`POST /zones/{id}/origin_tls_client_auth`, with its key, which Cloudflare
+  needs to present it), waits until Cloudflare reports it active, and only
+  then turns Authenticated Origin Pulls on. The route's TLS option is
+  `publish-tls13-cloudflare-zone` (or `-tls12-`), whose client authority
+  trusts the gateway's origin-pull CA. Every node writes that CA as
+  `origin-pull-ca.crt` beside the service CA.
+- **The zone's routes move with it.** Once the zone presents its own
+  certificate, Cloudflare stops presenting the shared one there, so a route in
+  the zone that used `publish-tls1x-cloudflare-only` moves to the matching
+  zone option in the same publish, keeping its TLS versions; a failure puts it
+  back. A client authority made by hand that trusts the shared certificate is
+  named in a warning. Routes elsewhere are not touched.
+- **Renewal replaces, then removes.** The renewer renews the zone's
+  certificate 30 days before it expires; the issuer returns only once the new
+  upload is active, and the renewer then deletes the upload it replaced. An
+  upload that never turns active is deleted and the renewal fails, so the
+  presented certificate is never removed before its successor is presented.
+  The key is never written to a node's disk.
+

@@ -72,6 +72,10 @@ type Deps struct {
 	// MutualTLS turns on mutual TLS to a service just created. Optional; a
 	// request for it without one is blocked at planning.
 	MutualTLS func(ctx context.Context, serviceID string) error
+	// OriginPull is the gateway's origin-pull CA. Optional; without it, a
+	// route that accepts only Cloudflare checks for Cloudflare's shared
+	// origin-pull certificate.
+	OriginPull OriginPullCA
 }
 
 // Service plans and applies publishes. It is safe for concurrent use.

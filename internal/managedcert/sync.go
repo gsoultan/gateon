@@ -44,6 +44,9 @@ func (r *Renewer) Sync(ctx context.Context) int {
 func (r *Renewer) syncPage(ctx context.Context, store *Store, certs []Certificate) int {
 	written := 0
 	for _, c := range certs {
+		if !c.Issuer.Served() {
+			continue
+		}
 		onDisk, err := os.ReadFile(filepath.Join(r.Dir, c.ID+".crt"))
 		if err == nil && string(onDisk) == c.CertPEM {
 			continue

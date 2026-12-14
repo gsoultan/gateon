@@ -53,6 +53,9 @@ type spec struct {
 	source    gateonv1.CertificateSource
 	proxied   bool
 	restrict  bool
+	// zonePull: restrict with the zone's own origin-pull certificate rather
+	// than Cloudflare's shared one (ADR 0115, phase 3). Decided at planning.
+	zonePull  bool
 	grpcWeb   bool
 	origins   []string
 	serviceNm string

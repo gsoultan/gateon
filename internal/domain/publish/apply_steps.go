@@ -176,10 +176,14 @@ func (s *Service) applyMiddlewares(ctx context.Context, r *run) error {
 
 func (s *Service) applyTLSOption(ctx context.Context, r *run) error {
 	if r.p.authority {
-		if err := s.addAuthority(ctx); err != nil {
+		a, err := s.authorityFor(ctx, r.p.s)
+		if err != nil {
+			return stepError("installing the gateway's origin-pull CA", err)
+		}
+		if err := s.addAuthority(ctx, a); err != nil {
 			return stepError("adding the Cloudflare origin-pull authority", err)
 		}
-		r.done(kindAuthority, "Cloudflare origin pull", originPullAuthorityID, s.removeAuthority)
+		r.done(kindAuthority, a.GetName(), a.GetId(), func(ctx context.Context) error { return s.removeAuthority(ctx, a.GetId()) })
 	}
 	if r.p.tlsOpt.ok {
 		return nil
@@ -195,20 +199,32 @@ func (s *Service) applyTLSOption(ctx context.Context, r *run) error {
 	return nil
 }
 
-func (s *Service) addAuthority(ctx context.Context) error {
+// authorityFor is the client authority s's TLS option names: the gateway's
+// origin-pull CA, installed now, or Cloudflare's shared one.
+func (s *Service) authorityFor(ctx context.Context, sp *spec) (*gateonv1.ClientAuthority, error) {
+	if !sp.zonePull {
+		return &gateonv1.ClientAuthority{Id: originPullAuthorityID, Name: "Cloudflare origin pull", CaFile: originPullCA}, nil
+	}
+	path, err := s.d.OriginPull.Install(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &gateonv1.ClientAuthority{Id: zoneAuthorityID, Name: "Cloudflare origin pull (this gateway's zones)", CaFile: path}, nil
+}
+
+func (s *Service) addAuthority(ctx context.Context, a *gateonv1.ClientAuthority) error {
 	conf := proto.Clone(s.d.Globals.Get(ctx)).(*gateonv1.GlobalConfig)
 	if conf.Tls == nil {
 		conf.Tls = &gateonv1.TlsConfig{}
 	}
-	conf.Tls.ClientAuthorities = append(conf.Tls.ClientAuthorities,
-		&gateonv1.ClientAuthority{Id: originPullAuthorityID, Name: "Cloudflare origin pull", CaFile: originPullCA})
+	conf.Tls.ClientAuthorities = append(conf.Tls.ClientAuthorities, a)
 	return s.updateGlobals(ctx, conf)
 }
 
-func (s *Service) removeAuthority(ctx context.Context) error {
+func (s *Service) removeAuthority(ctx context.Context, id string) error {
 	conf := proto.Clone(s.d.Globals.Get(ctx)).(*gateonv1.GlobalConfig)
 	conf.GetTls().ClientAuthorities = slices.DeleteFunc(conf.GetTls().GetClientAuthorities(),
-		func(a *gateonv1.ClientAuthority) bool { return a.GetId() == originPullAuthorityID })
+		func(a *gateonv1.ClientAuthority) bool { return a.GetId() == id })
 	return s.updateGlobals(ctx, conf)
 }
 

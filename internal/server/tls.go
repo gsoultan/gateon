@@ -100,6 +100,10 @@ func newCertRenewer(ctx context.Context, s *Server) *managedcert.Renewer {
 					return m
 				}),
 			},
+			managedcert.IssuerGateonOriginPull: servicetrust.OriginPullIssuer{
+				Trust:      func() *servicetrust.Trust { return serviceTrust(s) },
+				Cloudflare: func() *cloudflare.Client { return cloudflare.FromConfig(s.GlobalStore.Get(ctx).GetCloudflare()) },
+			},
 			managedcert.IssuerGateonServiceClient: servicetrust.ClientIssuer{Trust: func() *servicetrust.Trust {
 				return serviceTrust(s)
 			}},

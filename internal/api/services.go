@@ -65,17 +65,20 @@ func (s *ApiService) DeleteService(ctx context.Context, req *gateonv1.DeleteServ
 	return &gateonv1.DeleteServiceResponse{Success: true}, nil
 }
 
+// serviceTrust is the gateway's private CAs, or nil before first-run setup.
+func (s *ApiService) serviceTrust() *servicetrust.Trust {
+	if !auth.Available(s.Auth) {
+		return nil
+	}
+	return s.Auth.ServiceTrust()
+}
+
 // serviceMTLS is mutual TLS to services (ADR 0115, phase 2). It holds no
 // state of its own, so it is built per call.
 func (s *ApiService) serviceMTLS() *servicemtls.Service {
 	return servicemtls.New(servicemtls.Deps{
 		Services: s.serviceService(),
-		Trust: func() *servicetrust.Trust {
-			if !auth.Available(s.Auth) {
-				return nil
-			}
-			return s.Auth.ServiceTrust()
-		},
+		Trust:    s.serviceTrust,
 		Certs: func() *managedcert.Store {
 			if !auth.Available(s.Auth) {
 				return nil

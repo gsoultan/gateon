@@ -104,7 +104,7 @@ export function DomainStep({ form, set }: StepProps) {
               />
               <Switch
                 label="Accept only Cloudflare"
-                description="Requires Cloudflare's origin pull certificate, so nobody can reach the app around Cloudflare."
+                description="Requires the origin-pull certificate Gateon uploads to this zone, so nobody can reach the app around Cloudflare or through another Cloudflare account."
                 checked={!form.allowAnySource && !form.dnsOnly}
                 disabled={form.dnsOnly}
                 onChange={(e) => set({ allowAnySource: !e.currentTarget.checked })}

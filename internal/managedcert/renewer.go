@@ -130,7 +130,7 @@ func (r *Renewer) renew(ctx context.Context, store *Store, c Certificate) bool {
 
 // install writes c's files and reloads, when a directory is configured.
 func (r *Renewer) install(c Certificate) {
-	if r.Dir == "" {
+	if r.Dir == "" || !c.Issuer.Served() {
 		return
 	}
 	if _, err := WriteFiles(r.Dir, c); err != nil {

@@ -210,6 +210,13 @@ func (s *Service) planTLSOption(ctx context.Context, p *plan) {
 // requires Cloudflare's origin-pull client certificate, which the zone
 // presents once origin pulls are on.
 func (s *Service) planOriginPulls(ctx context.Context, p *plan) {
+	if p.s.zonePull {
+		s.planZonePull(ctx, p)
+		s.planZoneSetting(ctx, p)
+		p.warn("Only connections through Cloudflare for %s are accepted: Cloudflare presents a certificate Gateon "+
+			"signed and uploaded to this zone, which no other Cloudflare customer's zone can present.", p.out.GetZone().GetZoneName())
+		return
+	}
 	has := slices.ContainsFunc(s.d.Globals.Get(ctx).GetTls().GetClientAuthorities(),
 		func(a *gateonv1.ClientAuthority) bool { return a.GetId() == originPullAuthorityID })
 	p.authority = !has
@@ -219,6 +226,14 @@ func (s *Service) planOriginPulls(ctx context.Context, p *plan) {
 			"Origin Pulls; or choose to accept any source.")
 		return
 	}
+	s.planZoneSetting(ctx, p)
+	p.warn("Only connections through Cloudflare are accepted. Cloudflare's shared origin-pull certificate proves " +
+		"a connection came through Cloudflare, not through your account.")
+}
+
+// planZoneSetting turns zone-level Authenticated Origin Pulls on, if it is
+// off: Cloudflare presents a client certificate only then.
+func (s *Service) planZoneSetting(ctx context.Context, p *plan) {
 	on := false
 	if cf := s.cloudflare(); cf != nil {
 		var err error
@@ -229,8 +244,6 @@ func (s *Service) planOriginPulls(ctx context.Context, p *plan) {
 	p.originPulls = !on
 	p.step(kindZoneSetting, actionOf(on), "Authenticated Origin Pulls on "+p.out.GetZone().GetZoneName(),
 		"Cloudflare presents its client certificate to origins; origins that do not ask for one ignore it.")
-	p.warn("Only connections through Cloudflare are accepted. Cloudflare's shared origin-pull certificate proves " +
-		"a connection came through Cloudflare, not through your account.")
 }
 
 func (s *Service) planRoute(ctx context.Context, p *plan) {

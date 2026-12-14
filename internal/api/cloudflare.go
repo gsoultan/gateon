@@ -21,6 +21,7 @@ import (
 	"github.com/gsoultan/gateon/internal/auth"
 	"github.com/gsoultan/gateon/internal/domain/publish"
 	"github.com/gsoultan/gateon/internal/managedcert"
+	"github.com/gsoultan/gateon/internal/servicetrust"
 
 	"github.com/gsoultan/gateon/internal/cloudflare"
 	"github.com/gsoultan/gateon/internal/telemetry"
@@ -122,7 +123,9 @@ func (s *ApiService) publisher() *publish.Service {
 			Issuer: managedcert.ByIssuer{
 				managedcert.IssuerCloudflareOriginCA: managedcert.OriginCAIssuer{Cloudflare: cf},
 				managedcert.IssuerACMEDNS01:          managedcert.ACMEDNS01Issuer{Cloudflare: cf, Account: s.acmeAccount()},
+				managedcert.IssuerGateonOriginPull:   servicetrust.OriginPullIssuer{Trust: s.serviceTrust, Cloudflare: cf},
 			},
+			OriginPull:    servicetrust.OriginPullFiles{Trust: s.serviceTrust, Dir: servicetrust.Dir()},
 			CertDir:       managedcert.Dir(),
 			PublicAddress: getPublicIP, InvalidateTLS: s.invalidator().InvalidateTLS, WarmACME: s.warmACME,
 			MutualTLS: func(ctx context.Context, serviceID string) error {
