@@ -13,6 +13,8 @@ import { useGlobalConfigDraft } from '../hooks/useGlobalConfigDraft'
 import { ConfirmDeleteModal } from '../components/ConfirmDelete'
 import { PageHeader } from "../components/layout";
 import { BuiltinCACaveat, BuiltinCAPicker } from "../components/BuiltinCAPicker";
+import { ManagedBadge, byCertificateId } from "../components/ManagedCertificate";
+import { useManagedCertificates } from "../hooks/usePublish";
 
 // embedded: rendered as a tab of a page that already has a title, so only
 // the description and the actions are shown.
@@ -160,6 +162,10 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
   }
 
   const certificates = config.tls?.certificates || []
+  // Entries the gateway obtained and renews itself; the list still shows
+  // every entry if this fails to load, only without the markers.
+  const { data: managedList } = useManagedCertificates()
+  const managed = useMemo(() => byCertificateId(managedList), [managedList])
   const emptyText =
     status === 'loaded' ? 'No certificates configured' : status === 'loading' ? 'Loading certificates…' : 'Unavailable until the certificates load.'
   const PAGE_SIZE = 10
@@ -219,7 +225,10 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
                       <Group gap="sm" wrap="nowrap">
                         <IconCertificate size={20} color="var(--mantine-color-blue-6)" />
                         <Stack gap={0}>
-                          <Text fw={600} size="sm">{cert.name}</Text>
+                          <Group gap="xs">
+                            <Text fw={600} size="sm">{cert.name}</Text>
+                            <ManagedBadge managed={managed.get(cert.id)} />
+                          </Group>
                           {cert.validation?.warnings && cert.validation.warnings.length > 0 && (
                             <Group gap={4}>
                               <IconAlertTriangle size={12} color="var(--mantine-color-orange-6)" />
@@ -289,7 +298,10 @@ export default function CertificatesPage({ embedded = false }: { embedded?: bool
                         <Group gap="sm">
                           <IconCertificate size={16} color="var(--mantine-color-blue-6)" />
                           <Stack gap={0}>
-                            <Text fw={600}>{cert.name}</Text>
+                            <Group gap="xs">
+                              <Text fw={600}>{cert.name}</Text>
+                              <ManagedBadge managed={managed.get(cert.id)} />
+                            </Group>
                             {cert.validation?.warnings && cert.validation.warnings.length > 0 && (
                               <Group gap={4}>
                                 <IconAlertTriangle size={12} color="var(--mantine-color-orange-6)" />
