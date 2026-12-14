@@ -23,6 +23,7 @@ import (
 	"github.com/gsoultan/gateon/internal/managedcert"
 	"github.com/gsoultan/gateon/internal/middleware/security/identity"
 	"github.com/gsoultan/gateon/internal/router"
+	"github.com/gsoultan/gateon/internal/servicetrust"
 	gtls "github.com/gsoultan/gateon/internal/tls"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
@@ -86,9 +87,16 @@ func newCertRenewer(ctx context.Context, s *Server) *managedcert.Renewer {
 			}
 			return s.AuthManager.ManagedCertificates()
 		},
-		Issuer: managedcert.OriginCAIssuer{Cloudflare: func() *cloudflare.Client {
-			return cloudflare.FromConfig(s.GlobalStore.Get(ctx).GetCloudflare())
-		}},
+		// Each certificate is renewed by whoever signed it; the gateway's
+		// client certificate for services is signed by its own service CA.
+		Issuer: managedcert.ByIssuer{
+			managedcert.IssuerCloudflareOriginCA: managedcert.OriginCAIssuer{Cloudflare: func() *cloudflare.Client {
+				return cloudflare.FromConfig(s.GlobalStore.Get(ctx).GetCloudflare())
+			}},
+			managedcert.IssuerGateonServiceClient: servicetrust.ClientIssuer{Trust: func() *servicetrust.Trust {
+				return serviceTrust(s)
+			}},
+		},
 		Dir: managedcert.Dir(),
 		Reload: func() {
 			if s.TLSManager != nil {
@@ -102,6 +110,20 @@ func newCertRenewer(ctx context.Context, s *Server) *managedcert.Renewer {
 		r.Lock = managedcert.RedisLock(s.RedisClient)
 	}
 	return r
+}
+
+// serviceTrust is the service CA, or nil until first-run setup.
+func serviceTrust(s *Server) *servicetrust.Trust {
+	if !auth.Available(s.AuthManager) {
+		return nil
+	}
+	return s.AuthManager.ServiceTrust()
+}
+
+// newServiceTrustKeeper keeps this node's copy of the service CA and its
+// revocation list current, and re-signs the list before it goes stale.
+func newServiceTrustKeeper(s *Server) *servicetrust.Keeper {
+	return &servicetrust.Keeper{Trust: func() *servicetrust.Trust { return serviceTrust(s) }, Dir: servicetrust.Dir()}
 }
 
 // CreateTLSManager builds the TLS manager from global config.

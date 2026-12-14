@@ -465,6 +465,10 @@ func cloneTLSConfigWithIdentity(base *tls.Config, selectedIdentity *tlsClientIde
 	}
 	if selectedIdentity != nil {
 		cfg.Certificates = []tls.Certificate{selectedIdentity.certificate}
+		// The static pair is presented through GetClientCertificate, which
+		// crypto/tls prefers over Certificates; the chosen identity wins only
+		// once it is cleared.
+		cfg.GetClientCertificate = nil
 	}
 	return cfg
 }

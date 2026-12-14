@@ -283,3 +283,86 @@ func onCloudflareNameservers(e *env) {
 		return []*net.NS{{Host: "ada.ns.cloudflare.com."}, {Host: "bob.ns.cloudflare.com."}}, nil
 	}
 }
+
+// TestPublishCanTurnOnMutualTLSForTheNewService: the plan says so, and the
+// apply turns it on for the service it just created, before anything can
+// route to it; a failure undoes the publish.
+func TestPublishCanTurnOnMutualTLSForTheNewService(t *testing.T) {
+	e := newEnv(t, true)
+	ctx := context.Background()
+	var turnedOn []string
+	fail := false
+	e.svc.d.MutualTLS = func(_ context.Context, id string) error {
+		if fail {
+			return errors.New("mutual TLS to services needs GATEON_ENCRYPTION_KEY")
+		}
+		turnedOn = append(turnedOn, id)
+		return nil
+	}
+	req := appRequest()
+	req.MutualTls = true
+	p := mustPlan(t, e, req)
+	if !strings.Contains(steps(p.GetSteps()), "service:create mutual_tls:create middleware") {
+		t.Fatalf("steps %s", steps(p.GetSteps()))
+	}
+	res, err := e.svc.Apply(ctx, req, p.GetPlanHash())
+	if err != nil || !res.GetOk() || len(turnedOn) != 1 || turnedOn[0] != res.GetServiceId() {
+		t.Fatalf("Apply = %+v, %v, turned on %v", res, err, turnedOn)
+	}
+
+	again := appRequest()
+	again.Host, again.ServiceName, again.MutualTls = "other.example.com", "other", true
+	p = mustPlan(t, e, again)
+	fail = true
+	res, err = e.svc.Apply(ctx, again, p.GetPlanHash())
+	if err != nil || res.GetOk() || !res.GetRolledBack() || !strings.Contains(res.GetError(), "mutual TLS") {
+		t.Fatalf("a failed mutual TLS was not undone: %+v %v", res, err)
+	}
+	if e.services.len() != 1 {
+		t.Fatalf("%d services left", e.services.len())
+	}
+}
+
+// TestMutualTLSInAPublishIsOnlyForANewListOfInstances.
+func TestMutualTLSInAPublishIsOnlyForANewListOfInstances(t *testing.T) {
+	e := newEnv(t, true)
+	req := appRequest()
+	req.MutualTls = true
+	if p := mustPlan(t, e, req); len(p.GetBlockers()) == 0 {
+		t.Fatal("mutual TLS planned on a gateway without it")
+	}
+	e.svc.d.MutualTLS = func(context.Context, string) error { return nil }
+	reg := appRequest()
+	reg.MutualTls, reg.DiscoveryUrl = true, "dns:app.internal"
+	if p := mustPlan(t, e, reg); len(p.GetBlockers()) == 0 {
+		t.Fatal("mutual TLS planned for instances found through a registry")
+	}
+	_ = e.services.save(&gateonv1.Service{Name: "existing"})
+	existing := appRequest()
+	existing.MutualTls, existing.ExistingServiceId = true, "1"
+	ids := e.services.list("")
+	existing.ExistingServiceId = ids[0].GetId()
+	if p := mustPlan(t, e, existing); len(p.GetBlockers()) == 0 {
+		t.Fatal("mutual TLS planned for a service that is reused unchanged")
+	}
+}
+
+// TestALaterFailureMarksMutualTLSRolledBack, not done, since its service is
+// gone.
+func TestALaterFailureMarksMutualTLSRolledBack(t *testing.T) {
+	e := newEnv(t, true)
+	e.zone.failDNS = true
+	e.svc.d.MutualTLS = func(context.Context, string) error { return nil }
+	req := appRequest()
+	req.MutualTls = true
+	p := mustPlan(t, e, req)
+	res, err := e.svc.Apply(context.Background(), req, p.GetPlanHash())
+	if err != nil || !res.GetRolledBack() {
+		t.Fatalf("%+v %v", res, err)
+	}
+	for _, st := range res.GetSteps() {
+		if st.GetKind() == kindMutualTLS && st.GetOutcome() != "rolled_back" {
+			t.Fatalf("mutual TLS step %v", st)
+		}
+	}
+}

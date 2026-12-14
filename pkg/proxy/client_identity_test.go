@@ -17,6 +17,7 @@ import (
 	"github.com/gsoultan/gateon/internal/config"
 	"github.com/gsoultan/gateon/internal/request"
 	"github.com/gsoultan/gateon/internal/testutil"
+	gtls "github.com/gsoultan/gateon/internal/tls"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -256,4 +257,48 @@ func writeClientCert(t *testing.T, dir, name string) (certFile, keyFile string) 
 		t.Fatalf("save certificate: %v", err)
 	}
 	return certFile, keyFile
+}
+
+// The static certificate is presented through GetClientCertificate so that a
+// renewed file is picked up without rebuilding the pool, and crypto/tls
+// prefers that callback over Certificates. A service with a static
+// certificate and per-request identities then presented the static one to
+// every request, whichever identity was chosen, unless the chosen identity
+// clears the callback.
+func TestAChosenIdentityWinsOverTheStaticCertificate(t *testing.T) {
+	dir := t.TempDir()
+	staticCert, staticKey := writeClientCert(t, dir, "static.identity.test")
+	aCert, aKey := writeClientCert(t, dir, "a.identity.test")
+	cfg := &gateonv1.TlsClientConfig{
+		Enabled: true, CertFile: staticCert, KeyFile: staticKey,
+		CertSelectionStrategy: gateonv1.TlsClientCertSelectionStrategy_TLS_CLIENT_CERT_SELECTION_STRATEGY_BY_HEADER,
+		CertIdentities: []*gateonv1.TlsClientIdentity{
+			{Id: "a", CertFile: aCert, KeyFile: aKey, MatchHeader: "X-Tenant", MatchHeaderValue: "a"},
+		},
+	}
+	base, err := gtls.CreateTLSClientConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base.GetClientCertificate == nil {
+		t.Fatal("the static certificate is not reloadable")
+	}
+	selector, err := newTLSClientIdentitySelector(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newBackendTransportFactory(base, nil, selector)
+	req := httptest.NewRequest(http.MethodGet, "https://example.com", nil)
+	req.Header.Set("X-Tenant", "a")
+	tr, ok := f.TransportFor(newTargetState("https://backend:443", 1), req).(*http.Transport)
+	if !ok {
+		t.Fatal("not an *http.Transport")
+	}
+	if tr.TLSClientConfig.GetClientCertificate != nil {
+		t.Fatal("the static certificate's callback is still set, so crypto/tls presents it instead of identity a")
+	}
+	if certs := tr.TLSClientConfig.Certificates; len(certs) != 1 || certs[0].Leaf == nil ||
+		certs[0].Leaf.DNSNames[0] != "a.identity.test" {
+		t.Fatalf("presents %s", presentedName(certs))
+	}
 }

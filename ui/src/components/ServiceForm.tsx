@@ -920,6 +920,19 @@ export function ServiceForm({
                           />
                         )}
                       />
+                      <form.Field
+                        name="tlsClientConfig.crlFile"
+                        children={(field: any) => (
+                          <TextInput
+                            label="Revocation List Path"
+                            description="Optional. A CRL signed by the CA above: a target whose certificate it lists is refused, and every target once the list is past its next update."
+                            placeholder="/path/to/ca.crl"
+                            value={field.state.value || ""}
+                            onChange={(e) => field.handleChange(e.target.value)}
+                            size="xs"
+                          />
+                        )}
+                      />
                       <Group grow>
                         <form.Field
                           name="tlsClientConfig.serverName"

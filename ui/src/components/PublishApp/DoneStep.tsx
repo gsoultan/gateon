@@ -3,11 +3,13 @@
 
 import { Alert, Anchor, Stack, Text } from "@mantine/core";
 import { IconAlertTriangle, IconCheck } from "@tabler/icons-react";
+import { Link } from "@tanstack/react-router";
 import type { PublishResult } from "../../services/gen/gateon/v1/publish_pb";
 import { StepList } from "./ReviewStep";
 
 /** Step 4: what happened. */
 export function DoneStep({ result }: { result: PublishResult }) {
+  const mutualTls = result.ok && result.steps.some((s) => s.kind === "mutual_tls" && s.outcome === "done");
   return (
     <Stack gap="md">
       {result.ok ? (
@@ -23,6 +25,15 @@ export function DoneStep({ result }: { result: PublishResult }) {
             )}
             . A new DNS record can take a few minutes to reach everyone.
           </Text>
+          {mutualTls && (
+            <Text size="sm" mt="xs">
+              Mutual TLS is on, so Gateon reaches an instance only once it serves its own certificate. Download each one on the{" "}
+              <Anchor component={Link} to="/services">
+                Services page
+              </Anchor>
+              .
+            </Text>
+          )}
         </Alert>
       ) : (
         <Alert color="red" icon={<IconAlertTriangle size={16} />} title="Not published">

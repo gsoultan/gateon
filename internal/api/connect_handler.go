@@ -404,3 +404,35 @@ func (h *ConnectHandler) ListBuiltinWafRules(ctx context.Context, req *connect.R
 	}
 	return connect.NewResponse(res), nil
 }
+
+func (h *ConnectHandler) SetServiceMutualTLS(ctx context.Context, req *connect.Request[gateonv1.SetServiceMutualTLSRequest]) (*connect.Response[gateonv1.SetServiceMutualTLSResponse], error) {
+	res, err := h.s.SetServiceMutualTLS(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (h *ConnectHandler) IssueServiceInstanceCertificate(ctx context.Context, req *connect.Request[gateonv1.IssueServiceInstanceCertificateRequest]) (*connect.Response[gateonv1.IssueServiceInstanceCertificateResponse], error) {
+	res, err := h.s.IssueServiceInstanceCertificate(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (h *ConnectHandler) RevokeServiceInstanceCertificate(ctx context.Context, req *connect.Request[gateonv1.RevokeServiceInstanceCertificateRequest]) (*connect.Response[gateonv1.RevokeServiceInstanceCertificateResponse], error) {
+	res, err := h.s.RevokeServiceInstanceCertificate(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (h *ConnectHandler) ListServiceInstanceCertificates(ctx context.Context, req *connect.Request[gateonv1.ListServiceInstanceCertificatesRequest]) (*connect.Response[gateonv1.ListServiceInstanceCertificatesResponse], error) {
+	res, err := h.s.ListServiceInstanceCertificates(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
+}

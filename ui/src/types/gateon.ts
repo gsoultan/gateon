@@ -134,6 +134,8 @@ export type TlsClientConfig = {
   certFile?: string;
   keyFile?: string;
   caFile?: string;
+  /** Revocation list signed by the CA in caFile; a service it names is refused, and every service once it is out of date. */
+  crlFile?: string;
   skipVerify?: boolean;
   serverName?: string;
   certSelectionStrategy?: TlsClientCertSelectionStrategy;

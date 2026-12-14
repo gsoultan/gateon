@@ -324,6 +324,22 @@ func EncryptIfKeySet(s string) string {
 	return encPrefix + base64.RawStdEncoding.EncodeToString(out)
 }
 
+// EncryptStrict encrypts s, or fails with ErrEncryptionKeyMissing when
+// GATEON_ENCRYPTION_KEY is not set or too short. It is for a secret that must
+// never be written in the clear, such as a CA key: EncryptIfKeySet hands the
+// plaintext back in that case, which suits a setting but not a trust anchor.
+func EncryptStrict(s string) (string, error) {
+	key := encryptionKey()
+	if key == nil {
+		return "", ErrEncryptionKeyMissing
+	}
+	out, err := encrypt([]byte(s), key)
+	if err != nil {
+		return "", fmt.Errorf("encrypt: %w", err)
+	}
+	return encPrefix + base64.RawStdEncoding.EncodeToString(out), nil
+}
+
 // decryptStrict decrypts s when it carries the "enc:" prefix and returns
 // anything else unchanged. Ciphertext it cannot decrypt -- no key, a short key,
 // the wrong key -- is an error, where DecryptIfEncrypted hands the ciphertext

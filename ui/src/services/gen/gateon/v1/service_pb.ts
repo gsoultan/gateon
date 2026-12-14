@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file gateon/v1/service.proto.
  */
 export const file_gateon_v1_service: GenFile = /*@__PURE__*/
-  fileDesc("ChdnYXRlb24vdjEvc2VydmljZS5wcm90bxIJZ2F0ZW9uLnYxIkYKE0xpc3RTZXJ2aWNlc1JlcXVlc3QSDAoEcGFnZRgBIAEoBRIRCglwYWdlX3NpemUYAiABKAUSDgoGc2VhcmNoGAMgASgJInIKFExpc3RTZXJ2aWNlc1Jlc3BvbnNlEiQKCHNlcnZpY2VzGAEgAygLMhIuZ2F0ZW9uLnYxLlNlcnZpY2USEwoLdG90YWxfY291bnQYAiABKAUSDAoEcGFnZRgDIAEoBRIRCglwYWdlX3NpemUYBCABKAUiOwoUVXBkYXRlU2VydmljZVJlcXVlc3QSIwoHc2VydmljZRgBIAEoCzISLmdhdGVvbi52MS5TZXJ2aWNlIigKFVVwZGF0ZVNlcnZpY2VSZXNwb25zZRIPCgdzdWNjZXNzGAEgASgIIiIKFERlbGV0ZVNlcnZpY2VSZXF1ZXN0EgoKAmlkGAEgASgJIigKFURlbGV0ZVNlcnZpY2VSZXNwb25zZRIPCgdzdWNjZXNzGAEgASgIIloKG0Rpc2NvdmVyR3JwY1NlcnZpY2VzUmVxdWVzdBILCgN1cmwYASABKAkSLgoKdGxzX2NvbmZpZxgCIAEoCzIaLmdhdGVvbi52MS5UbHNDbGllbnRDb25maWciMAocRGlzY292ZXJHcnBjU2VydmljZXNSZXNwb25zZRIQCghzZXJ2aWNlcxgBIAMoCSJSChNEaXNjb3ZlclRlY2hSZXF1ZXN0EgsKA3VybBgBIAEoCRIuCgp0bHNfY29uZmlnGAIgASgLMhouZ2F0ZW9uLnYxLlRsc0NsaWVudENvbmZpZyLbAQoURGlzY292ZXJUZWNoUmVzcG9uc2USDAoEdGVjaBgBIAEoCRI2Cg9yZWNvbW1lbmRhdGlvbnMYAiADKAsyHS5nYXRlb24udjEuVGVjaFJlY29tbWVuZGF0aW9uEkgKDWRldGVjdGVkX2luZm8YAyADKAsyMS5nYXRlb24udjEuRGlzY292ZXJUZWNoUmVzcG9uc2UuRGV0ZWN0ZWRJbmZvRW50cnkaMwoRRGV0ZWN0ZWRJbmZvRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJSChJUZWNoUmVjb21tZW5kYXRpb24SDQoFdGl0bGUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSGAoQc3VnZ2VzdGVkX2FjdGlvbhgDIAEoCSKwAQoSU3RhcnRDYW5hcnlSZXF1ZXN0EhIKCnNlcnZpY2VfaWQYASABKAkSKQoOdGFyZ2V0X3dlaWdodHMYAiADKAsyES5nYXRlb24udjEuVGFyZ2V0EhgKEGR1cmF0aW9uX21pbnV0ZXMYAyABKAUSDQoFc3RlcHMYBCABKAUSFgoObWF4X2Vycm9yX3JhdGUYBSABKAISGgoSbWF4X3A5OV9sYXRlbmN5X21zGAYgASgFIjcKE1N0YXJ0Q2FuYXJ5UmVzcG9uc2USDwoHc3VjY2VzcxgBIAEoCBIPCgd0YXNrX2lkGAIgASgJIpwECgdTZXJ2aWNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSKwoQd2VpZ2h0ZWRfdGFyZ2V0cxgDIAMoCzIRLmdhdGVvbi52MS5UYXJnZXQSHAoUbG9hZF9iYWxhbmNlcl9wb2xpY3kYBCABKAkSGQoRaGVhbHRoX2NoZWNrX3BhdGgYBSABKAkSFAoMYmFja2VuZF90eXBlGAYgASgJEiMKG2w0X2hlYWx0aF9jaGVja19pbnRlcnZhbF9tcxgHIAEoBRIiChpsNF9oZWFsdGhfY2hlY2tfdGltZW91dF9tcxgIIAEoBRIgChhsNF91ZHBfc2Vzc2lvbl90aW1lb3V0X3MYCSABKAUSGQoRbDRfcHJveHlfcHJvdG9jb2wYCiABKAgSFQoNZGlzY292ZXJ5X3VybBgLIAEoCRI1ChF0bHNfY2xpZW50X2NvbmZpZxgMIAEoCzIaLmdhdGVvbi52MS5UbHNDbGllbnRDb25maWcSGQoRaGVhbHRoX2NoZWNrX3BvcnQYDSABKAUSHQoVaGVhbHRoX2NoZWNrX3Byb3RvY29sGA4gASgJEjUKEWhlYWx0aF9jaGVja190eXBlGA8gASgOMhouZ2F0ZW9uLnYxLkhlYWx0aENoZWNrVHlwZRIbChN1bmhlYWx0aHlfdGhyZXNob2xkGBAgASgFEhkKEWhlYWx0aHlfdGhyZXNob2xkGBEgASgFKqUBCg9IZWFsdGhDaGVja1R5cGUSIQodSEVBTFRIX0NIRUNLX1RZUEVfVU5TUEVDSUZJRUQQABIaChZIRUFMVEhfQ0hFQ0tfVFlQRV9IVFRQEAESGgoWSEVBTFRIX0NIRUNLX1RZUEVfR1JQQxACEhkKFUhFQUxUSF9DSEVDS19UWVBFX1RDUBADEhwKGEhFQUxUSF9DSEVDS19UWVBFX0NVU1RPTRAEQpcBCg1jb20uZ2F0ZW9uLnYxQgxTZXJ2aWNlUHJvdG9QAVozZ2l0aHViLmNvbS9nc291bHRhbi9nYXRlb24vcHJvdG8vZ2F0ZW9uL3YxO2dhdGVvbnYxogIDR1hYqgIJR2F0ZW9uLlYxygIJR2F0ZW9uXFYx4gIVR2F0ZW9uXFYxXEdQQk1ldGFkYXRh6gIKR2F0ZW9uOjpWMWIGcHJvdG8z", [file_gateon_v1_common]);
+  fileDesc("ChdnYXRlb24vdjEvc2VydmljZS5wcm90bxIJZ2F0ZW9uLnYxIkYKE0xpc3RTZXJ2aWNlc1JlcXVlc3QSDAoEcGFnZRgBIAEoBRIRCglwYWdlX3NpemUYAiABKAUSDgoGc2VhcmNoGAMgASgJInIKFExpc3RTZXJ2aWNlc1Jlc3BvbnNlEiQKCHNlcnZpY2VzGAEgAygLMhIuZ2F0ZW9uLnYxLlNlcnZpY2USEwoLdG90YWxfY291bnQYAiABKAUSDAoEcGFnZRgDIAEoBRIRCglwYWdlX3NpemUYBCABKAUiOwoUVXBkYXRlU2VydmljZVJlcXVlc3QSIwoHc2VydmljZRgBIAEoCzISLmdhdGVvbi52MS5TZXJ2aWNlIigKFVVwZGF0ZVNlcnZpY2VSZXNwb25zZRIPCgdzdWNjZXNzGAEgASgIIiIKFERlbGV0ZVNlcnZpY2VSZXF1ZXN0EgoKAmlkGAEgASgJIigKFURlbGV0ZVNlcnZpY2VSZXNwb25zZRIPCgdzdWNjZXNzGAEgASgIIloKG0Rpc2NvdmVyR3JwY1NlcnZpY2VzUmVxdWVzdBILCgN1cmwYASABKAkSLgoKdGxzX2NvbmZpZxgCIAEoCzIaLmdhdGVvbi52MS5UbHNDbGllbnRDb25maWciMAocRGlzY292ZXJHcnBjU2VydmljZXNSZXNwb25zZRIQCghzZXJ2aWNlcxgBIAMoCSJSChNEaXNjb3ZlclRlY2hSZXF1ZXN0EgsKA3VybBgBIAEoCRIuCgp0bHNfY29uZmlnGAIgASgLMhouZ2F0ZW9uLnYxLlRsc0NsaWVudENvbmZpZyLbAQoURGlzY292ZXJUZWNoUmVzcG9uc2USDAoEdGVjaBgBIAEoCRI2Cg9yZWNvbW1lbmRhdGlvbnMYAiADKAsyHS5nYXRlb24udjEuVGVjaFJlY29tbWVuZGF0aW9uEkgKDWRldGVjdGVkX2luZm8YAyADKAsyMS5nYXRlb24udjEuRGlzY292ZXJUZWNoUmVzcG9uc2UuRGV0ZWN0ZWRJbmZvRW50cnkaMwoRRGV0ZWN0ZWRJbmZvRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJSChJUZWNoUmVjb21tZW5kYXRpb24SDQoFdGl0bGUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSGAoQc3VnZ2VzdGVkX2FjdGlvbhgDIAEoCSKwAQoSU3RhcnRDYW5hcnlSZXF1ZXN0EhIKCnNlcnZpY2VfaWQYASABKAkSKQoOdGFyZ2V0X3dlaWdodHMYAiADKAsyES5nYXRlb24udjEuVGFyZ2V0EhgKEGR1cmF0aW9uX21pbnV0ZXMYAyABKAUSDQoFc3RlcHMYBCABKAUSFgoObWF4X2Vycm9yX3JhdGUYBSABKAISGgoSbWF4X3A5OV9sYXRlbmN5X21zGAYgASgFIjcKE1N0YXJ0Q2FuYXJ5UmVzcG9uc2USDwoHc3VjY2VzcxgBIAEoCBIPCgd0YXNrX2lkGAIgASgJIpwECgdTZXJ2aWNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSKwoQd2VpZ2h0ZWRfdGFyZ2V0cxgDIAMoCzIRLmdhdGVvbi52MS5UYXJnZXQSHAoUbG9hZF9iYWxhbmNlcl9wb2xpY3kYBCABKAkSGQoRaGVhbHRoX2NoZWNrX3BhdGgYBSABKAkSFAoMYmFja2VuZF90eXBlGAYgASgJEiMKG2w0X2hlYWx0aF9jaGVja19pbnRlcnZhbF9tcxgHIAEoBRIiChpsNF9oZWFsdGhfY2hlY2tfdGltZW91dF9tcxgIIAEoBRIgChhsNF91ZHBfc2Vzc2lvbl90aW1lb3V0X3MYCSABKAUSGQoRbDRfcHJveHlfcHJvdG9jb2wYCiABKAgSFQoNZGlzY292ZXJ5X3VybBgLIAEoCRI1ChF0bHNfY2xpZW50X2NvbmZpZxgMIAEoCzIaLmdhdGVvbi52MS5UbHNDbGllbnRDb25maWcSGQoRaGVhbHRoX2NoZWNrX3BvcnQYDSABKAUSHQoVaGVhbHRoX2NoZWNrX3Byb3RvY29sGA4gASgJEjUKEWhlYWx0aF9jaGVja190eXBlGA8gASgOMhouZ2F0ZW9uLnYxLkhlYWx0aENoZWNrVHlwZRIbChN1bmhlYWx0aHlfdGhyZXNob2xkGBAgASgFEhkKEWhlYWx0aHlfdGhyZXNob2xkGBEgASgFIkEKGlNldFNlcnZpY2VNdXR1YWxUTFNSZXF1ZXN0EhIKCnNlcnZpY2VfaWQYASABKAkSDwoHZW5hYmxlZBgCIAEoCCJeChtTZXRTZXJ2aWNlTXV0dWFsVExTUmVzcG9uc2USIwoHc2VydmljZRgBIAEoCzISLmdhdGVvbi52MS5TZXJ2aWNlEhoKEmNhX2NlcnRpZmljYXRlX3BlbRgCIAEoCSK0AQoaU2VydmljZUluc3RhbmNlQ2VydGlmaWNhdGUSDgoGc2VyaWFsGAEgASgJEhIKCnNlcnZpY2VfaWQYAiABKAkSEAoIaW5zdGFuY2UYAyABKAkSEwoLZmluZ2VycHJpbnQYBCABKAkSEQoJbm90X2FmdGVyGAUgASgJEhEKCWlzc3VlZF9hdBgGIAEoCRIRCglpc3N1ZWRfYnkYByABKAkSEgoKcmV2b2tlZF9hdBgIIAEoCSJOCiZJc3N1ZVNlcnZpY2VJbnN0YW5jZUNlcnRpZmljYXRlUmVxdWVzdBISCgpzZXJ2aWNlX2lkGAEgASgJEhAKCGluc3RhbmNlGAIgASgJIrMBCidJc3N1ZVNlcnZpY2VJbnN0YW5jZUNlcnRpZmljYXRlUmVzcG9uc2USOgoLY2VydGlmaWNhdGUYASABKAsyJS5nYXRlb24udjEuU2VydmljZUluc3RhbmNlQ2VydGlmaWNhdGUSFwoPY2VydGlmaWNhdGVfcGVtGAIgASgJEhcKD3ByaXZhdGVfa2V5X3BlbRgDIAEoCRIaChJjYV9jZXJ0aWZpY2F0ZV9wZW0YBCABKAkiTQonUmV2b2tlU2VydmljZUluc3RhbmNlQ2VydGlmaWNhdGVSZXF1ZXN0EhIKCnNlcnZpY2VfaWQYASABKAkSDgoGc2VyaWFsGAIgASgJImYKKFJldm9rZVNlcnZpY2VJbnN0YW5jZUNlcnRpZmljYXRlUmVzcG9uc2USOgoLY2VydGlmaWNhdGUYASABKAsyJS5nYXRlb24udjEuU2VydmljZUluc3RhbmNlQ2VydGlmaWNhdGUiXQomTGlzdFNlcnZpY2VJbnN0YW5jZUNlcnRpZmljYXRlc1JlcXVlc3QSEgoKc2VydmljZV9pZBgBIAEoCRIMCgRwYWdlGAIgASgFEhEKCXBhZ2Vfc2l6ZRgDIAEoBSLMAQonTGlzdFNlcnZpY2VJbnN0YW5jZUNlcnRpZmljYXRlc1Jlc3BvbnNlEjsKDGNlcnRpZmljYXRlcxgBIAMoCzIlLmdhdGVvbi52MS5TZXJ2aWNlSW5zdGFuY2VDZXJ0aWZpY2F0ZRITCgt0b3RhbF9jb3VudBgCIAEoBRIMCgRwYWdlGAMgASgFEhEKCXBhZ2Vfc2l6ZRgEIAEoBRISCgptdXR1YWxfdGxzGAUgASgIEhoKEmNhX2NlcnRpZmljYXRlX3BlbRgGIAEoCSqlAQoPSGVhbHRoQ2hlY2tUeXBlEiEKHUhFQUxUSF9DSEVDS19UWVBFX1VOU1BFQ0lGSUVEEAASGgoWSEVBTFRIX0NIRUNLX1RZUEVfSFRUUBABEhoKFkhFQUxUSF9DSEVDS19UWVBFX0dSUEMQAhIZChVIRUFMVEhfQ0hFQ0tfVFlQRV9UQ1AQAxIcChhIRUFMVEhfQ0hFQ0tfVFlQRV9DVVNUT00QBEKXAQoNY29tLmdhdGVvbi52MUIMU2VydmljZVByb3RvUAFaM2dpdGh1Yi5jb20vZ3NvdWx0YW4vZ2F0ZW9uL3Byb3RvL2dhdGVvbi92MTtnYXRlb252MaICA0dYWKoCCUdhdGVvbi5WMcoCCUdhdGVvblxWMeICFUdhdGVvblxWMVxHUEJNZXRhZGF0YeoCCkdhdGVvbjo6VjFiBnByb3RvMw", [file_gateon_v1_common]);
 
 /**
  * @generated from message gateon.v1.ListServicesRequest
@@ -455,6 +455,292 @@ export type Service = Message<"gateon.v1.Service"> & {
  */
 export const ServiceSchema: GenMessage<Service> = /*@__PURE__*/
   messageDesc(file_gateon_v1_service, 13);
+
+/**
+ * @generated from message gateon.v1.SetServiceMutualTLSRequest
+ */
+export type SetServiceMutualTLSRequest = Message<"gateon.v1.SetServiceMutualTLSRequest"> & {
+  /**
+   * @generated from field: string service_id = 1;
+   */
+  serviceId: string;
+
+  /**
+   * true: present the gateway's certificate, check each instance against
+   * the service CA, and switch http and h2c targets to https and h2.
+   * false: stop presenting it; instances are still checked against the CA,
+   * and targets keep their scheme.
+   *
+   * @generated from field: bool enabled = 2;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message gateon.v1.SetServiceMutualTLSRequest.
+ * Use `create(SetServiceMutualTLSRequestSchema)` to create a new message.
+ */
+export const SetServiceMutualTLSRequestSchema: GenMessage<SetServiceMutualTLSRequest> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 14);
+
+/**
+ * @generated from message gateon.v1.SetServiceMutualTLSResponse
+ */
+export type SetServiceMutualTLSResponse = Message<"gateon.v1.SetServiceMutualTLSResponse"> & {
+  /**
+   * @generated from field: gateon.v1.Service service = 1;
+   */
+  service?: Service | undefined;
+
+  /**
+   * The CA certificate each instance installs to check the gateway. Public.
+   *
+   * @generated from field: string ca_certificate_pem = 2;
+   */
+  caCertificatePem: string;
+};
+
+/**
+ * Describes the message gateon.v1.SetServiceMutualTLSResponse.
+ * Use `create(SetServiceMutualTLSResponseSchema)` to create a new message.
+ */
+export const SetServiceMutualTLSResponseSchema: GenMessage<SetServiceMutualTLSResponse> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 15);
+
+/**
+ * One certificate issued to one instance. Never carries the key.
+ *
+ * @generated from message gateon.v1.ServiceInstanceCertificate
+ */
+export type ServiceInstanceCertificate = Message<"gateon.v1.ServiceInstanceCertificate"> & {
+  /**
+   * Hexadecimal.
+   *
+   * @generated from field: string serial = 1;
+   */
+  serial: string;
+
+  /**
+   * @generated from field: string service_id = 2;
+   */
+  serviceId: string;
+
+  /**
+   * The instance's address as given: an IP address or host name, with or
+   * without a port.
+   *
+   * @generated from field: string instance = 3;
+   */
+  instance: string;
+
+  /**
+   * SHA-256 of the DER certificate, lowercase hexadecimal.
+   *
+   * @generated from field: string fingerprint = 4;
+   */
+  fingerprint: string;
+
+  /**
+   * RFC 3339.
+   *
+   * @generated from field: string not_after = 5;
+   */
+  notAfter: string;
+
+  /**
+   * @generated from field: string issued_at = 6;
+   */
+  issuedAt: string;
+
+  /**
+   * @generated from field: string issued_by = 7;
+   */
+  issuedBy: string;
+
+  /**
+   * "" unless revoked.
+   *
+   * @generated from field: string revoked_at = 8;
+   */
+  revokedAt: string;
+};
+
+/**
+ * Describes the message gateon.v1.ServiceInstanceCertificate.
+ * Use `create(ServiceInstanceCertificateSchema)` to create a new message.
+ */
+export const ServiceInstanceCertificateSchema: GenMessage<ServiceInstanceCertificate> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 16);
+
+/**
+ * @generated from message gateon.v1.IssueServiceInstanceCertificateRequest
+ */
+export type IssueServiceInstanceCertificateRequest = Message<"gateon.v1.IssueServiceInstanceCertificateRequest"> & {
+  /**
+   * @generated from field: string service_id = 1;
+   */
+  serviceId: string;
+
+  /**
+   * One of the service's targets' addresses.
+   *
+   * @generated from field: string instance = 2;
+   */
+  instance: string;
+};
+
+/**
+ * Describes the message gateon.v1.IssueServiceInstanceCertificateRequest.
+ * Use `create(IssueServiceInstanceCertificateRequestSchema)` to create a new message.
+ */
+export const IssueServiceInstanceCertificateRequestSchema: GenMessage<IssueServiceInstanceCertificateRequest> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 17);
+
+/**
+ * @generated from message gateon.v1.IssueServiceInstanceCertificateResponse
+ */
+export type IssueServiceInstanceCertificateResponse = Message<"gateon.v1.IssueServiceInstanceCertificateResponse"> & {
+  /**
+   * @generated from field: gateon.v1.ServiceInstanceCertificate certificate = 1;
+   */
+  certificate?: ServiceInstanceCertificate | undefined;
+
+  /**
+   * @generated from field: string certificate_pem = 2;
+   */
+  certificatePem: string;
+
+  /**
+   * The only copy: the gateway does not keep it.
+   *
+   * @generated from field: string private_key_pem = 3;
+   */
+  privateKeyPem: string;
+
+  /**
+   * @generated from field: string ca_certificate_pem = 4;
+   */
+  caCertificatePem: string;
+};
+
+/**
+ * Describes the message gateon.v1.IssueServiceInstanceCertificateResponse.
+ * Use `create(IssueServiceInstanceCertificateResponseSchema)` to create a new message.
+ */
+export const IssueServiceInstanceCertificateResponseSchema: GenMessage<IssueServiceInstanceCertificateResponse> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 18);
+
+/**
+ * @generated from message gateon.v1.RevokeServiceInstanceCertificateRequest
+ */
+export type RevokeServiceInstanceCertificateRequest = Message<"gateon.v1.RevokeServiceInstanceCertificateRequest"> & {
+  /**
+   * @generated from field: string service_id = 1;
+   */
+  serviceId: string;
+
+  /**
+   * @generated from field: string serial = 2;
+   */
+  serial: string;
+};
+
+/**
+ * Describes the message gateon.v1.RevokeServiceInstanceCertificateRequest.
+ * Use `create(RevokeServiceInstanceCertificateRequestSchema)` to create a new message.
+ */
+export const RevokeServiceInstanceCertificateRequestSchema: GenMessage<RevokeServiceInstanceCertificateRequest> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 19);
+
+/**
+ * @generated from message gateon.v1.RevokeServiceInstanceCertificateResponse
+ */
+export type RevokeServiceInstanceCertificateResponse = Message<"gateon.v1.RevokeServiceInstanceCertificateResponse"> & {
+  /**
+   * @generated from field: gateon.v1.ServiceInstanceCertificate certificate = 1;
+   */
+  certificate?: ServiceInstanceCertificate | undefined;
+};
+
+/**
+ * Describes the message gateon.v1.RevokeServiceInstanceCertificateResponse.
+ * Use `create(RevokeServiceInstanceCertificateResponseSchema)` to create a new message.
+ */
+export const RevokeServiceInstanceCertificateResponseSchema: GenMessage<RevokeServiceInstanceCertificateResponse> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 20);
+
+/**
+ * @generated from message gateon.v1.ListServiceInstanceCertificatesRequest
+ */
+export type ListServiceInstanceCertificatesRequest = Message<"gateon.v1.ListServiceInstanceCertificatesRequest"> & {
+  /**
+   * @generated from field: string service_id = 1;
+   */
+  serviceId: string;
+
+  /**
+   * @generated from field: int32 page = 2;
+   */
+  page: number;
+
+  /**
+   * @generated from field: int32 page_size = 3;
+   */
+  pageSize: number;
+};
+
+/**
+ * Describes the message gateon.v1.ListServiceInstanceCertificatesRequest.
+ * Use `create(ListServiceInstanceCertificatesRequestSchema)` to create a new message.
+ */
+export const ListServiceInstanceCertificatesRequestSchema: GenMessage<ListServiceInstanceCertificatesRequest> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 21);
+
+/**
+ * @generated from message gateon.v1.ListServiceInstanceCertificatesResponse
+ */
+export type ListServiceInstanceCertificatesResponse = Message<"gateon.v1.ListServiceInstanceCertificatesResponse"> & {
+  /**
+   * @generated from field: repeated gateon.v1.ServiceInstanceCertificate certificates = 1;
+   */
+  certificates: ServiceInstanceCertificate[];
+
+  /**
+   * @generated from field: int32 total_count = 2;
+   */
+  totalCount: number;
+
+  /**
+   * @generated from field: int32 page = 3;
+   */
+  page: number;
+
+  /**
+   * @generated from field: int32 page_size = 4;
+   */
+  pageSize: number;
+
+  /**
+   * Whether the service presents the gateway's certificate now.
+   *
+   * @generated from field: bool mutual_tls = 5;
+   */
+  mutualTls: boolean;
+
+  /**
+   * "" until the CA exists.
+   *
+   * @generated from field: string ca_certificate_pem = 6;
+   */
+  caCertificatePem: string;
+};
+
+/**
+ * Describes the message gateon.v1.ListServiceInstanceCertificatesResponse.
+ * Use `create(ListServiceInstanceCertificatesResponseSchema)` to create a new message.
+ */
+export const ListServiceInstanceCertificatesResponseSchema: GenMessage<ListServiceInstanceCertificatesResponse> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_service, 22);
 
 /**
  * @generated from enum gateon.v1.HealthCheckType

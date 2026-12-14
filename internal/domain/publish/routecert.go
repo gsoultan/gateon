@@ -158,7 +158,9 @@ func (s *Service) releaseUnused(ctx context.Context, ids []string, rt *gateonv1.
 			continue
 		}
 		c, err := store.Get(ctx, strings.TrimPrefix(id, managedCertPrefix))
-		if err != nil {
+		if err != nil || c.Issuer == managedcert.IssuerGateonServiceClient {
+			// The gateway's own client certificate is never a route's to
+			// release: services that require mutual TLS present it.
 			continue
 		}
 		_ = s.removeCertificateEntry(ctx, id)
