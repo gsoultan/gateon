@@ -140,6 +140,29 @@ export GATEON_SIEM_RAW_THREATS="true"
 
 ---
 
+## Wardeon export
+
+Gateon can send every recorded threat and correlated incident to a
+[Wardeon](https://github.com/gsoultan/wardeon) hub. Unlike the SIEM export
+above it is set in the dashboard, under **Settings → Integrations →
+Wardeon**, and applies on save without a restart (ADR 0116).
+
+| Setting | Meaning |
+| :--- | :--- |
+| Hub URL | The hub's base URL, such as `http://127.0.0.1:7880`. |
+| Token | Optional, sent as `Authorization: Bearer`. Write-only; `$env:NAME` works. Needs `https://` unless the hub is on this host's loopback. |
+| Sender name | How the hub names this gateway. Empty uses `gateon@<host name>`. |
+
+Events go out as binary protobuf over `wardeon.v1.IngestService/Push`, up to
+256 events or 512 KiB a batch, with source `gateon.waf` (threats) or
+`gateon.correlation` (incidents) and ECS field names. They wait in a bounded
+queue: 512 events on `minimal`, 2,048 on `standard`, 16,384 on `enterprise`,
+or `GATEON_WARDEON_QUEUE_SIZE`. When the hub is down, a failed batch is
+retried as is and new events are dropped and counted once the queue is full;
+no request ever waits. The security posture report (`GET
+/v1/security/posture`, field `wardeon`) and the settings card show what was
+sent, dropped and refused, and the last failure.
+
 ## Graduated incident mitigation
 
 Correlated incidents drive **graduated, confidence-aware mitigation** of the

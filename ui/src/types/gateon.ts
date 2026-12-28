@@ -629,6 +629,18 @@ export type GlobalConfig = {
   ai?: AIConfig;
   update?: UpdateConfig;
   cloudflare?: CloudflareConfig;
+  wardeon?: WardeonConfig;
+};
+
+/**
+ * Where the gateway sends its security events for a Wardeon hub (ADR 0116).
+ * The token is write-only: the gateway sends back a placeholder.
+ */
+export type WardeonConfig = {
+  enabled?: boolean;
+  url?: string;
+  token?: string;
+  sender?: string;
 };
 
 /**

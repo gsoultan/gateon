@@ -186,6 +186,16 @@ var fields = []Field{
 		}
 		return nil
 	}},
+	// The Wardeon token goes to the hub the URL names; kept only while that
+	// origin is unchanged (ADR 0116).
+	{Name: "wardeon.token", Destination: func(c *gateonv1.GlobalConfig) string {
+		return urlOrigin(c.GetWardeon().GetUrl())
+	}, Ptr: func(c *gateonv1.GlobalConfig) *string {
+		if w := c.GetWardeon(); w != nil {
+			return &w.Token
+		}
+		return nil
+	}},
 	{Name: "security_advanced.pow.secret", Required: true, Ptr: func(c *gateonv1.GlobalConfig) *string {
 		if p := c.GetSecurityAdvanced().GetPow(); p != nil {
 			return &p.Secret

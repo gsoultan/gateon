@@ -67,6 +67,29 @@ message GlobalConfig {
   // The Cloudflare API token publishing uses to find a host's zone, issue an
   // Origin CA certificate and keep its DNS record (ADR 0115).
   CloudflareConfig cloudflare = 23;
+  // Where the gateway sends its security events for a Wardeon hub to keep
+  // and correlate (ADR 0116). Off unless enabled.
+  WardeonConfig wardeon = 24;
+}
+
+// WardeonConfig sends every recorded threat and correlated incident to a
+// Wardeon hub's IngestService. Administrator-only: it decides where the
+// gateway's security events go, and the token sent with them.
+//
+// Export never blocks a request: events wait in a bounded queue sized by the
+// resource profile (GATEON_WARDEON_QUEUE_SIZE overrides it), go out in
+// batches, and are dropped and counted when the hub cannot keep up.
+message WardeonConfig {
+  bool enabled = 1;
+  // The hub's base URL, such as http://127.0.0.1:7880. https:// for any host
+  // other than this one's loopback when a token is set, so the token never
+  // crosses a network in the clear.
+  string url = 2;
+  // Sent as "Authorization: Bearer <token>" when set. Stored like every other
+  // secret, and kept only while url names the same origin.
+  string token = 3;
+  // How the hub names this gateway. Empty means "gateon@<host name>".
+  string sender = 4;
 }
 
 // CloudflareConfig holds the credential gateon calls Cloudflare's API with.

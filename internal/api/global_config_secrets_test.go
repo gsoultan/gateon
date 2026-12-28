@@ -36,6 +36,7 @@ var globalCredentials = []string{
 	"TG-TOKEN",
 	"hooks.slack.com/services/T/B/SECRET",
 	"sk-ant-AI-KEY",
+	"WARDEON-TOKEN",
 }
 
 func secretLadenGlobalConfig() *gateonv1.GlobalConfig {
@@ -45,12 +46,13 @@ func secretLadenGlobalConfig() *gateonv1.GlobalConfig {
 			PasetoSecret: "PASETO-KEY-32-BYTES-LONG-SECRET!",
 			DatabaseUrl:  "postgres://gateon:db-pass@db/gateon",
 		},
-		Audit: &gateonv1.AuditConfig{SignEntries: true, SignatureKey: "AUDIT-HMAC-KEY"},
-		Redis: &gateonv1.RedisConfig{Addr: "redis:6379", Password: "redis-pass"},
-		Ai:    &gateonv1.AIConfig{Enabled: true, Provider: "anthropic", ApiKey: "sk-ant-AI-KEY"},
-		Ha:    &gateonv1.HaConfig{AuthPass: "vrrp-pass"},
-		Geoip: &gateonv1.GeoIPConfig{MaxmindLicenseKey: "MAXMIND-KEY"},
-		Waf:   &gateonv1.WafConfig{BotManagement: &gateonv1.BotManagementConfig{SecretKey: "BOT-SECRET"}},
+		Audit:   &gateonv1.AuditConfig{SignEntries: true, SignatureKey: "AUDIT-HMAC-KEY"},
+		Redis:   &gateonv1.RedisConfig{Addr: "redis:6379", Password: "redis-pass"},
+		Ai:      &gateonv1.AIConfig{Enabled: true, Provider: "anthropic", ApiKey: "sk-ant-AI-KEY"},
+		Wardeon: &gateonv1.WardeonConfig{Enabled: true, Url: "https://siem.example:7880", Token: "WARDEON-TOKEN"},
+		Ha:      &gateonv1.HaConfig{AuthPass: "vrrp-pass"},
+		Geoip:   &gateonv1.GeoIPConfig{MaxmindLicenseKey: "MAXMIND-KEY"},
+		Waf:     &gateonv1.WafConfig{BotManagement: &gateonv1.BotManagementConfig{SecretKey: "BOT-SECRET"}},
 		SecurityAdvanced: &gateonv1.SecurityAdvancedConfig{
 			Deception: &gateonv1.DeceptionConfig{CanaryToken: "CANARY-TOKEN"},
 			Pow:       &gateonv1.PowConfig{Secret: "POW-SECRET"},
