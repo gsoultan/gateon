@@ -42,6 +42,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arraydeque"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -627,6 +633,7 @@ version = "0.0.0"
 dependencies = [
  "gateon-proto",
  "gwaf",
+ "gwaf-openapi",
  "gwaf-patterns",
  "kinetio-http",
 ]
@@ -681,6 +688,15 @@ dependencies = [
 name = "gwaf"
 version = "0.0.0"
 source = "git+https://github.com/gsoultan/gwaf?rev=a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf#a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf"
+
+[[package]]
+name = "gwaf-openapi"
+version = "0.0.0"
+source = "git+https://github.com/gsoultan/gwaf?rev=a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf#a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf"
+dependencies = [
+ "gwaf",
+ "saphyr-parser",
+]
 
 [[package]]
 name = "gwaf-patterns"
@@ -1566,6 +1582,16 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "saphyr-parser"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27fbff2b37a9ac0b496eff9046f702203a77d64c5364f7ada7191ed0d02d9b07"
+dependencies = [
+ "arraydeque",
+ "thiserror",
+]
 
 [[package]]
 name = "schannel"

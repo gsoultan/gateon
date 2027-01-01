@@ -74,6 +74,8 @@ pub struct Control {
     pub(super) holding: super::holding::Holding,
     /// How the clients have behaved.
     pub(super) conduct: super::conduct::Conduct,
+    /// How many large bodies the firewall looks through.
+    pub(super) walls: std::sync::atomic::AtomicUsize,
     /// What is known of the crawlers of AI vendors.
     pub(super) crawlers: super::crawlers::Crawlers,
     /// Whether a large file is being received: one at a time, or they could
@@ -134,6 +136,7 @@ impl Control {
             listened: super::doors::Listened::default(),
             holding: super::holding::Holding::default(),
             conduct: super::conduct::Conduct::default(),
+            walls: <_>::default(),
             crawlers: super::crawlers::Crawlers::default(),
             receiving: AtomicBool::new(false),
         };

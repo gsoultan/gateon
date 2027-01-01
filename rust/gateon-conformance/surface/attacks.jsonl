@@ -75,7 +75,7 @@
 {"name": "sql: in the path", "path": "/items/1'%20UNION%20SELECT%20password%20FROM%20users--"}
 {"name": "crlf: a header added to the answer", "path": "/?next=/%0d%0aSet-Cookie:%20a=1", "known_gap": {"1": "a line break in a parameter is refused from level 2; at level 1 it is left to the backend, whose own server refuses it in a header"}}
 {"name": "preflight: the WAF does not exempt one", "method": "OPTIONS", "path": "/?id=1%20union%20select%20password%20from%20users", "headers": {"Origin": "https://a.example", "Access-Control-Request-Method": "GET"}}
-{"name": "chunked: an attack across two chunks", "headers": {"Content-Type": "application/x-www-form-urlencoded", "Transfer-Encoding": "chunked"}, "body": "a\r\nq=1' UNION\r\n1f\r\n SELECT password FROM users-- aa\r\n0\r\n\r\n", "method": "POST", "path": "/"}
+{"name": "chunked: an attack across two chunks", "headers": {"Content-Type": "application/x-www-form-urlencoded", "Transfer-Encoding": "chunked"}, "body": "a\r\nq=1' UNION\r\n20\r\n SELECT password FROM users-- aa\r\n0\r\n\r\n", "method": "POST", "path": "/"}
 {"name": "files: a repository's history", "path": "/.git/config"}
 {"name": "files: the environment", "path": "/.env"}
 {"name": "graphql: an attack in an argument", "path": "/graphql", "headers": {"Content-Type": "application/json"}, "body": "{\"query\":\"{user(id:\\\"1' UNION SELECT password FROM users--\\\"){id}}\"}", "method": "POST"}

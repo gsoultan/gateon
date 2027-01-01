@@ -3,6 +3,8 @@
 
 //! How much of a request is held to be looked through, by what the host has.
 
+use std::sync::atomic::AtomicUsize;
+
 use super::control::Control;
 use super::holding::Share;
 
@@ -53,6 +55,17 @@ impl Control {
             _ => 4,
         };
         self.env().traffic.plugins.unwrap_or(usual).max(1)
+    }
+
+    /// How many large bodies the firewall looks through, and how many it may
+    /// at once.
+    pub fn room_for_rules(&self) -> (&AtomicUsize, usize) {
+        let usual = match self.tier().as_str() {
+            "minimal" => 4,
+            "enterprise" => 64,
+            _ => 16,
+        };
+        (&self.walls, self.env().waf.at_once.unwrap_or(usual).max(1))
     }
 
     /// What a request has of the memory for bodies: nothing yet.

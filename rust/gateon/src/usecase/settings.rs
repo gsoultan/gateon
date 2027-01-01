@@ -100,6 +100,9 @@ impl Control {
         if proposed.security_advanced != stored.security_advanced {
             policy::check_everywhere(proposed.security_advanced.as_ref())?;
         }
+        if let Some(waf) = proposed.waf.as_ref().filter(|waf| stored.waf.as_ref() != Some(waf)) {
+            super::link::check(waf)?;
+        }
         if let Some(audit) = proposed.audit.as_mut().filter(|a| a.sign_entries && a.signature_key.is_empty()) {
             audit.signature_key = HEXLOWER.encode(&secret::random::<32>()?);
         }

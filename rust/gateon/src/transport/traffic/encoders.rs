@@ -34,6 +34,11 @@ impl Reads {
         // One that likes gzip better gets that.
         Self { gzip: gzip > 0.0, brotli: brotli > 0.0 && brotli >= gzip }
     }
+
+    /// Whether gzip is among it.
+    pub fn has_gzip(self) -> bool {
+        self.gzip
+    }
 }
 
 /// How many compressors a core keeps for the next answers.

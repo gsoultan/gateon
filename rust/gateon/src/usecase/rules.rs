@@ -5,6 +5,7 @@
 //! wrote, and what is switched on.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use beerus::{Code, Error, Result};
 use gateon_proto::v1;
@@ -185,7 +186,10 @@ impl Control {
             new.id = secret::identifier()?;
         }
         match self.rules()?.add(&mut new, &|a, b| rule_id(a) == rule_id(b))? {
-            Added::Yes => Ok(shown(new)),
+            Added::Yes => {
+                self.objects.touch();
+                Ok(shown(new))
+            }
             Added::Taken => Err(Error::new(Code::CONFLICT, format!("there is a WAF rule {} already; take another ID", new.id))),
             Added::Full => Err(invalid(format!("there are {MOST_RULES} WAF rules, which is the most; remove one first"))),
         }
@@ -198,7 +202,7 @@ impl Control {
     /// when it is not there.
     pub fn change_waf_rule(&self, asked: Option<&v1::WafRule>) -> Result<()> {
         let new = checked(asked)?;
-        if self.rules()?.change(&new)? { Ok(()) } else { Err(gone()) }
+        self.in_force(self.rules()?.change(&new)?)
     }
 
     /// Removes a rule.
@@ -206,7 +210,26 @@ impl Control {
     /// # Errors
     /// [`Code::NOT_FOUND`] when it is not there.
     pub fn remove_waf_rule(&self, id: &str) -> Result<()> {
-        if self.rules()?.delete(id)? { Ok(()) } else { Err(gone()) }
+        self.in_force(self.rules()?.delete(id)?)
+    }
+
+    fn in_force(&self, is_there: bool) -> Result<()> {
+        if !is_there {
+            return Err(gone());
+        }
+        self.objects.touch();
+        Ok(())
+    }
+
+    /// Those that run. What was there `before` is kept when the database
+    /// cannot be read: an attacker who can take it down must not get past
+    /// them by that.
+    pub(super) fn rules_now(&self, before: &Arc<[WafRule]>) -> Arc<[WafRule]> {
+        match self.rules().and_then(|rules| rules.all()) {
+            Ok(all) if *all == **before => before.clone(),
+            Ok(all) => all.into(),
+            Err(_) => before.clone(),
+        }
     }
 
     /// What the WAF of the whole gateway runs, if it is on, and that of each

@@ -106,6 +106,13 @@ impl Rule {
         self.0.host()
     }
 
+    /// The hosts it names.
+    pub fn hosts(&self) -> Vec<&str> {
+        let mut all = Vec::new();
+        self.0.hosts(&mut all);
+        all
+    }
+
     /// What the paths it takes start with, when it says.
     pub fn prefix(&self) -> Option<&str> {
         self.0.prefix()
@@ -157,6 +164,14 @@ impl Node {
             Self::Host(host) => Some(host),
             Self::All(nodes) => nodes.iter().find_map(Self::host),
             _ => None,
+        }
+    }
+
+    fn hosts<'a>(&'a self, all: &mut Vec<&'a str>) {
+        match self {
+            Self::Host(host) => all.push(host),
+            Self::All(nodes) | Self::Any(nodes) => nodes.iter().for_each(|node| node.hosts(all)),
+            _ => {}
         }
     }
 }

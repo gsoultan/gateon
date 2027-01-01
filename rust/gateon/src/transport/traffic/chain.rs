@@ -14,6 +14,7 @@ use super::encoders::Reads;
 use super::guards::admits;
 use super::outlet::After;
 use super::reply::Said;
+use super::screen::Eye;
 use crate::domain::claims::Claims;
 use crate::domain::policy::{
     Change, Coding, Compress, Cors, Counted, Headers, Proto, Rate, Reroute, Transform, Work, for_anybody,
@@ -59,6 +60,8 @@ pub struct Passage<'a> {
     pub told: Vec<(&'static str, String)>,
     /// What its body takes of the memory there is for that.
     pub share: Option<Share<'a>>,
+    /// The firewalls that are to see its answer.
+    pub eyes: Vec<Eye<'a>>,
     /// What its page gets that nobody sees.
     pub lure: String,
     /// Whether it is written down, and under which name.
@@ -98,6 +101,7 @@ impl<'a> Passage<'a> {
             owed: None,
             told: Vec::new(),
             share: None,
+            eyes: Vec::new(),
             lure: String::new(),
             log: None,
         }
@@ -213,6 +217,7 @@ impl<'a> Passage<'a> {
             (Work::Graphql(how), _) => self.questioned(how).await,
             (Work::Schema(_), Memory::Schema(rule)) => self.validated(rule).await,
             (Work::Module(_), Memory::Runner(runner)) => self.extended(runner).await,
+            (Work::Firewall(_) | Work::Recognition(_), Memory::Wall(wall)) => self.walled(wall).await,
             (Work::Turnstile(how), Memory::People(people)) => self.personal(how, people).await,
             _ => self.remembered(link),
         }

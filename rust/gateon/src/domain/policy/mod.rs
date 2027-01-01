@@ -27,7 +27,7 @@ pub use everywhere::{check_everywhere, decoys, everywhere};
 pub use fields::{Secret, Url, duration, is_token};
 pub use limits::{Breaker, Cache, Coding, Compress, Counted, InFlight, Rate};
 pub use message::{Change, Changes, Cors, Headers, Proto, Reroute, Rewrite, Transform, for_anybody, is_framing};
-pub use protect::{Bots, Crawlers, Graphql, Schema, Severity, Tarpit, Turnstile, Uploads, Work as Effort};
+pub use protect::{Bots, Crawlers, Firewall, Graphql, Leak, Schema, Severity, Tarpit, Turnstile, Uploads, Work as Effort, leak};
 
 use self::fields::Fields;
 use super::fail::invalid;
@@ -114,7 +114,7 @@ pub enum Work {
     /// `turnstile`.
     Turnstile(protect::Turnstile),
     /// `waf`.
-    Firewall(Box<protect::Firewall>),
+    Firewall(Box<Firewall>),
     /// `wasm`: a module of the operator's.
     Module(Vec<u8>),
     /// `xfcc`.

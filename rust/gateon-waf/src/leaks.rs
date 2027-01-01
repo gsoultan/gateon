@@ -26,6 +26,13 @@ pub fn is_of_leak(id: RuleId) -> bool {
     built_in(id.0).is_some_and(is_leak)
 }
 
+/// Whether there is anything in it that must not leave.
+pub fn has_any(body: &[u8], level: u8) -> bool {
+    let context = EvalContext::new(TargetKind::ResponseBody);
+    let is_in = |rule: &&BuiltIn| rule.rule.op.eval(&context, body).is_some();
+    built_ins().is_ok_and(|all| all.iter().filter(|rule| is_leak(rule) && rule.level <= level).any(|rule| is_in(&rule)))
+}
+
 /// An answer without what must not leave. `None` when it cannot be had: what
 /// was found is not found again, there is too much of it, or it is what somebody
 /// gets who has broken in, and then the rest is no better.

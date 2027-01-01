@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use beerus::Result;
 use gateon_proto::json::read_members;
+use gateon_waf::applications::{Application, Scope, exceptions};
 
 use super::super::fail::invalid;
 use super::super::network::Network;
@@ -38,9 +39,8 @@ pub struct Firewall {
     /// Who may reach the administration of an application behind it.
     pub administrators: Vec<Network>,
     /// The applications behind it, whose usual requests look like attacks.
-    pub applications: Vec<Application>,
-    /// Where those are: their paths and fields.
-    pub scope: (Vec<String>, Vec<String>),
+    /// And where those are.
+    pub applications: (Vec<Application>, Scope),
     /// The methods there are; the usual when this is empty.
     pub methods: Vec<String>,
     /// The hosts a request may name without it being a forgery.
@@ -75,19 +75,6 @@ pub enum Leak {
     Record,
 }
 
-/// An application whose usual requests look like attacks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Application {
-    /// WordPress.
-    WordPress,
-    /// Drupal.
-    Drupal,
-    /// Laravel.
-    Laravel,
-    /// A tracker, in which people write about code.
-    IssueTracker,
-}
-
 const KINDS: [&str; 20] = [
     "sqli",
     "xss",
@@ -111,16 +98,24 @@ const KINDS: [&str; 20] = [
     "disable_entropy",
 ];
 
-fn applications(f: &Fields<'_>) -> Result<Vec<Application>> {
-    let of = |name: &String| match name.to_ascii_lowercase().replace(['-', '_', ' '], "").as_str() {
-        "wordpress" => Ok(Application::WordPress),
-        "drupal" => Ok(Application::Drupal),
-        "laravel" => Ok(Application::Laravel),
-        "issuetracker" => Ok(Application::IssueTracker),
-        _ => Err(invalid(format!("app_profiles: {name:?} is none of wordpress, drupal, laravel, issue_tracker"))),
+/// The applications, and where they are.
+fn applications(f: &Fields<'_>) -> Result<(Vec<Application>, Scope)> {
+    let of = |name: &String| {
+        let refused = || invalid(format!("app_profiles: {name:?} is none of wordpress, drupal, laravel, issue_tracker"));
+        Application::named(name).ok_or_else(refused)
     };
-    f.list("app_profiles").iter().map(of).collect()
+    let scope = Scope { paths: f.list("app_profile_scope_paths"), fields: f.list("app_profile_scope_fields") };
+    exceptions(&[], &scope).map_err(|why| invalid(format!("app_profile_scope_paths, app_profile_scope_fields: {why}")))?;
+    Ok((f.list("app_profiles").iter().map(of).collect::<Result<_>>()?, scope))
 }
+
+/// What is done about a leak, by its name.
+pub fn leak(name: &str) -> Option<Leak> {
+    LEAKS.iter().find(|(known, _)| known.eq_ignore_ascii_case(name.trim())).map(|(_, leak)| *leak)
+}
+
+const LEAKS: [(&str, Leak); 5] =
+    [("block", Leak::Block), ("redact", Leak::Redact), ("audit", Leak::Record), ("log", Leak::Record), ("detect", Leak::Record)];
 
 pub fn firewall(f: &Fields<'_>, needs: &mut Needs) -> Result<Firewall> {
     needs.cloudflare(f)?;
@@ -128,17 +123,14 @@ pub fn firewall(f: &Fields<'_>, needs: &mut Needs) -> Result<Firewall> {
     for name in KINDS {
         kinds.extend(f.switch(name)?.map(|is_on| (name, is_on)));
     }
-    let leak = [
-        ("block", Leak::Block),
-        ("redact", Leak::Redact),
-        ("audit", Leak::Record),
-        ("log", Leak::Record),
-        ("detect", Leak::Record),
-    ];
     let is_enforced = f.one_of("openapi_mode", &[("record", false), ("enforce", true)])?.unwrap_or(false);
     // An entropy is at most 8 bits in a byte.
     let entropy = f.number("entropy_threshold", 0.0..=8.0)?.filter(|entropy| *entropy > 0.0);
     let limit = |name: &str| Ok::<_, beerus::Error>(f.number(name, 0..=1 << 30)?.filter(|most| *most > 0));
+    let openapi = f.exactly("openapi_spec");
+    if let Some(document) = &openapi {
+        gateon_waf::api::read(document).map_err(|why| invalid(format!("openapi_spec: {why}")))?;
+    }
     let log = Some(f.text("audit_log_path").to_owned()).filter(|p| !p.is_empty());
     needs.log = log.clone();
     Ok(Firewall {
@@ -150,14 +142,13 @@ pub fn firewall(f: &Fields<'_>, needs: &mut Needs) -> Result<Firewall> {
         entropy,
         request_body: limit("request_body_limit")?,
         response_body: limit("response_body_limit")?,
-        leak: f.one_of("dlp_action", &leak)?,
+        leak: f.one_of("dlp_action", &LEAKS)?,
         administrators: f.networks("allowed_admin_ips")?,
         applications: applications(f)?,
-        scope: (f.list("app_profile_scope_paths"), f.list("app_profile_scope_fields")),
         methods: f.methods("allowed_methods")?,
         origins: f.list("origins").iter().map(|origin| origin.to_ascii_lowercase()).collect(),
         has_git: f.switch("git_smart_http")?,
-        openapi: f.exactly("openapi_spec").map(|text| (text, is_enforced)),
+        openapi: openapi.map(|text| (text, is_enforced)),
         socket: (f.switch("websocket_inspection")?, limit("websocket_message_limit")?),
         is_learning: f.switch("schema_learning")?,
         samples: f.number("corpus_sample_rate", 0..)?.filter(|rate| *rate > 0),

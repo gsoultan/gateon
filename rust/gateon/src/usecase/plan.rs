@@ -13,15 +13,17 @@ use std::time::{Duration, SystemTime};
 use beerus::{Level, Result};
 use gateon_proto::v1::entry_point::Type;
 use gateon_proto::v1::{self, GlobalConfig};
+use gateon_waf::gwaf::Waf;
 use kinetio_http::tls::ClientConfig;
 
 use super::backend_tls;
 use super::control::Control;
 use super::files::Files;
 use super::health::Check;
-use super::link::{Around, Atlas, Link};
+use super::link::{Around, Atlas, Engine, Ground, Link};
 use super::secure::Secured;
 use crate::config::Management;
+use crate::data::WafRule;
 use crate::domain::balance::{Backend, Balance};
 use crate::domain::fail::invalid;
 use crate::domain::geofence::Countries;
@@ -148,6 +150,19 @@ impl Served {
     }
 }
 
+/// What a plan is read from.
+struct Source<'a> {
+    control: &'a Control,
+    config: &'a GlobalConfig,
+    files: &'a Files<'a>,
+    /// The plan there was.
+    before: &'a Plan,
+    ground: &'a Ground<'a>,
+}
+
+/// What every request passes, or why nothing may be served.
+type First = Result<Vec<Arc<Link>>, String>;
+
 /// Everything the traffic is served by.
 #[derive(Debug, Default)]
 pub struct Plan {
@@ -165,6 +180,10 @@ pub struct Plan {
     pub decoys: Decoys,
     /// Whether pages get a link to one that the gateway makes up.
     pub is_luring: bool,
+    /// What its firewalls run.
+    engines: Vec<(Engine, Arc<Waf>)>,
+    /// What the operator wrote for them.
+    rules: Arc<[WafRule]>,
     /// What is presented over TLS.
     pub secured: Secured,
     /// What could not be put in force, and why.
@@ -216,27 +235,34 @@ impl Plan {
 
     /// What the gateway's settings have every request pass before its
     /// route's own middlewares.
-    fn first(&mut self, control: &Control, before: &Self) -> Vec<Arc<Link>> {
-        let mut all = Vec::new();
-        for middleware in policy::everywhere(control.config().security_advanced.as_ref()) {
+    ///
+    /// # Errors
+    /// When the firewall is on and cannot be had.
+    fn first(&mut self, source: &Source<'_>) -> First {
+        let (mut all, mut waf) = (Vec::new(), Vec::new());
+        if source.ground.waf.is_some() {
+            waf.push(v1::Middleware { id: "waf".into(), r#type: "waf".into(), ..v1::Middleware::default() });
+        }
+        for middleware in policy::everywhere(source.config.security_advanced.as_ref()).into_iter().chain(waf) {
             let place = (String::new(), middleware.id.clone());
             // It is the same as long as it says the same.
-            let known = before.links.get(&place).map(|link| &link.from).filter(|from| ***from == middleware);
+            let known = source.before.links.get(&place).map(|link| &link.from).filter(|from| ***from == middleware);
             let from = known.cloned().unwrap_or_else(|| Arc::new(middleware));
-            match self.link(&from, &place, control, before) {
+            match self.link(&from, &place, source) {
                 Ok(link) => {
                     self.links.insert(place, link.clone());
                     all.push(link);
                 }
+                Err(e) if from.r#type == "waf" => return Err(format!("the firewall is on and cannot be had: {}", e.message)),
                 Err(e) => self.troubles.push(format!("the setting {:?} is not in force: {}", place.1, e.message)),
             }
         }
-        all
+        Ok(all)
     }
 
     fn read(changes: u64, control: &Control, before: &Self) -> Self {
         let (objects, config, files) = (&control.objects, &*control.config(), &Files::of(&control.env));
-        let mut plan = Self { changes, ..Self::default() };
+        let mut plan = Self { changes, rules: control.rules_now(&before.rules), ..Self::default() };
         plan.fence(control, config, before);
         plan.decoy(config);
         for (id, service) in objects.all::<v1::Service>().iter() {
@@ -251,12 +277,30 @@ impl Plan {
             }
         }
         let (routes, middlewares) = (objects.all::<v1::Route>(), objects.all::<v1::Middleware>());
-        let first = plan.first(control, before);
+        let read: Vec<_> = routing::in_order(routes.values().map(AsRef::as_ref))
+            .into_iter()
+            .map(|route| (route, Rule::parse(&route.rule)))
+            .collect();
+        let hosts: Vec<_> =
+            read.iter().filter_map(|(_, rule)| rule.as_ref().ok()).flat_map(Rule::hosts).map(str::to_owned).collect();
+        let (tier, rules) = (control.tier(), plan.rules.clone());
+        let ground = Ground {
+            waf: config.waf.as_ref().filter(|waf| waf.enabled),
+            tier: &tier,
+            env: &control.env.waf,
+            hosts: &hosts,
+            rules: &rules,
+            first: <_>::default(),
+            before: &before.engines,
+            engines: <_>::default(),
+        };
+        let source = Source { control, config, files, before, ground: &ground };
+        let first = plan.first(&source);
         let mut ways = Vec::new();
-        for route in routing::in_order(routes.values().map(AsRef::as_ref)) {
-            match Rule::parse(&route.rule) {
+        for (route, rule) in read {
+            match rule {
                 Ok(rule) => {
-                    let way = plan.way((route, rule), (&first, &middlewares), control, before);
+                    let way = plan.way((route, rule), (&first, &middlewares), &source);
                     ways.push((route, Arc::new(way)));
                 }
                 Err(e) => plan.troubles.push(format!("route {:?} takes no requests: {}", route.id, e.message)),
@@ -264,7 +308,13 @@ impl Plan {
         }
         let options = objects.all::<v1::TLSOption>();
         plan.secured = Secured::read(&ways, &options, &config.tls.clone().unwrap_or_default(), files, &mut plan.troubles);
-        for (id, entrypoint) in objects.all::<v1::EntryPoint>().iter() {
+        plan.enter(&ways, &objects.all::<v1::EntryPoint>());
+        plan.engines = ground.engines.into_inner();
+        plan
+    }
+
+    fn enter(&mut self, ways: &[(&v1::Route, Arc<Way>)], entrypoints: &BTreeMap<String, Arc<v1::EntryPoint>>) {
+        for (id, entrypoint) in entrypoints {
             let stream = |routes: &[(&v1::Route, Arc<Way>)], id: &str, entrypoint: &v1::EntryPoint| {
                 let kind = if entrypoint.r#type == Type::Udp { "udp" } else { "tcp" };
                 let nothing = Asked { method: "", host: "", path: "", header: &|_| None };
@@ -272,29 +322,23 @@ impl Plan {
                 let mut here = routes.iter().filter(|(route, way)| is_here(route) && way.rule.is_match(&nothing));
                 here.next().map(|(_, way)| way.clone())
             };
-            let stream = stream(&ways, id, entrypoint);
+            let stream = stream(ways, id, entrypoint);
             let is_here = |route: &v1::Route| {
                 let is_http = !matches!(routing::protocol(route).as_str(), "tcp" | "udp");
                 is_http && routing::is_on(route, id) && routing::is_carried(route, entrypoint)
             };
             let ways = ways.iter().filter(|(route, _)| is_here(route)).map(|(_, way)| way.clone()).collect();
             let answering = wait(entrypoint.write_timeout_ms).map_or(USUAL, Duration::from_millis);
-            plan.entries.insert(id.clone(), Served { ways, stream, answering });
+            self.entries.insert(id.clone(), Served { ways, stream, answering });
         }
-        plan
     }
 
-    fn link(
-        &mut self,
-        from: &Arc<v1::Middleware>,
-        place: &(String, String),
-        control: &Control,
-        before: &Self,
-    ) -> Result<Arc<Link>> {
-        let (mut missing, config) = (false, control.config());
+    fn link(&mut self, from: &Arc<v1::Middleware>, place: &(String, String), source: &Source<'_>) -> Result<Arc<Link>> {
+        let Source { control, config, files, before, ground } = source;
+        let mut missing = false;
         let mut atlas = |named: Option<&str>| {
             let path = match named {
-                Some(named) => Some(Files::of(&control.env).find(named)),
+                Some(named) => Some(files.find(named)),
                 None => control.geoip(config.geoip.as_ref()).map(|(path, _)| path),
             };
             let found = path.and_then(|path| self.atlas(path, before));
@@ -304,13 +348,14 @@ impl Plan {
         let mut around = Around {
             atlas: &mut atlas,
             steps: control.env.traffic.steps,
-            files: &Files::of(&control.env),
+            files,
             management: Management::of(&control.env, config.management.as_ref()).map_or(0, |own| own.addr.port()),
             route: &place.0,
             bots: config.waf.as_ref().and_then(|waf| waf.bot_management.as_ref()),
             own: &control.own_secret()?,
             turnstile: &control.services_at.lock().unwrap_or_else(PoisonError::into_inner).turnstile.clone(),
             scanner: config.waf.as_ref().map_or("", clamav_addr),
+            ground,
         };
         let link = Link::read(from, before.links.get(place), &mut around);
         if missing {
@@ -323,16 +368,19 @@ impl Plan {
     fn way(
         &mut self,
         (route, rule): (&v1::Route, Rule),
-        (first, middlewares): (&[Arc<Link>], &BTreeMap<String, Arc<v1::Middleware>>),
-        control: &Control,
-        before: &Self,
+        (first, middlewares): (&First, &BTreeMap<String, Arc<v1::Middleware>>),
+        source: &Source<'_>,
     ) -> Way {
-        let (is_stream, mut broken) = (matches!(routing::protocol(route).as_str(), "tcp" | "udp"), None);
-        let mut chain = if is_stream { Vec::new() } else { first.to_vec() };
+        let is_stream = matches!(routing::protocol(route).as_str(), "tcp" | "udp");
+        let (mut chain, mut broken) = match first {
+            _ if is_stream => (Vec::new(), None),
+            Ok(first) => (first.clone(), None),
+            Err(why) => (Vec::new(), Some(why.clone())),
+        };
         for id in &route.middlewares {
             let place = (route.id.clone(), id.clone());
             let read = middlewares.get(id).ok_or_else(|| invalid("there is none of that id"));
-            let read = read.and_then(|m| self.link(m, &place, control, before));
+            let read = read.and_then(|m| self.link(m, &place, source));
             match read {
                 Ok(link) if is_stream && !matches!(link.policy.work, Work::Addresses(_)) => {
                     broken =

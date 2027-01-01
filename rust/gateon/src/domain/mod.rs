@@ -55,6 +55,7 @@ pub mod secret;
 pub mod service;
 pub mod settings;
 pub mod source;
+pub mod suspicion;
 pub mod target;
 pub mod times;
 pub mod token;

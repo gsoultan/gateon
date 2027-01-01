@@ -29,7 +29,12 @@ pub(super) struct Origin {
     pub(super) shown: Rc<RefCell<String>>,
     /// How many requests it fails before it does what it should.
     failing: Rc<Cell<u32>>,
+    /// The headers and the pieces of every answer, if they are given.
+    pub(super) given: Rc<RefCell<Option<Given>>>,
 }
+
+/// The headers of an answer, and the pieces of its body.
+pub(super) type Given = (Vec<(&'static str, &'static str)>, Vec<Vec<u8>>);
 
 impl Service for Origin {
     async fn call(&self, _: Request<'_>) -> Response {
@@ -54,6 +59,10 @@ impl Service for Origin {
         if self.failing.get() > 0 {
             self.failing.set(self.failing.get() - 1);
             return answer.respond(StatusCode::SERVICE_UNAVAILABLE, headers);
+        }
+        let given = self.given.borrow().clone();
+        if let Some(given) = given {
+            return give(given, answer).await;
         }
         let _ = headers.insert("content-type", "text/plain");
         let _ = headers.insert("etag", "\"1\"");
@@ -82,6 +91,18 @@ impl Service for Origin {
         let _ = answer.write(text.as_bytes()).await;
         answer.finish(None);
     }
+}
+
+async fn give((names, pieces): Given, mut answer: ResponseWriter) {
+    let mut headers = HeaderList::new();
+    for (name, value) in names {
+        let _ = headers.insert(name, value);
+    }
+    answer.send_head(StatusCode::OK, headers);
+    for piece in pieces {
+        let _ = answer.write(&piece).await;
+    }
+    answer.finish(None);
 }
 
 /// Nothing is the management API's here.

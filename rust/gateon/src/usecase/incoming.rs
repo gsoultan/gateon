@@ -9,6 +9,7 @@ use kinetio_http::stream::BodyReader;
 
 use super::forward::{Gone, Trouble};
 use super::holding::{FREE, Share};
+use crate::domain::suspicion::entropy_of;
 
 /// What came of holding a body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,12 +24,6 @@ pub enum Held {
 
 /// How much of a body is measured.
 const MEASURED: u64 = 1024 * 1024;
-
-fn entropy(counts: &[u32; 256]) -> f64 {
-    let all: f64 = counts.iter().copied().map(f64::from).sum();
-    let parts = counts.iter().filter(|count| **count > 0).map(|count| f64::from(*count) / all);
-    -parts.map(|part| part * part.log2()).sum::<f64>()
-}
 
 /// A request's body.
 #[derive(Debug)]
@@ -75,7 +70,7 @@ impl Incoming {
     /// The entropy of what has come, if that is more than it may be.
     pub fn is_noise(&self) -> Option<f64> {
         let (counts, most) = self.counts.as_ref()?;
-        Some(entropy(counts)).filter(|bits| bits > most)
+        Some(entropy_of(counts)).filter(|bits| bits > most)
     }
 
     fn count(&mut self, piece: &[u8]) {

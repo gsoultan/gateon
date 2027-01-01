@@ -79,8 +79,10 @@ pub struct Policy {
     pub threshold: i32,
     /// Whether a request is let through that could not be judged.
     pub is_open: bool,
-    /// How much of a request's body it reads, in bytes.
-    pub request_body: usize,
+    /// How much of a body it reads, in bytes.
+    pub most: usize,
+    /// Whether nothing else is looked for than what the switches name.
+    pub is_narrow: bool,
     /// Whether it reads answers.
     pub reads_answers: bool,
     /// Whether the application fetches no address that it is sent, so that
@@ -105,7 +107,8 @@ impl Policy {
             switches,
             threshold: THRESHOLD,
             is_open: false,
-            request_body: Limits::default().body,
+            most: Limits::default().body,
+            is_narrow: false,
             reads_answers: false,
             refuses_addresses: false,
             origins: Vec::new(),
@@ -116,8 +119,10 @@ impl Policy {
         }
     }
 
-    fn off(&self) -> impl Iterator<Item = &'static Family> + Clone + '_ {
-        FAMILIES.iter().filter(|family| !self.switches.is_on(family.switch))
+    /// Whether a rule runs that is of these families.
+    fn has(&self, is_of: impl Fn(&Family) -> bool) -> bool {
+        let is_one = |is_on| FAMILIES.iter().any(|family| self.switches.is_on(family.switch) == is_on && is_of(family));
+        !is_one(false) && (!self.is_narrow || is_one(true))
     }
 
     /// The gateway's own rules that run.
@@ -125,7 +130,7 @@ impl Policy {
         let is_run = |rule: &&BuiltIn| {
             rule.level <= self.switches.level
                 && (self.reads_answers || rule.rule.phase != Phase::ResponseBody)
-                && !self.off().any(|family| family.has(rule))
+                && self.has(|family| family.has(rule))
         };
         Ok(built_ins()?.iter().filter(is_run).map(|rule| rule.rule.clone()))
     }
@@ -133,6 +138,9 @@ impl Policy {
     /// Rules of the engine that are wrong for some sites, and so run only
     /// where the settings say that this is none of those.
     fn stricter(&self) -> Vec<Rule> {
+        if self.is_narrow {
+            return Vec::new();
+        }
         let level = self.switches.level;
         let mut rules = Vec::new();
         if level >= 2 {
@@ -152,7 +160,7 @@ impl Policy {
 
     /// The engine's rules that run.
     fn core(&self) -> impl Iterator<Item = Rule> + '_ {
-        core::rules().into_iter().filter(|rule| !self.off().any(|family| has_tag(rule, family.core)))
+        core::rules().into_iter().filter(|rule| self.has(|family| has_tag(rule, family.core)))
     }
 
     /// The engine.
@@ -162,10 +170,10 @@ impl Policy {
     pub fn build(self) -> Result<Waf, String> {
         let limits = Limits::default();
         let limits = Limits {
-            body: self.request_body,
+            body: self.most,
             // A body is one value at most, and is kept as it came and decoded.
-            value_len: limits.value_len.max(self.request_body.saturating_mul(2)),
-            memory: limits.memory.max(self.request_body.saturating_mul(4)),
+            value_len: limits.value_len.max(self.most.saturating_mul(2)),
+            memory: limits.memory.max(self.most.saturating_mul(4)),
             ..limits
         };
         let (of, scope) = &self.applications;
@@ -243,6 +251,10 @@ mod tests {
             let is_less = left.len() < own_all.len() || less.core().count() < core_all;
             assert!(is_less, "{} turns nothing off", family.switch);
         }
+        let narrow = Policy { is_narrow: true, switches: Switches::only(&["sqli"]), ..policy("1", &[]) };
+        assert!(narrow.core().all(|rule| rule.has_tag("sqli")) && narrow.core().count() > 0);
+        let of_sql = |id: &u32| crate::builtin::built_in(*id).is_some_and(|rule| rule.category == "SQLi");
+        assert!(own(&narrow)?.iter().all(of_sql));
         // A shell in an upload is malware.
         let shells = built_ins()?.iter().filter(|rule| rule.category == "Malware" && has_tag(&rule.rule, &["rce"]));
         let without = own(&policy("4", &["rce"]))?;
@@ -296,7 +308,7 @@ mod tests {
         assert!(Policy { applications: (of, broken), ..policy("1", &[]) }.build().is_err());
         // More than is read is refused, or let through where that is asked for.
         let long = [b"text=".as_slice(), &[b'a'; 2000]].concat();
-        let short = Policy { request_body: 1000, ..policy("1", &[]) };
+        let short = Policy { most: 1000, ..policy("1", &[]) };
         assert!(status(&short.clone().build()?, b"/", &long).is_some());
         assert_eq!(status(&Policy { is_open: true, ..short }.build()?, b"/", &long), None);
         Ok(())

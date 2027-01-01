@@ -134,7 +134,8 @@ fn spread(work: &[(usize, u8, &Target, &Request)]) -> Result<Vec<(usize, u8, Str
                         // balancer would add it.
                         let claimed = request.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("X-Forwarded-For"));
                         let chain = claimed.map_or_else(|| client.clone(), |(_, v)| format!("{v}, {client}"));
-                        let response = (*request).clone().header("X-Forwarded-For", &chain).send(target)?;
+                        let response = (*request).clone().header("X-Forwarded-For", &chain).send(target);
+                        let response = response.map_err(|e| format!("request {nth} at level {level}, {request:?}: {e}"))?;
                         out.push((*index, *level, verdict(response.status)));
                     }
                     Ok(out)

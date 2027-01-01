@@ -24,10 +24,15 @@ impl<'a> Turn<'a> {
 
     /// One of `most`. `None` when there is none for a long time.
     pub async fn wait(busy: &'a AtomicUsize, most: usize) -> Option<Self> {
+        Self::within(busy, most, PATIENCE).await
+    }
+
+    /// The same, if there is one before long.
+    pub async fn within(busy: &'a AtomicUsize, most: usize, patience: Duration) -> Option<Self> {
         let began = Instant::now();
         loop {
             let turn = Self::now(busy, most);
-            if turn.is_some() || began.elapsed() > PATIENCE {
+            if turn.is_some() || began.elapsed() > patience {
                 return turn;
             }
             sleep(PAUSE).await;

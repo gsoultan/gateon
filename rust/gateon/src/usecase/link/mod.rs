@@ -21,6 +21,7 @@ mod rule;
 mod runner;
 mod seal;
 mod turn;
+mod wall;
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -40,6 +41,8 @@ pub use self::rate::Rate;
 pub use self::rule::{Match, Rule};
 pub use self::runner::Runner;
 pub use self::seal::{QUESTION, Seal, Stamp, is_worked};
+pub use self::turn::Turn;
+pub use self::wall::{Engine, Ground, Head, Read, Settings, Wall, check, is_repeated};
 use super::asked::Asked;
 use super::files::Files;
 pub use crate::data::places::Atlas;
@@ -110,6 +113,8 @@ pub enum Memory {
     Schema(Rule),
     /// What runs the operator's module.
     Runner(Runner),
+    /// What keeps attacks out.
+    Wall(Box<Wall>),
 }
 
 /// What a middleware is given of the gateway.
@@ -132,6 +137,8 @@ pub struct Around<'a> {
     pub turnstile: &'a str,
     /// Where the gateway's own scanner of files is.
     pub scanner: &'a str,
+    /// What its firewalls are made from.
+    pub ground: &'a Ground<'a>,
 }
 
 /// A middleware of a route.
@@ -147,7 +154,7 @@ pub struct Link {
 
 impl Memory {
     /// What those remember that keep attackers and programs out.
-    fn of_watch(work: &Work, around: &Around<'_>) -> Result<Self> {
+    fn of_watch(work: &Work, from: &v1::Middleware, around: &Around<'_>) -> Result<Self> {
         Ok(match work {
             Work::Bots(bots) => Self::Porter(Box::new(Porter::new(bots, around.bots, around.own)?)),
             Work::Pow(work) => {
@@ -162,6 +169,13 @@ impl Memory {
             Work::Uploads(how) => Self::Inspector(Box::new(Inspector::new(how, around.files, around.scanner)?)),
             Work::Schema(schema) => Self::Schema(Rule::new(schema)?),
             Work::Module(blob) => Self::Runner(Runner::new(blob)?),
+            Work::Firewall(own) => {
+                let how = Settings::of(own, |name| from.config.get(name).map(String::as_str), around.ground)?;
+                Self::Wall(Box::new(Wall::new(how, around.route.is_empty(), around.ground)?))
+            }
+            Work::Recognition(of) => {
+                Self::Wall(Box::new(Wall::new(Settings::watching(*of, around.ground), false, around.ground)?))
+            }
             _ => Self::None,
         })
     }
@@ -176,8 +190,9 @@ impl Link {
     pub fn read(from: &Arc<v1::Middleware>, before: Option<&Arc<Self>>, around: &mut Around<'_>) -> Result<Arc<Self>> {
         // A database can be another one in the same place, and the gateway's
         // own settings can have changed.
-        let is_fixed =
-            |before: &&Arc<Self>| !matches!(before.memory, Memory::Atlas(_) | Memory::Porter(_) | Memory::Inspector(_));
+        let is_fixed = |before: &&Arc<Self>| {
+            !matches!(before.memory, Memory::Atlas(_) | Memory::Porter(_) | Memory::Inspector(_) | Memory::Wall(_))
+        };
         let is_kept = |before: &&Arc<Self>| Arc::ptr_eq(&before.from, from) && is_fixed(before);
         if let Some(before) = before.filter(is_kept) {
             return Ok(before.clone());
@@ -196,7 +211,7 @@ impl Link {
                 Login::new(login, around.route, around.management)?.map_or(Memory::None, |login| Memory::Login(Box::new(login)))
             }
             Work::Rules(_) => Memory::Steps(around.steps),
-            work => Memory::of_watch(work, around)?,
+            work => Memory::of_watch(work, from, around)?,
         };
         Ok(Arc::new(Self { policy, memory, from: from.clone() }))
     }

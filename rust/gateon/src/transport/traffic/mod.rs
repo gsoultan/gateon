@@ -15,10 +15,11 @@ use kinetio_http::{HeaderList, Method, Request, Response, Service, StatusCode};
 
 use self::chain::Passage;
 use self::draft::Draft;
-use self::encoders::Encoders;
+use self::encoders::{Encoders, Reads};
 use self::keep::Keeper;
-use self::outlet::Outlet;
+use self::outlet::{Head, Outlet};
 use self::reply::{Id, Said};
+use self::screen::Screen;
 use super::caller;
 use crate::config;
 use crate::data::upstream::{Limits, Upstream};
@@ -51,6 +52,7 @@ mod plugins;
 mod queries;
 mod reply;
 mod schemas;
+mod screen;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -59,6 +61,9 @@ mod traps;
 #[cfg(test)]
 mod upload_tests;
 mod uploads;
+#[cfg(test)]
+mod wall_tests;
+mod walls;
 
 /// The most connections to one backend that a core keeps for later.
 const MOST_KEPT: usize = 256;
@@ -191,6 +196,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(2);
 /// not there, as long as it can be asked again.
 struct Trial<'a, 'b> {
     outlet: &'a mut Outlet<'b>,
+    screen: &'a mut Screen<'b>,
     may_fail: bool,
     has_failed: bool,
 }
@@ -199,12 +205,12 @@ impl Sink for Trial<'_, '_> {
     fn begin(&mut self, status: StatusCode, headers: HeaderList, length: Option<u64>) {
         self.has_failed = !self.may_fail && matches!(status.as_u16(), 502..=504);
         if !self.has_failed {
-            self.outlet.begin(status, headers, length);
+            self.screen.begin(Head { status, headers, length }, self.outlet);
         }
     }
 
     async fn write(&mut self, piece: &mut Vec<u8>) -> Result<(), Gone> {
-        if self.has_failed { Err(Gone) } else { self.outlet.write(piece).await }
+        if self.has_failed { Err(Gone) } else { self.screen.write(piece, self.outlet).await }
     }
 }
 
@@ -340,6 +346,11 @@ impl<S: Service> Entrance<S> {
                 outlet.keep_in(Keeper::new(cache, key, passage.is_guarded));
             }
         }
+        if let Some(accepted) = passage.draft.header("accept-encoding").filter(|_| !passage.eyes.is_empty()) {
+            // What is packed in another way could not be read.
+            let has_gzip = Reads::of(accepted).has_gzip();
+            passage.draft.set("Accept-Encoding", if has_gzip { Change::Set("gzip".to_owned()) } else { Change::Remove });
+        }
         match passage.repeats().await {
             Ok(attempts) => self.pass(pool, passage, (answering, attempts), outlet).await,
             Err(said) => outlet.without_service().say(said).await,
@@ -348,25 +359,37 @@ impl<S: Service> Entrance<S> {
 
     async fn pass(&self, pool: &Pool, passage: &mut Passage<'_>, limits: (Duration, u32), mut outlet: Outlet<'_>) {
         let (answering, mut left) = limits;
-        let Passage { draft, body, .. } = passage;
+        let mut screen = Screen::new(std::mem::take(&mut passage.eyes));
+        let Passage { draft, body, told, .. } = passage;
         let passing = Passing { method: draft.method(), body: draft.body, is_upgrade: draft.is_upgrade, head: draft, answering };
         let mut wait = AGAIN;
         let trouble = loop {
             left -= 1;
-            let mut trial = Trial { outlet: &mut outlet, may_fail: left == 0, has_failed: false };
+            let mut trial = Trial { outlet: &mut outlet, screen: &mut screen, may_fail: left == 0, has_failed: false };
             let done = self.traffic.forwarder.pass(pool, &passing, body, &mut trial).await;
             let has_failed = trial.has_failed || matches!(done, Err(Trouble::Lost(_) | Trouble::Unreached | Trouble::Silent));
+            let done = match done {
+                Ok(trailers) => screen.finish(&mut outlet).await.map(|()| trailers).map_err(|Gone| Trouble::Left),
+                Err(trouble) => Err(trouble),
+            };
             match done {
                 _ if has_failed && left > 0 && !outlet.has_begun() => {}
-                Ok(trailers) => return outlet.finish(trailers).await,
+                Ok(trailers) => {
+                    told.append(&mut screen.told);
+                    return outlet.finish(trailers).await;
+                }
                 Err(trouble) => break trouble,
             }
             sleep(wait).await;
             body.rewind();
             wait = (wait * 2).min(LONGEST_WAIT);
         };
+        told.append(&mut screen.told);
         if outlet.has_begun() {
             return outlet.abort();
+        }
+        if let Some(said) = screen.refusal() {
+            return outlet.say(said).await;
         }
         if matches!(trouble, Trouble::TooLarge | Trouble::Left) {
             outlet = outlet.without_service();

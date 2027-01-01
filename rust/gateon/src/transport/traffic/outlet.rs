@@ -150,6 +150,11 @@ impl<'a> Outlet<'a> {
         self.keeper = Some(keeper);
     }
 
+    /// Whether only the head was asked for.
+    pub fn is_head(&self) -> bool {
+        self.is_head
+    }
+
     /// Whether the client has the beginning of it.
     pub fn has_begun(&self) -> bool {
         self.has_begun
@@ -319,7 +324,7 @@ impl<'a> Outlet<'a> {
 
 /// Whether a header says something of the bytes of a body, which does not
 /// hold for another.
-fn is_of_one_body(name: &str) -> bool {
+pub fn is_of_one_body(name: &str) -> bool {
     ["etag", "content-md5", "digest", "content-digest", "repr-digest", "accept-ranges", "content-range"]
         .iter()
         .any(|of| of.eq_ignore_ascii_case(name))

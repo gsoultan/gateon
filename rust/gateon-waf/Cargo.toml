@@ -15,6 +15,7 @@ publish.workspace = true
 gateon-proto = { path = "../gateon-proto" }
 # The engine. Detection is fixed there, and taken here with a new commit.
 gwaf = { git = "https://github.com/gsoultan/gwaf", rev = "a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf" }
+gwaf-openapi = { git = "https://github.com/gsoultan/gwaf", rev = "a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf" }
 gwaf-patterns = { git = "https://github.com/gsoultan/gwaf", rev = "a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf" }
 kinetio-http = { workspace = true }
 

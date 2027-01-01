@@ -9,9 +9,9 @@ mod management;
 mod sealed;
 mod updates;
 
-pub use env::Env;
 #[cfg(test)]
 pub use env::Files;
+pub use env::{Env, WafEnv};
 pub use global::Globals;
 pub use management::{Management, is_public};
 pub use sealed::seal;

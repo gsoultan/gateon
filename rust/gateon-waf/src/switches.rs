@@ -59,6 +59,12 @@ impl Switches {
         self.families().take(ON).filter_map(|(name, on)| (!on).then_some(name))
     }
 
+    /// These and no others, for somebody who only watches.
+    pub fn only(names: &[&str]) -> Self {
+        let on = FAMILIES.map(|name| names.contains(&name));
+        Self { is_audit_only: true, level: 1, is_relevant_only: true, on }
+    }
+
     fn set(&mut self, name: &str, on: bool) {
         if let Some((_, switch)) = FAMILIES.iter().zip(&mut self.on).find(|(known, _)| **known == name) {
             *switch = on;

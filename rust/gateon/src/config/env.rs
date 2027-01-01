@@ -44,6 +44,8 @@ pub struct Env {
     pub is_production: bool,
     /// How long and how much traffic may hold.
     pub traffic: TrafficEnv,
+    /// What it says of the firewall.
+    pub waf: WafEnv,
     /// How long publishing an app may take before it is given up.
     pub publish_patience: Duration,
     /// What it says of newer releases.
@@ -144,6 +146,32 @@ impl TrafficEnv {
     }
 }
 
+/// What the environment says of the firewall, where a route's settings and the
+/// gateway's do not.
+#[derive(Clone, Debug, Default)]
+pub struct WafEnv {
+    /// Whether pushes of git are let through unread.
+    pub has_git: bool,
+    /// What happens to an answer that leaks.
+    pub leak: Option<String>,
+    /// Where the applications are behind it: their paths and fields.
+    pub scope: (Vec<String>, Vec<String>),
+    /// How many large bodies are looked through at once.
+    pub at_once: Option<usize>,
+}
+
+impl WafEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let at_once = "GATEON_WAF_MAX_LARGE_BODY_INSPECTIONS";
+        Ok(Self {
+            has_git: text("GATEON_WAF_GIT_SMART_HTTP")?.is_some_and(|text| is_yes(&text)),
+            leak: text("GATEON_WAF_DLP_ACTION")?,
+            scope: (list(text("GATEON_WAF_APP_PROFILE_SCOPE_PATHS")?), list(text("GATEON_WAF_APP_PROFILE_SCOPE_FIELDS")?)),
+            at_once: text(at_once)?.map(|most| count(at_once, &most)).transpose()?,
+        })
+    }
+}
+
 /// The environment's word on the management listener, which goes before the
 /// configuration's.
 #[derive(Clone, Debug, Default)]
@@ -221,6 +249,7 @@ impl Env {
             path: var("PATH").unwrap_or_else(|| "/usr/sbin:/usr/bin:/sbin:/bin".into()),
             is_production: text("ENV")?.is_some_and(|env| env == "production"),
             traffic: TrafficEnv::from(&text)?,
+            waf: WafEnv::from(&text)?,
             publish_patience: patience(text("GATEON_PUBLISH_TIMEOUT")?)?,
             updates: UpdatesEnv::from(&text, &UpdatesEnv::is_there)?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
