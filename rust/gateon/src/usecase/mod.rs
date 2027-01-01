@@ -8,10 +8,12 @@
 
 mod accounts;
 mod bindings;
+mod blocks;
 mod certificates;
 mod control;
 mod factor;
 mod files;
+mod fixes;
 mod guard;
 mod manage;
 mod objects;
@@ -23,9 +25,11 @@ mod tokens;
 mod trail;
 mod transfer;
 mod trust;
+mod unlisted;
 
 pub use certificates::Stored;
 pub use control::Control;
+pub use fixes::Fixer;
 pub use objects::Kept;
 pub use rules::Wanted;
 pub use system::{GEOIP, VERSION};
@@ -33,6 +37,8 @@ pub use tokens::is_api_token;
 pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
 
+#[cfg(test)]
+mod block_tests;
 #[cfg(test)]
 mod certificate_tests;
 #[cfg(test)]

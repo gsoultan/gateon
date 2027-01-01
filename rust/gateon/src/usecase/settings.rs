@@ -56,6 +56,10 @@ impl Control {
     /// What is not the caller's to change, or could not be carried out.
     pub fn save_settings(&self, update: v1::GlobalConfig, is_admin: bool, note: Note) -> Result<()> {
         let _one = self.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        self.settle(update, is_admin, note)
+    }
+
+    fn settle(&self, update: v1::GlobalConfig, is_admin: bool, note: Note) -> Result<()> {
         let stored = self.globals.get();
         self.replace_settings(&stored, update, is_admin)?;
         let now = self.globals.get();
@@ -65,6 +69,18 @@ impl Control {
         let was_kept = stored.audit.as_ref().is_none_or(|a| a.enabled);
         self.note_under(if was_kept { &stored } else { &now }, note);
         Ok(())
+    }
+
+    /// Changes some of the settings as they are, with nobody else changing
+    /// them meanwhile.
+    ///
+    /// # Errors
+    /// As [`Control::save_settings`].
+    pub(super) fn edit_settings(&self, is_admin: bool, note: Note, change: impl FnOnce(&mut v1::GlobalConfig)) -> Result<()> {
+        let _one = self.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut update = self.show_settings(true);
+        change(&mut update);
+        self.settle(update, is_admin, note)
     }
 
     fn replace_settings(&self, stored: &v1::GlobalConfig, update: v1::GlobalConfig, is_admin: bool) -> Result<()> {

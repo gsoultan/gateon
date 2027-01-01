@@ -11,6 +11,7 @@ use stormbreaker::schema::TableDef;
 use stormbreaker::{Executor, Model};
 
 use super::audit::{Floor, Line};
+use super::blocks::Block;
 use super::objects::Object;
 use super::place::Place;
 use super::rules::WafRule;
@@ -60,7 +61,11 @@ impl Db {
         let trust = [ServiceCa::TABLE, InstanceCertificate::TABLE, ManagedCertificate::TABLE];
         Self::with(
             place,
-            &[&[User::TABLE, Object::TABLE, ApiToken::TABLE, Line::TABLE, Floor::TABLE, WafRule::TABLE], &trust[..]].concat(),
+            &[
+                &[User::TABLE, Object::TABLE, ApiToken::TABLE, Line::TABLE, Floor::TABLE, WafRule::TABLE, Block::TABLE],
+                &trust[..],
+            ]
+            .concat(),
         )
     }
 

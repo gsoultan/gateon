@@ -21,11 +21,12 @@ pub mod password;
 #[expect(dead_code, reason = "the data plane comes next")]
 pub mod policy;
 pub mod role;
-#[cfg_attr(not(test), expect(dead_code, reason = "the router is the next to use it"))]
+pub mod routing;
 pub mod rule;
 pub mod secret;
 pub mod service;
 pub mod settings;
+pub mod source;
 pub mod target;
 pub mod token;
 pub mod totp;

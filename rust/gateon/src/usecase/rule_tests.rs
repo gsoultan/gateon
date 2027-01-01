@@ -12,7 +12,7 @@ use crate::data::Place;
 use crate::scratch;
 
 /// Runs `check` on a gateway for each kind of database.
-fn on_each_database(check: impl Fn(&Control) -> Result<()>) -> Result<()> {
+pub(super) fn on_each_database(check: impl Fn(&Control) -> Result<()>) -> Result<()> {
     let dir = scratch::Dir::new()?;
     for (i, place) in scratch::databases(dir.path())?.into_iter().enumerate() {
         let home = dir.path().join(i.to_string());

@@ -88,6 +88,11 @@ impl Rule {
         self.0.is_match(asked)
     }
 
+    /// Whether it looks at the host.
+    pub fn has_host(&self) -> bool {
+        self.0.is_any(&|node| matches!(node, Node::Host(_) | Node::HostRegexp(_)))
+    }
+
     /// The host it names, for choosing a certificate; none when it could be
     /// more than one.
     pub fn host(&self) -> Option<&str> {
@@ -118,6 +123,15 @@ impl Node {
         }
     }
 
+    fn is_any(&self, is_so: &dyn Fn(&Self) -> bool) -> bool {
+        is_so(self)
+            || match self {
+                Self::All(nodes) | Self::Any(nodes) => nodes.iter().any(|n| n.is_any(is_so)),
+                Self::Not(node) => node.is_any(is_so),
+                _ => false,
+            }
+    }
+
     fn host(&self) -> Option<&str> {
         match self {
             Self::Host(host) => Some(host),
@@ -129,7 +143,7 @@ impl Node {
 
 /// Whether `host` is `wanted`, which may start with `*.`. A trailing dot and
 /// the brackets of an IPv6 address are spelling.
-fn is_host(wanted: &str, host: &str) -> bool {
+pub fn is_host(wanted: &str, host: &str) -> bool {
     let bare = |h: &str| -> String {
         let h = h.strip_suffix('.').unwrap_or(h);
         h.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(h).to_ascii_lowercase()

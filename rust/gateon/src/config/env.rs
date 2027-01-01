@@ -24,6 +24,8 @@ pub struct Env {
     pub management: ManagementEnv,
     /// The proxies that are believed about who the client is.
     pub trusted_proxies: Vec<Network>,
+    /// Who is never turned away, whatever a block says.
+    pub never_blocked: Vec<Network>,
     /// Whether a backend may have a link-local address. All but the clouds'
     /// metadata services, which none may.
     pub link_local_targets: bool,
@@ -147,7 +149,8 @@ impl Env {
             data_dir,
             port: port("PORT")?,
             management,
-            trusted_proxies: networks(text("GATEON_TRUSTED_PROXIES")?)?,
+            trusted_proxies: networks("GATEON_TRUSTED_PROXIES", text("GATEON_TRUSTED_PROXIES")?)?,
+            never_blocked: networks("GATEON_MITIGATION_ALLOWLIST", text("GATEON_MITIGATION_ALLOWLIST")?)?,
             link_local_targets: is_on("GATEON_ALLOW_LINK_LOCAL_TARGETS")?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
             trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,
@@ -180,8 +183,8 @@ fn count(name: &str, text: &str) -> Result<usize> {
     number.ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to 65535")))
 }
 
-fn networks(list: Option<String>) -> Result<Vec<Network>> {
-    let refused = |p: &str| invalid(format!("GATEON_TRUSTED_PROXIES: {p:?} is not an address or a network"));
+fn networks(name: &str, list: Option<String>) -> Result<Vec<Network>> {
+    let refused = |p: &str| invalid(format!("{name}: {p:?} is not an address or a network"));
     let list = list.unwrap_or_default();
     list.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| Network::parse(p).ok_or_else(|| refused(p))).collect()
 }
@@ -220,6 +223,7 @@ mod tests {
             ("PORT", "70000"),
             ("GATEON_MANAGEMENT_PORT", "0"),
             ("GATEON_TRUSTED_PROXIES", "10.0.0.0/8, lb.internal"),
+            ("GATEON_MITIGATION_ALLOWLIST", "10.0.0.0/8 192.0.2.1"),
             ("GATEON_SETUP_TOKEN", "short"),
             ("GATEON_ENCRYPTION_KEY", "short"),
             ("GATEON_AUTH_ATTEMPTS_PER_MINUTE", "0"),

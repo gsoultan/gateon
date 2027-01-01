@@ -8,6 +8,7 @@
 
 mod archive;
 mod audit;
+mod blocks;
 mod db;
 pub mod geoip;
 pub mod host;
@@ -20,6 +21,7 @@ mod users;
 
 pub use archive::Archive;
 pub use audit::{Before, Line, Lines, Start};
+pub use blocks::{Block, Blocks, Kind, NEVER};
 pub use db::Db;
 pub use objects::Records;
 pub use place::Place;
