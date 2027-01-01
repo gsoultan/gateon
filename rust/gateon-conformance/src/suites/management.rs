@@ -210,8 +210,9 @@ fn calls(run: &mut Run<'_>, gateway: &Gateway, sessions: &Sessions, client: &mut
 /// Readings of the host the suite runs on. They are left out when zero or
 /// false, so a loaded machine, or one with no way out, answers other fields.
 fn leave_out_host(value: &mut Value) {
+    const HOST: &[&str] = &["governor", "ebpf", "publicIp", "public_ip", "cloudflareReachable", "cloudflare_reachable"];
     if let Value::Object(fields) = value {
-        fields.retain(|name, _| !["governor", "ebpf", "publicIp", "public_ip"].contains(&name.as_str()));
+        fields.retain(|name, _| !HOST.contains(&name.as_str()));
         fields.values_mut().for_each(leave_out_host);
     }
 }
