@@ -34,6 +34,7 @@ fn show(at: &At) -> v1::GlobalConfig {
 
 async fn save(at: &At, config: v1::GlobalConfig) -> Result<v1::UpdateGlobalConfigResponse> {
     let is_admin = at.is_admin();
-    at.run(move |c| c.save_settings(config, is_admin)).await?;
+    let note = at.says("update", "global_config", String::new());
+    at.run(move |c| c.save_settings(config, is_admin, note)).await?;
     Ok(v1::UpdateGlobalConfigResponse { success: true })
 }

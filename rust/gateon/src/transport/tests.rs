@@ -6,7 +6,7 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beerus::{App, Error, Logger, Result, Stop, grpcx};
 use gateon_proto::v1;
@@ -193,9 +193,8 @@ fn only_those_who_may_connect_are_answered() -> Result<()> {
     )
 }
 
-#[test]
-fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
-    let dir = scratch::Dir::new()?;
+/// Sets a gateway up in `dir`; answers the header of a viewer's session.
+fn set_up(dir: &scratch::Dir) -> Result<String> {
     let control = Control::open(env(dir.path())?)?;
     let setup = v1::SetupRequest {
         admin_username: "root".into(),
@@ -205,12 +204,57 @@ fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
         ..v1::SetupRequest::default()
     };
     control.setup(&setup)?;
-    let token = signed_in(&control, "vic", "viewer")?;
-    let caller = format!("Bearer {token}");
-    drop(control);
+    Ok(format!("Bearer {}", signed_in(&control, "vic", "viewer")?))
+}
+
+/// Lives where [`set_up`] did.
+fn move_in(dir: &scratch::Dir) -> impl FnOnce(&mut Env) {
     let home = dir.path().to_owned();
-    let move_in = |env: &mut Env| (env.data_dir, env.files) = (home.clone(), Files::find(|_, name| home.join(name)));
-    gated(move_in, |addr| {
+    move |env| (env.data_dir, env.files) = (home.clone(), Files::find(|_, name| home.join(name)))
+}
+
+#[test]
+fn who_watches_the_trail_sees_it_until_they_are_signed_out() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let caller = set_up(&dir)?;
+    gated(move_in(&dir), |addr| {
+        let credentials = [JSON, ("authorization", caller.as_str())];
+        let mut watching = TcpStream::connect(addr)?;
+        watching.set_read_timeout(Some(Duration::from_secs(10)))?;
+        let request =
+            format!("GET /v1/audit/logs/watch HTTP/1.1\r\nhost: {addr}\r\nauthorization: {caller}\r\nconnection: close\r\n\r\n");
+        watching.write_all(request.as_bytes())?;
+        let mut head = [0; 2048];
+        let read = watching.read(&mut head)?;
+        let head = String::from_utf8_lossy(head.get(..read).unwrap_or_default()).into_owned();
+        assert!(head.starts_with("HTTP/1.1 200") && head.contains("text/event-stream"), "{head}");
+
+        let wrong = r#"{"username": "mallory", "password": "guess"}"#;
+        assert_eq!(ask(addr, "POST /v1/login", &[JSON], wrong)?.0, 401);
+        let (status, listed) = ask(addr, "GET /v1/audit/logs?search=LOGIN_FAILED", &credentials, "")?;
+        assert!(status == 200 && listed.contains(r#""userId":"mallory""#) && listed.contains(r#""totalCount":1"#), "{listed}");
+        let (status, _) = ask(addr, "GET /v1/audit/verify", &credentials, "")?;
+        assert_eq!(status, 403);
+        assert_eq!(ask(addr, "POST /v1/logout", &credentials, "{}")?.0, 200);
+        // The gateway ends it, or this times out.
+        let (mut seen, mut part, started) = (String::new(), [0; 4096], Instant::now());
+        loop {
+            assert!(started.elapsed() < Duration::from_secs(10), "it goes on for somebody who signed out");
+            match watching.read(&mut part)? {
+                0 => break,
+                read => seen.push_str(&String::from_utf8_lossy(part.get(..read).unwrap_or_default())),
+            }
+        }
+        assert!(seen.contains(r#""userId":"mallory""#) && seen.contains(r#""action":"logout""#), "{seen}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let caller = set_up(&dir)?;
+    gated(move_in(&dir), |addr| {
         for (line, status) in [
             ("GET /v1/routes", 200),
             ("POST /gateon.v1.ApiService/ListRoutes", 200),

@@ -25,8 +25,15 @@ pub static MEDIA: LazyLock<Code> = LazyLock::new(|| Code::new("unsupported_media
 pub static TOO_LARGE: LazyLock<Code> = LazyLock::new(|| Code::new("too_large"));
 /// The gateway has its first administrator.
 pub static SET_UP: LazyLock<Code> = LazyLock::new(|| Code::new("setup_completed"));
+/// Entries of the audit trail are not signed, so there is no chain.
+pub static UNSIGNED: LazyLock<Code> = LazyLock::new(|| Code::new("audit_unsigned"));
 /// The role of the caller does not allow it.
 pub static ROLE: LazyLock<Code> = LazyLock::new(|| Code::new("insufficient_role"));
+
+/// See [`UNSIGNED`].
+pub fn unsigned() -> Error {
+    Error::new(*UNSIGNED, "audit entries are not signed, so there is no chain to check; turn on audit.sign_entries")
+}
 
 /// A wrong password, or no such account. One answer for both.
 pub fn credentials() -> Error {

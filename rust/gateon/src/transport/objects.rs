@@ -63,7 +63,10 @@ macro_rules! change {
         });
         $api.op($delete, write).rest($remove, |input| Ok(v1::$ask_delete { id: id(input)? })).empty().run(
             async |at: At, asked: v1::$ask_delete| {
-                at.run(move |c| c.delete_object::<v1::$kind>(&asked.id)).await?;
+                let id = asked.id.clone();
+                let what = ("delete", <v1::$kind as Kept>::KIND);
+                let details = move |_: &_| format!("Deleted {} {id}", what.1);
+                at.change(what, details, move |c| c.delete_object::<v1::$kind>(&asked.id)).await?;
                 Ok(v1::$tell_delete { success: true })
             },
         );
@@ -72,7 +75,8 @@ macro_rules! change {
 
 async fn save<T: Kept>(at: &At, item: T) -> Result<T> {
     let is_admin = at.is_admin();
-    at.run(move |c| c.save_object(item, is_admin)).await
+    let what = ("update", T::KIND);
+    at.change(what, |saved: &T| format!("Saved {} {}", T::KIND, saved.id()), move |c| c.save_object(item, is_admin)).await
 }
 
 /// What a list of routes is narrowed to; the RPC has no such fields.

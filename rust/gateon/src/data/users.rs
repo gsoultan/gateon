@@ -9,7 +9,7 @@ use beerus::{Code, Error, Result};
 use stormbreaker::prelude::*;
 use stormbreaker::{Assign, sql};
 
-use super::db::{Db, failed, on};
+use super::db::{Db, claim, failed, on};
 use crate::domain::{fail, role};
 
 /// The longest list one call answers.
@@ -187,6 +187,7 @@ impl Users {
         let _one_at_a_time = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         on!(&self.db, db => {
             let tx = db.begin().map_err(failed)?;
+            claim(&tx, User::TABLE)?;
             if !stays_administrator {
                 let mut administrators = User::query().filter(User::ROLE.eq(role::ADMIN).and(User::DISABLED.eq(false)));
                 // Another gateway on the same database waits here. SQLite has

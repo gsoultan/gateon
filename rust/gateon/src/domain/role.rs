@@ -45,6 +45,8 @@ pub enum Resource {
     Global,
     /// Everything at once: export and import.
     Config,
+    /// How the gateway is doing, and what has happened to it.
+    Diagnostics,
 }
 
 impl Resource {
@@ -59,6 +61,7 @@ impl Resource {
             Self::TlsOptions => "tls_options",
             Self::Global => "global",
             Self::Config => "config",
+            Self::Diagnostics => "diagnostics",
         }
     }
 }

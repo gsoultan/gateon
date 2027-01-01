@@ -14,6 +14,7 @@ use super::api::{Access, Api, At, json, nothing, text};
 use super::caller::Caller;
 use crate::domain::fail;
 use crate::domain::token::Session;
+use crate::usecase::{Control, Note};
 
 /// Binds them.
 pub fn bind(api: &mut Api) {
@@ -21,7 +22,14 @@ pub fn bind(api: &mut Api) {
     api.op("Login", Access::Anyone).rest("POST /v1/login", json).status(login_status).run(
         async |at: At, request: v1::LoginRequest| {
             let from = at.caller.ip;
-            let step = at.run(move |c| c.accounts()?.sign_in(&request.username, &request.password, from)).await?;
+            let note = at.says("", "auth", String::new());
+            let step = at
+                .run(move |c| {
+                    let step = c.accounts()?.sign_in(&request.username, &request.password, from);
+                    note_password(c, Note { who: request.username, ..note }, step.as_ref().map(|s| s.is_new_place));
+                    step
+                })
+                .await?;
             let has_factor = step.user.two_factor_enabled;
             Ok(v1::LoginResponse {
                 two_factor_required: has_factor,
@@ -32,24 +40,14 @@ pub fn bind(api: &mut Api) {
             })
         },
     );
-    api.op("Enroll2FA", Access::Anyone).rest("POST /v1/auth/2fa/enroll", json).run(
-        async |at: At, request: v1::Enroll2FARequest| {
-            let from = at.caller.ip;
-            let made = at.run(move |c| c.accounts()?.enrol(&request.username, &request.password, from)).await?;
-            Ok(v1::Enroll2FAResponse {
-                id: made.id,
-                secret: made.secret,
-                qr_code_url: made.qr_code,
-                recovery_codes: made.recovery_codes,
-            })
-        },
-    );
+    api.op("Enroll2FA", Access::Anyone).rest("POST /v1/auth/2fa/enroll", json).run(enrol);
     api.op("Verify2FA", Access::Anyone).rest("POST /v1/auth/2fa/verify", json).run(verify);
     api.op("Setup2FA", Access::SignedIn).rest("POST /v1/auth/2fa/setup", json).run_rest(enrol_again);
     api.op("Logout", Access::SignedIn).rest("POST /v1/logout", nothing).run_rest(async |at: At, _: Done| {
         let id = at.caller.signed_in()?.id.clone();
         at.caller.forget(&at.ctx);
-        at.run(move |c| c.accounts()?.sign_out(&id)).await?;
+        let details = |(): &()| "Signed out, which ended every session of the account".into();
+        at.change(("logout", "auth"), details, move |c| c.accounts()?.sign_out(&id)).await?;
         Ok(Done { success: true })
     });
     api.rest.handle_fn("GET /v1/me", async |ctx: Ctx, _: &Request<'_>| match me(&ctx) {
@@ -68,7 +66,10 @@ fn setup(api: &mut Api) {
         .rest("GET /v1/setup/required", |input| Ok(v1::IsSetupRequiredRequest { setup_token: text(input, "setup_token") }))
         .run(async |at: At, request: v1::IsSetupRequiredRequest| at.run(move |c| Ok(c.setup_status(&request.setup_token))).await);
     api.op("Setup", Access::Anyone).rest("POST /v1/setup", json).run(async |at: At, request: v1::SetupRequest| {
-        match at.run(move |c| c.setup(&request)).await {
+        let note = at.says("setup", "system", "Set the gateway up and made its first administrator".into());
+        let work =
+            move |c: &Control| c.setup(&request).inspect(|()| c.note(Note { who: request.admin_username.clone(), ..note }));
+        match at.run(work).await {
             Ok(()) => Ok(v1::SetupResponse { success: true, ..v1::SetupResponse::default() }),
             // The setup page shows what it is told here.
             Err(e) if e.code != *fail::SET_UP && e.code != Code::INTERNAL => {
@@ -85,6 +86,23 @@ fn setup(api: &mut Api) {
     );
 }
 
+async fn enrol(at: At, request: v1::Enroll2FARequest) -> Result<v1::Enroll2FAResponse> {
+    let from = at.caller.ip;
+    let note = at.says("enroll_2fa", "user", "Began enrolling a second factor at sign-in".into());
+    let made = at
+        .run(move |c| {
+            let made = c.accounts()?.enrol(&request.username, &request.password, from);
+            let note = Note { who: request.username, ..note };
+            match &made {
+                Ok(_) => c.note(note),
+                Err(e) => note_password(c, note, Err(e)),
+            }
+            made
+        })
+        .await?;
+    Ok(v1::Enroll2FAResponse { id: made.id, secret: made.secret, qr_code_url: made.qr_code, recovery_codes: made.recovery_codes })
+}
+
 async fn verify(at: At, request: v1::Verify2FARequest) -> Result<v1::Verify2FAResponse> {
     let is_signed_in = match &at.caller.session {
         Some(session) if session.id != request.id => {
@@ -92,7 +110,20 @@ async fn verify(at: At, request: v1::Verify2FARequest) -> Result<v1::Verify2FARe
         }
         session => session.is_some(),
     };
-    let checked = at.run(move |c| c.accounts()?.verify(&request.challenge, &request.id, &request.code)).await;
+    let note = at.says("login", "auth", "Signed in with a second factor".into());
+    let work = move |c: &Control| {
+        let checked = c.accounts()?.verify(&request.challenge, &request.id, &request.code);
+        match &checked {
+            Ok((_, user)) => c.note(Note { who: user.username.clone(), ..note }),
+            Err(e) if is_refusal(e) => {
+                let details = format!("The second factor of user {} was refused: {}", request.id, e.message);
+                c.note_refusal(Note { action: "2fa_failed", details, ..note });
+            }
+            Err(_) => {}
+        }
+        checked
+    };
+    let checked = at.run(work).await;
     let (token, user) = checked.map_err(|e| {
         // 401 would sign the dashboard out over a mistyped code.
         if is_signed_in && e.code == Code::UNAUTHORIZED { Error::new(Code::FORBIDDEN, e.message) } else { e }
@@ -111,13 +142,44 @@ async fn enrol_again(at: At, request: v1::Setup2FARequest) -> Result<v1::Setup2F
     if request.password.is_empty() {
         return Err(fail::invalid("your current password is required to set up 2FA"));
     }
-    let made = at.run(move |c| c.accounts()?.enrol_again(&own, &request.password)).await.map_err(own_password)?;
+    let done = at.says("setup_2fa", "user", "Began replacing the second factor".into());
+    let refused = at.says("setup_2fa_refused", "user", "Wrong current password".into());
+    let work = move |c: &Control| {
+        let made = c.accounts()?.enrol_again(&own, &request.password);
+        match &made {
+            Ok(_) => c.note(done),
+            Err(e) if is_refusal(e) => c.note_refusal(refused),
+            Err(_) => {}
+        }
+        made
+    };
+    let made = at.run(work).await.map_err(own_password)?;
     Ok(v1::Setup2FAResponse {
         secret: made.secret,
         qr_code_url: made.qr_code,
         recovery_codes: made.recovery_codes,
         challenge: made.challenge,
     })
+}
+
+/// Whether it was the caller's password or code that would not do, and not
+/// the gateway.
+fn is_refusal(e: &Error) -> bool {
+    [Code::UNAUTHORIZED, *fail::LOCKED, *fail::DISABLED, *fail::CHALLENGE].contains(&e.code)
+}
+
+/// Writes down what came of a password: refused, or right and from a network
+/// the account was not seen on before.
+fn note_password(c: &Control, note: Note, checked: Result<bool, &Error>) {
+    match checked {
+        Ok(true) => c.note(Note {
+            action: "login_new_source",
+            details: "The right password, from a network this account has not signed in from before".into(),
+            ..note
+        }),
+        Err(e) if is_refusal(e) => c.note_refusal(Note { action: "login_failed", details: e.message.clone(), ..note }),
+        Ok(false) | Err(_) => {}
+    }
 }
 
 /// A wrong password from somebody who is signed in: their session is fine.

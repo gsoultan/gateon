@@ -29,6 +29,21 @@ fn of<T: Clone + Default>(section: Option<&T>) -> T {
     section.cloned().unwrap_or_default()
 }
 
+/// The sections of the settings in which the two differ.
+pub fn sections(stored: &GlobalConfig, proposed: &GlobalConfig) -> Vec<&'static str> {
+    macro_rules! differ {
+        ($($name:ident)*) => {{
+            let GlobalConfig { $($name),* } = proposed;
+            [$((stored.$name != *$name, stringify!($name))),*]
+        }};
+    }
+    let all = differ!(
+        auth management audit rbac ai update cloudflare tls redis log waf ebpf debugger otel transport ha anomaly_detection
+        geoip security_advanced alerting profile
+    );
+    all.into_iter().filter(|(is_other, _)| *is_other).map(|(_, name)| name).collect()
+}
+
 /// The settings only an administrator may change that `proposed` changes.
 pub fn changes(stored: &GlobalConfig, proposed: &GlobalConfig) -> Vec<&'static str> {
     let mut found = Vec::new();

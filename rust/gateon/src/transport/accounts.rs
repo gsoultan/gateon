@@ -11,6 +11,7 @@ use super::api::{Access, Api, At, json, may, number, text};
 use super::sign_in::own_password;
 use crate::domain::fail;
 use crate::domain::role::{Action, Resource};
+use crate::usecase::Control;
 
 /// `{"success": true}`.
 pub type Done = v1::DeleteUserResponse;
@@ -28,7 +29,10 @@ pub fn bind(api: &mut Api) {
     api.op("UpdateUser", WRITE).rest("PUT /v1/users", |input| Ok(v1::UpdateUserRequest { user: Some(json(input)?) })).run(save);
     api.op("DeleteUser", WRITE).rest("DELETE /v1/users/{id}", |input| Ok(v1::DeleteUserRequest { id: id(input)? })).run(
         async |at: At, request: v1::DeleteUserRequest| {
-            at.run(move |c| c.accounts()?.delete(&request.id)).await?;
+            let id = request.id.clone();
+            let details =
+                move |was_there: &bool| format!("Deleted user {id}{}", if *was_there { "" } else { ", which there was none of" });
+            at.change(("delete", "user"), details, move |c| c.accounts()?.delete(&request.id)).await?;
             Ok(v1::DeleteUserResponse { success: true })
         },
     );
@@ -55,7 +59,9 @@ async fn save(at: At, request: v1::UpdateUserRequest) -> Result<v1::UpdateUserRe
             "change your own password with the password change, which asks for your current password",
         ));
     }
-    at.run(move |c| c.accounts()?.save(&user)).await?;
+    let about = format!("({}), role {}{}", user.username, user.role, if user.disabled { ", disabled" } else { "" });
+    let action = if user.id.is_empty() { "create" } else { "update" };
+    at.change((action, "user"), move |id| format!("Saved user {id} {about}"), move |c| c.accounts()?.save(&user)).await?;
     Ok(v1::UpdateUserResponse { success: true })
 }
 
@@ -66,9 +72,12 @@ async fn reset_factor(at: At, request: v1::ResetUserTwoFactorRequest) -> Result<
             "replace your own second factor from your profile, which asks for your password",
         ));
     }
-    if !at.run(move |c| c.accounts()?.reset_factor(&request.id)).await? {
-        return Err(Error::new(Code::NOT_FOUND, "no such user"));
-    }
+    let about = format!("Reset the second factor of user {} and ended its sessions", request.id);
+    let work = move |c: &Control| match c.accounts()?.reset_factor(&request.id)? {
+        true => Ok(()),
+        false => Err(Error::new(Code::NOT_FOUND, "no such user")),
+    };
+    at.change(("reset_2fa", "user"), |()| about, work).await?;
     Ok(v1::ResetUserTwoFactorResponse { success: true })
 }
 
@@ -83,9 +92,17 @@ async fn change_password(at: At, request: v1::ChangePasswordRequest) -> Result<v
     } else if request.current_password.is_empty() {
         return Err(fail::invalid("your current password is required to change it"));
     }
+    let done = at.says("change_password", "user", format!("Changed the password of user {}", request.id));
+    let refused = at.says("change_password_refused", "user", format!("Wrong current password for user {}", request.id));
     at.run(move |c| {
         let current = is_own.then_some(request.current_password.as_str());
-        c.accounts()?.set_password(&request.id, &request.password, current)
+        let changed = c.accounts()?.set_password(&request.id, &request.password, current);
+        match &changed {
+            Ok(()) => c.note(done),
+            Err(e) if is_own && e.code == Code::UNAUTHORIZED => c.note_refusal(refused),
+            Err(_) => {}
+        }
+        changed
     })
     .await
     .map_err(own_password)?;

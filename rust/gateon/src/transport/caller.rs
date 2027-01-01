@@ -12,7 +12,7 @@ use beerus::{Ctx, Result, grpcx};
 use kinetio_http::Request;
 
 use crate::domain::token::{SESSION, Session};
-use crate::domain::{fail, network};
+use crate::domain::{fail, network, role};
 use crate::usecase::Control;
 
 const PLAIN: &str = "gateon_session";
@@ -73,6 +73,11 @@ pub fn token<'a>(req: &Request<'a>) -> Option<&'a str> {
 }
 
 impl Caller {
+    /// Whether it is an administrator.
+    pub fn is_admin(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.role == role::ADMIN)
+    }
+
     /// Reads `req`. A session that is over counts as none.
     ///
     /// # Errors

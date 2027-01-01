@@ -8,9 +8,14 @@ use gateon_proto::v1;
 
 use super::first_run_tests::signed_in;
 use super::object_tests::{entrypoint, furnished, middleware, route, service, started};
-use super::{Bundle, Imported};
+use super::{Bundle, Imported, Note};
 use crate::domain::withheld::PLACEHOLDER;
 use crate::scratch;
+
+/// Somebody's change, for the audit trail.
+pub(super) fn note() -> Note {
+    Note { who: "ann".into(), ip: [192, 0, 2, 1].into(), action: "update", resource: "global_config", details: String::new() }
+}
 
 fn refused(saved: Result<()>, code: Code) -> bool {
     saved.is_err_and(|e| e.code == code)
@@ -23,14 +28,14 @@ fn an_operator_changes_no_setting_that_is_an_administrators() -> Result<()> {
     let stored = control.show_settings(true);
     let management = v1::ManagementConfig { bind: "127.0.0.1".into(), ..stored.management.clone().unwrap_or_default() };
     let update = v1::GlobalConfig { management: Some(management), ..v1::GlobalConfig::default() };
-    assert!(refused(control.save_settings(update.clone(), false), Code::FORBIDDEN));
+    assert!(refused(control.save_settings(update.clone(), false, note()), Code::FORBIDDEN));
     assert_eq!(control.show_settings(true), stored);
-    control.save_settings(update, true)?;
+    control.save_settings(update, true, note())?;
     assert_ne!(control.show_settings(true), stored);
 
     // What is shown can be sent back as it is.
     let shown = control.show_settings(true);
-    control.save_settings(shown.clone(), false)?;
+    control.save_settings(shown.clone(), false, note())?;
     assert_eq!(control.show_settings(true), shown);
     Ok(())
 }
@@ -41,7 +46,7 @@ fn settings_the_next_start_would_fail_over_are_refused() -> Result<()> {
     let control = started(&dir)?;
     let management = v1::ManagementConfig { bind: "nowhere at all".into(), ..v1::ManagementConfig::default() };
     let update = v1::GlobalConfig { management: Some(management), ..v1::GlobalConfig::default() };
-    assert!(refused(control.save_settings(update, true), Code::INVALID));
+    assert!(refused(control.save_settings(update, true, note()), Code::INVALID));
     Ok(())
 }
 
@@ -56,9 +61,9 @@ fn a_new_session_key_ends_every_session() -> Result<()> {
         let auth = v1::AuthConfig { paseto_secret: key.into(), ..control.config().auth.clone().unwrap_or_default() };
         v1::GlobalConfig { auth: Some(auth), ..v1::GlobalConfig::default() }
     };
-    assert!(refused(control.save_settings(with_key("short"), true), Code::INVALID));
+    assert!(refused(control.save_settings(with_key("short"), true, note()), Code::INVALID));
     assert!(accounts.peek(&session).is_ok());
-    control.save_settings(with_key("fedcba9876543210fedcba9876543210"), true)?;
+    control.save_settings(with_key("fedcba9876543210fedcba9876543210"), true, note())?;
     assert!(accounts.peek(&session).is_err());
     Ok(())
 }
@@ -68,12 +73,12 @@ fn a_signed_audit_trail_has_a_key_that_nobody_is_shown() -> Result<()> {
     let dir = scratch::Dir::new()?;
     let control = started(&dir)?;
     let audit = v1::AuditConfig { sign_entries: true, ..v1::AuditConfig::default() };
-    control.save_settings(v1::GlobalConfig { audit: Some(audit), ..v1::GlobalConfig::default() }, true)?;
+    control.save_settings(v1::GlobalConfig { audit: Some(audit), ..v1::GlobalConfig::default() }, true, note())?;
     let key = control.config().audit.clone().unwrap_or_default().signature_key;
     assert_eq!(key.len(), 64);
     let shown = control.show_settings(true);
     assert_eq!(shown.audit.clone().unwrap_or_default().signature_key, PLACEHOLDER);
-    control.save_settings(shown, true)?;
+    control.save_settings(shown, true, note())?;
     assert_eq!(control.config().audit.clone().unwrap_or_default().signature_key, key);
     Ok(())
 }

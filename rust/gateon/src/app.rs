@@ -4,8 +4,10 @@
 //! Starting the gateway.
 
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
-use beerus::{App, Ctx, Error, Logger, Result, Server, grpcx};
+use beerus::{App, Ctx, Error, Job, Logger, Result, Server, grpcx};
 use kinetio::net::TcpListener;
 use kinetio_http::Config;
 
@@ -49,9 +51,10 @@ pub fn run() -> Result<()> {
         ))
     })?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
-    beerus::serve(workers, |_| {
+    beerus::serve(workers, |core| {
         let log = Logger::default();
         let app = App::new("gateon").logger(log.clone());
+        let app = if core == 0 { app.server(tend(&control, log.clone())) } else { app };
         match listener(&control, &management, &log) {
             Ok(server) => app.server(server),
             Err(e) => app.server(Failed(e)),
@@ -59,7 +62,28 @@ pub fn run() -> Result<()> {
     })
 }
 
-fn listener(control: &std::sync::Arc<Control>, management: &Management, log: &Logger) -> Result<impl Server + use<>> {
+/// How often what is kept for a time is looked through.
+const ROUND: Duration = Duration::from_secs(60 * 60);
+
+/// Lets go of what has been kept long enough, for all the cores. It is no
+/// thread of its own: one started before the cores would take the signals
+/// that stop the gateway, and die of them with the requests in flight.
+fn tend(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, told) = (control.clone(), log.clone());
+    let work = async move |_: Ctx| {
+        if control.is_setup_required() {
+            return Ok(());
+        }
+        let gone = control.run(Control::tend_trail).await?;
+        if gone > 0 {
+            told.info("entries of the audit trail were let go", &[("entries", &gone)]);
+        }
+        Ok(())
+    };
+    Job::new("audit-retention", ROUND, work).logger(log)
+}
+
+fn listener(control: &Arc<Control>, management: &Management, log: &Logger) -> Result<impl Server + use<>> {
     let service = transport::service(control, &Rc::new(management.clone()), log)?;
     let mut config = Config::default();
     config.max_body_size = LEAST_BODY;

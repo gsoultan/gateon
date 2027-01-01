@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use beerus::Result;
-use gateon_proto::v1::{AuthConfig, DatabaseConfig};
+use gateon_proto::v1::{AuditConfig, AuthConfig, DatabaseConfig};
 
 use crate::domain::fail::invalid;
 
@@ -64,6 +64,20 @@ impl Place {
         }
         let named = [&auth.database_url, &auth.sqlite_path].into_iter().find(|s| !s.is_empty());
         Self::parse(named.map_or(DEFAULT_FILE, String::as_str), data_dir)
+    }
+
+    /// The database of the audit trail, where it has one of its own.
+    ///
+    /// # Errors
+    /// As [`Place::configured`].
+    pub fn of_trail(audit: Option<&AuditConfig>, auth: Option<&AuthConfig>, data_dir: &Path) -> Result<Option<Self>> {
+        let Some(audit) = audit else { return Ok(None) };
+        let place = match (audit.database_url.trim(), &audit.database_config) {
+            ("", Some(config)) => Self::structured(config, data_dir)?,
+            ("", None) => None,
+            (url, _) => Some(Self::parse(url, data_dir)?),
+        };
+        Ok(place.filter(|place| !Self::configured(auth, data_dir).is_ok_and(|main| main == *place)))
     }
 
     /// The database a form describes, field by field.

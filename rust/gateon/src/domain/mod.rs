@@ -4,6 +4,7 @@
 //! The rules of the gateway's accounts and its bounds on sign-in, free of
 //! storage and transport.
 
+pub mod audit;
 pub mod boundary;
 pub mod bounded;
 pub mod budget;

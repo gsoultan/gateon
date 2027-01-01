@@ -12,7 +12,7 @@ use kinetio_http::protobuf::Message;
 use super::api::{Access, Api, At, nothing};
 use crate::domain::fail;
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{Bundle, Imported};
+use crate::usecase::{Bundle, Control, Imported};
 
 /// Binds them.
 pub fn bind(api: &mut Api) {
@@ -45,7 +45,18 @@ pub fn bind(api: &mut Api) {
 async fn import(at: At, (is_preview, bundle): (bool, Result<Bundle>)) -> Result<Vec<u8>> {
     let (bundle, is_admin) = (bundle?, at.is_admin());
     if !is_preview {
-        return at.run(move |c| Ok(c.import(bundle, is_admin))).await.map(|done| report(&done));
+        let details = |done: &Imported| {
+            format!(
+                "Imported {} routes, {} services, {} entrypoints and {} middlewares; {} refused",
+                done.routes,
+                done.services,
+                done.entry_points,
+                done.middlewares,
+                done.refused.len()
+            )
+        };
+        let work = move |c: &Control| Ok(c.import(bundle, is_admin));
+        return at.change(("import", "config"), details, work).await.map(|done| report(&done));
     }
     let ((created, updated), problems) =
         at.run(move |c| Ok((c.preview(bundle.clone()), c.rehearse(bundle, is_admin).refused))).await?;

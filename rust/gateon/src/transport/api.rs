@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use beerus::grpcx::{self, Interceptor};
 use beerus::httpx::{HttpInput, Layer, Router};
-use beerus::{Ctx, Endpoint, Error, Logger, Middleware, Op, Result, middleware, wrap};
+use beerus::{Code, Ctx, Endpoint, Error, Logger, Middleware, Op, Result, middleware, wrap};
 use kinetio_http::json::Parser;
 use kinetio_http::protobuf::Message;
 use kinetio_http::{Request, Response, StatusCode};
@@ -19,7 +19,7 @@ use super::answer;
 use super::caller::Caller;
 use crate::domain::role::{self, Action, Resource};
 use crate::domain::{fail, token::Session};
-use crate::usecase::Control;
+use crate::usecase::{Control, Note};
 
 beerus::grpc_service!(pub ApiService = "gateon.v1.ApiService");
 
@@ -36,6 +36,8 @@ pub enum Access {
     SignedIn,
     /// Whose role allows it.
     Role(Action, Resource),
+    /// An administrator, whatever the role policies say of the others.
+    Administrator(Action, Resource),
 }
 
 impl Access {
@@ -43,6 +45,10 @@ impl Access {
         match self {
             Self::Anyone => Ok(()),
             Self::SignedIn => caller.signed_in().map(drop),
+            Self::Administrator(action, resource) => {
+                may(control, caller.signed_in()?, action, resource)?;
+                if caller.is_admin() { Ok(()) } else { Err(Error::new(Code::FORBIDDEN, "admin role required")) }
+            }
             Self::Role(action, resource) => may(control, caller.signed_in()?, action, resource),
         }
     }
@@ -71,7 +77,7 @@ pub struct At {
 impl At {
     /// Whether an administrator asks.
     pub fn is_admin(&self) -> bool {
-        self.caller.session.as_ref().is_some_and(|s| s.role == role::ADMIN)
+        self.caller.is_admin()
     }
 
     /// Whether the caller's role allows it.
@@ -86,6 +92,28 @@ impl At {
     pub async fn run<T: Send + 'static>(&self, work: impl FnOnce(&Control) -> Result<T> + Send + 'static) -> Result<T> {
         self.control.run(work).await
     }
+
+    /// Runs `work`, and writes down in the audit trail that the caller did
+    /// it once it is done. Both go to their end when the caller hangs up, or
+    /// hanging up would be the way to leave no trace.
+    ///
+    /// # Errors
+    /// Those of `work`.
+    pub async fn change<T: Send + 'static>(
+        &self,
+        (action, resource): (&'static str, &'static str),
+        details: impl FnOnce(&T) -> String + Send + 'static,
+        work: impl FnOnce(&Control) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let note = self.says(action, resource, String::new());
+        self.run(move |control| work(control).inspect(|done| control.note(Note { details: details(done), ..note }))).await
+    }
+
+    /// What the caller did, for the audit trail.
+    pub fn says(&self, action: &'static str, resource: &'static str, details: String) -> Note {
+        let who = self.caller.session.as_ref().map_or_else(String::new, |s| s.username.clone());
+        Note { who, ip: self.caller.ip, action, resource, details }
+    }
 }
 
 /// Reads an operation's request out of a REST one.
@@ -94,7 +122,7 @@ pub type Decode<Q> = fn(&HttpInput<'_>) -> Result<Q>;
 /// The operations of the management API.
 #[derive(Debug)]
 pub struct Api {
-    control: Arc<Control>,
+    pub(super) control: Arc<Control>,
     shared: Vec<Middleware>,
     pub(super) rest: Router,
     pub(super) rpc: grpcx::Service<ApiService>,

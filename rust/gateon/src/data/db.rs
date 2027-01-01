@@ -7,10 +7,13 @@ use beerus::{Code, Error, Result};
 use stormbreaker::driver::postgres::PgDb;
 use stormbreaker::driver::sqlite::SqliteDb;
 use stormbreaker::migrate::{self, AutoOptions};
+use stormbreaker::schema::TableDef;
 use stormbreaker::{Executor, Model};
 
+use super::audit::{Floor, Line};
 use super::objects::Object;
 use super::place::Place;
+use super::tokens::ApiToken;
 use super::users::User;
 
 /// A pool of connections to either engine.
@@ -38,6 +41,13 @@ pub(super) fn failed(e: stormbreaker::Error) -> Error {
     Error::new(Code::UNAVAILABLE, "the gateway could not read or write its database; try again shortly").with_cause(e)
 }
 
+/// Makes `tx` the one that writes to `table`, before it reads what it will
+/// write by. SQLite lets a transaction that has only read see others write,
+/// and then refuses it: begun like this it waits for its turn instead.
+pub(super) fn claim(tx: &impl Executor, table: &TableDef) -> Result<()> {
+    tx.execute(&format!("DELETE FROM {} WHERE 1 = 0", table.name), &[]).map(drop).map_err(failed)
+}
+
 impl Db {
     /// Opens the database, which brings its tables up to date. Steps that
     /// would lose data are refused.
@@ -45,9 +55,20 @@ impl Db {
     /// # Errors
     /// When it cannot be reached, or is not one this gateway can use.
     pub fn open(place: &Place) -> Result<Self> {
+        Self::with(place, &[User::TABLE, Object::TABLE, ApiToken::TABLE, Line::TABLE, Floor::TABLE])
+    }
+
+    /// Opens a database for the audit trail alone.
+    ///
+    /// # Errors
+    /// As [`Db::open`].
+    pub fn open_trail(place: &Place) -> Result<Self> {
+        Self::with(place, &[Line::TABLE, Floor::TABLE])
+    }
+
+    fn with(place: &Place, tables: &[&'static TableDef]) -> Result<Self> {
         let db = Self::connect(place)?;
-        on!(&db, db => migrate::auto(db, &[User::TABLE, Object::TABLE], AutoOptions::default().declared_only()))
-            .map_err(failed)?;
+        on!(&db, db => migrate::auto(db, tables, AutoOptions::default().declared_only())).map_err(failed)?;
         Ok(db)
     }
 

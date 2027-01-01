@@ -15,10 +15,13 @@ mod manage;
 mod objects;
 mod settings;
 mod setup;
+mod tokens;
+mod trail;
 mod transfer;
 
 pub use control::Control;
 pub use objects::Kept;
+pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
 
 #[cfg(test)]
@@ -29,3 +32,5 @@ mod object_tests;
 mod settings_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trail_tests;

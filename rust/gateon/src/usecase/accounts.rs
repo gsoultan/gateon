@@ -59,10 +59,16 @@ pub struct SecondStep {
     pub user: v1::User,
     /// Proves the password step to the next one.
     pub challenge: String,
+    /// Whether the account has not signed in from this network before.
+    pub is_new_place: bool,
 }
 
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+fn has_signed_in_from(user: &User, source: &str) -> bool {
+    user.login_sources.split(',').any(|s| s == source)
 }
 
 /// An account as the API shows it: without its hashes and secrets.
@@ -143,7 +149,9 @@ impl Accounts {
     pub fn sign_in(&self, username: &str, password: &str, from: IpAddr) -> Result<SecondStep> {
         let user = self.check_password(username, password, from)?;
         let challenge = self.challenge(&user.id, None)?;
-        Ok(SecondStep { user: public(&user), challenge })
+        // As it was before this.
+        let is_new_place = !has_signed_in_from(&user, &network::neighbourhood(from));
+        Ok(SecondStep { user: public(&user), challenge, is_new_place })
     }
 
     pub(super) fn challenge(&self, id: &str, replacement: Option<(String, String)>) -> Result<String> {
@@ -154,7 +162,7 @@ impl Accounts {
     pub(super) fn check_password(&self, username: &str, password: &str, from: IpAddr) -> Result<User> {
         let user = self.users.by_name(username)?;
         let source = network::neighbourhood(from);
-        let is_known = user.as_ref().is_some_and(|u| u.login_sources.split(',').any(|s| s == source));
+        let is_known = user.as_ref().is_some_and(|u| has_signed_in_from(u, &source));
         // A name nobody has is counted like one somebody has, apart from any
         // account's id.
         let account = user.as_ref().map_or_else(|| format!("name:{username}"), |u| u.id.clone());

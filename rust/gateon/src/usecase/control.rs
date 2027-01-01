@@ -14,6 +14,7 @@ use gateon_proto::v1;
 use super::accounts::Accounts;
 use super::objects::Objects;
 use super::setup::Token;
+use super::trail::Trail;
 use crate::config::{Env, Globals};
 use crate::data::{Db, Place, Records};
 use crate::domain::budget::Budget;
@@ -35,6 +36,7 @@ pub struct Control {
     pub(super) token: Mutex<Option<Token>>,
     budget: Budget,
     pub(super) objects: Objects,
+    pub(super) trail: Trail,
     /// Held while the settings are replaced: each save starts from what the
     /// one before it stored.
     pub(super) saving: Mutex<()>,
@@ -44,7 +46,7 @@ pub struct Control {
 #[derive(Debug)]
 pub(super) enum Standing {
     /// The database is open.
-    Open(Arc<Accounts>, Records),
+    Open(Arc<Accounts>, Db),
     /// Nobody has set the gateway up.
     New,
     /// The configured database could not be opened.
@@ -72,6 +74,7 @@ impl Control {
             tried: Mutex::new(None),
             token: Mutex::new(None),
             objects: Objects::default(),
+            trail: Trail::default(),
             saving: Mutex::new(()),
         };
         let config = control.globals.get();
@@ -106,9 +109,8 @@ impl Control {
 
     /// What there is once `db` is open.
     pub(super) fn stand_in(&self, db: Db, session_key: &str) -> Result<Standing> {
-        let records = Records::new(db.clone());
-        self.objects.load(&records, &self.env)?;
-        Ok(Standing::Open(Arc::new(Accounts::new(db, session_key, self.env.password_checks)?), records))
+        self.objects.load(&Records::new(db.clone()), &self.env)?;
+        Ok(Standing::Open(Arc::new(Accounts::new(db.clone(), session_key, self.env.password_checks)?), db))
     }
 
     pub(super) fn stand(&self, standing: Standing) {
@@ -141,9 +143,14 @@ impl Control {
 
     /// Where the configured objects are written.
     pub(super) fn records(&self) -> Result<Records> {
+        self.database().map(Records::new)
+    }
+
+    /// The database, when it can be reached.
+    pub(super) fn database(&self) -> Result<Db> {
         self.accounts()?;
         match &*self.standing.read().unwrap_or_else(PoisonError::into_inner) {
-            Standing::Open(_, records) => Ok(records.clone()),
+            Standing::Open(_, db) => Ok(db.clone()),
             _ => Err(down("the database has gone")),
         }
     }

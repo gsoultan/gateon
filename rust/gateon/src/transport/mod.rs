@@ -19,7 +19,9 @@ mod objects;
 mod settings;
 mod shield;
 mod sign_in;
+mod trail;
 mod transfer;
+mod watch;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -43,6 +45,7 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
     objects::bind(&mut api);
     settings::bind(&mut api);
     transfer::bind(&mut api);
+    trail::bind(&mut api);
     health::bind(&mut api, control);
     Gate::new(api, control.clone(), management.clone())
 }
