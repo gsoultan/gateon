@@ -191,3 +191,33 @@ func TestKnownEvasionGaps(t *testing.T) {
 		}
 	})
 }
+
+// TestNemesIISProbeVariants is the probe seen against an IIS/WSUS origin behind
+// gateon on 2026-12-12: an ASP.NET cookieless segment, VB.NET with conditional
+// compilation that prints "NEMESIIS-RCE:" and the machine name if the path is
+// ever compiled, and eight "..." segments walking to the .NET webadmin page in
+// WinSxS. The full request was blocked by gwaf v0.7.0, but only because the XSS
+// detector read its quotes as markup; the walk alone and the code alone passed.
+// gwaf now owns both halves (rules 1004 and 4030), and each is pinned here
+// without the other so neither can again ride on an unrelated rule.
+func TestNemesIISProbeVariants(t *testing.T) {
+	t.Parallel()
+	w := newEvasionEngine(t)
+
+	cases := []evasionCase{
+		{name: "full probe (control)", block: true, target: "/wsuscontent/%28X%28A%29%29/:%22,1)%20%23If%20P=0%20End%20Sub%20Shared%20Sub%20New%20Dim%20r=HttpContext.Current.Response%20r.Write(%22NEMESIIS-R%22)%20r.Write(%22CE:%22)%20r.Write(System.Environment.MachineName)%20r.Flush%20r.End%20End%20Sub%20%23Const%20P=1%20%23EndIf%20%2784a19133/.../.../.../.../.../.../.../.../Windows/WinSxS/amd64_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.14320.17035_none_6ce2ccfb28865649/default.aspx/ssssssss/.."},
+		{name: "dot-segment walk alone", block: true, target: "/wsuscontent/%28X%28A%29%29/.../.../.../.../Windows/WinSxS/x/default.aspx"},
+		{name: "dot-segment walk, encoded separator", block: true, target: "/wsuscontent/...%2f...%2fWindows/WinSxS/default.aspx"},
+		{name: "dot-segment walk, backslashes", block: true, target: "/wsuscontent/...%5c...%5cWindows%5cWinSxS%5cdefault.aspx"},
+		{name: "VB.NET in path alone", block: true, target: "/wsuscontent/%28X%28A%29%29/Dim%20r=HttpContext.Current.Response%20r.Write(1)/default.aspx"},
+		{name: "conditional compilation in path alone", block: true, target: "/wsuscontent/x%20%23If%20P=0%20y%20%23EndIf/default.aspx"},
+
+		// The same vocabulary in ordinary traffic.
+		{name: "benign .NET API docs", block: false, target: "/en-us/dotnet/api/system.web.httpcontext.current"},
+		{name: "benign cookieless session page", block: false, target: "/%28S%28lit3py55t21z5v55vlm25s55%29%29/orders/default.aspx"},
+		{name: "benign ellipsis slug", block: false, target: "/blog/wait.../the-sequel"},
+		{name: "benign version range", block: false, target: "/compare/v1.2...v1.3"},
+	}
+
+	runEvasionTable(t, w, cases)
+}
