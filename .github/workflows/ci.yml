@@ -255,11 +255,18 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
           rustup default "$RUST_VERSION"
 
-      - name: The conformance suite is sound
+      # A test that needs PostgreSQL fails here without the address, rather
+      # than pass having tried SQLite alone.
+      - name: The Rust gateway and the conformance suite are sound
+        env:
+          GATEON_TEST_POSTGRES_URL: postgres://gateon:gateon@localhost:5432/gateon_test?sslmode=disable
         run: make rust
 
       - name: This build answers what is recorded
         run: make conformance
+
+      - name: The Rust gateway answers the same, as far as it has got
+        run: make conformance-rust
 
       # check-coverage leaves cmd/gateon out (see the Makefile for the
       # toolchain reason), so it still needs its own race run.

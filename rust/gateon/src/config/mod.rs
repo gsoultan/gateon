@@ -1,0 +1,13 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! What the operator configures: the environment and `global.json`.
+
+mod env;
+mod global;
+mod management;
+mod sealed;
+
+pub use env::Env;
+pub use global::Globals;
+pub use management::Management;

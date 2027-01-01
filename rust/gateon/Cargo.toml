@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "gateon"
+description = "The Gateon API gateway and web application firewall."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+gateon-proto = { path = "../gateon-proto" }
+
+# The platform. beerus is not on crates.io yet, so it is pinned by commit.
+beerus = { git = "https://github.com/gsoultan/beerus", rev = "fd8821a1fc0fd2b0a57949aebd5ea71b5884a890" }
+kinetio = "0.3.6"
+kinetio-http = { workspace = true }
+stormbreaker = { version = "0.2", default-features = false, features = ["sqlite", "postgres"] }
+
+# Sign-in.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+data-encoding = "2"
+bcrypt = { version = "0.19", default-features = false, features = ["std"] }
+pasetors = { version = "0.9", default-features = false, features = ["v4", "std"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+
+[lints]
+workspace = true

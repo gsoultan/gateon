@@ -1,0 +1,237 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! Binding an operation once, for REST and for RPC, with one answer to who
+//! may call it.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use beerus::grpcx::{self, Interceptor};
+use beerus::httpx::{HttpInput, Layer, Router};
+use beerus::{Ctx, Endpoint, Error, Logger, Middleware, Op, Result, middleware, wrap};
+use kinetio_http::json::Parser;
+use kinetio_http::protobuf::Message;
+use kinetio_http::{Request, Response, StatusCode};
+
+use super::answer;
+use super::caller::Caller;
+use crate::domain::role::{self, Action, Resource};
+use crate::domain::{fail, token::Session};
+use crate::usecase::Control;
+
+beerus::grpc_service!(pub ApiService = "gateon.v1.ApiService");
+
+/// How long an operation may take. What it started on the database goes on.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Who may call an operation.
+#[derive(Clone, Copy, Debug)]
+pub enum Access {
+    /// Anyone, so many times a minute: these check passwords and codes, or
+    /// come before there are any.
+    Anyone,
+    /// Everyone with a session.
+    SignedIn,
+    /// Whose role allows it.
+    Role(Action, Resource),
+}
+
+impl Access {
+    fn check(self, control: &Control, caller: &Caller) -> Result<()> {
+        match self {
+            Self::Anyone => Ok(()),
+            Self::SignedIn => caller.signed_in().map(drop),
+            Self::Role(action, resource) => may(control, caller.signed_in()?, action, resource),
+        }
+    }
+}
+
+/// Whether the role of `session` allows it.
+///
+/// # Errors
+/// [`fail::forbidden`].
+pub fn may(control: &Control, session: &Session, action: Action, resource: Resource) -> Result<()> {
+    let config = control.config();
+    if role::is_allowed(config.rbac.as_ref(), &session.role, action, resource) { Ok(()) } else { Err(fail::forbidden()) }
+}
+
+/// Where an operation runs.
+#[derive(Clone, Debug)]
+pub struct At {
+    /// The request's context.
+    pub ctx: Ctx,
+    /// What it works on.
+    pub control: Arc<Control>,
+    /// Who asks.
+    pub caller: Caller,
+}
+
+impl At {
+    /// Runs `work` where it may block.
+    ///
+    /// # Errors
+    /// Those of `work`.
+    pub async fn run<T: Send + 'static>(&self, work: impl FnOnce(&Control) -> Result<T> + Send + 'static) -> Result<T> {
+        self.control.run(work).await
+    }
+}
+
+/// Reads an operation's request out of a REST one.
+pub type Decode<Q> = fn(&HttpInput<'_>) -> Result<Q>;
+
+/// The operations of the management API.
+#[derive(Debug)]
+pub struct Api {
+    control: Arc<Control>,
+    shared: Vec<Middleware>,
+    pub(super) rest: Router,
+    pub(super) rpc: grpcx::Service<ApiService>,
+    /// The paths of the operations that are [`Access::Anyone`]'s.
+    pub(super) open: BTreeSet<String>,
+}
+
+impl Api {
+    /// None yet.
+    pub fn new(control: Arc<Control>, log: Logger) -> Self {
+        let shared = vec![middleware::recover(log.clone()), middleware::timeout(PATIENCE)];
+        let rest = Router::new();
+        rest.layer(rest_caller(control.clone(), log));
+        let rpc = grpcx::Service::new(&shared);
+        let control_of_rpc = control.clone();
+        rpc.intercept(Interceptor::new(async move |ctx: Ctx, req: &Request<'_>| {
+            Ok(ctx.with_value(Caller::of(req, &control_of_rpc).await?))
+        }));
+        Self { control, shared, rest, rpc, open: BTreeSet::new() }
+    }
+
+    /// Begins an operation, which every protocol gets under this one rule.
+    pub fn op<Q>(&mut self, name: &'static str, access: Access) -> Operation<'_, Q> {
+        Operation { api: self, name, access, routes: Vec::new(), status: answer::status, is_empty: false }
+    }
+}
+
+/// Adds who is calling to every REST request, and the cookies to its answer.
+fn rest_caller(control: Arc<Control>, log: Logger) -> Layer {
+    Layer::new(async move |ctx: Ctx, req: &Request<'_>, inner: beerus::httpx::Inner<'_>| {
+        let ctx = ctx.with_value(log.clone());
+        match Caller::of(req, &control).await {
+            Ok(caller) => {
+                let response = inner.run(ctx.with_value(caller.clone())).await;
+                caller.take_cookies().into_iter().fold(response, |response, cookie| response.header("set-cookie", cookie))
+            }
+            Err(e) => answer::refusal(&ctx, &e, answer::status(&e)),
+        }
+    })
+}
+
+/// An operation being bound.
+pub struct Operation<'a, Q> {
+    api: &'a mut Api,
+    name: &'static str,
+    access: Access,
+    routes: Vec<(&'static str, Decode<Q>)>,
+    status: fn(&Error) -> u16,
+    is_empty: bool,
+}
+
+impl<Q: Clone + 'static> Operation<'_, Q> {
+    /// Answers `pattern` too, such as `GET /v1/users`.
+    pub fn rest(mut self, pattern: &'static str, decode: Decode<Q>) -> Self {
+        self.routes.push((pattern, decode));
+        self
+    }
+
+    /// The REST status of its refusals, where it is not the usual.
+    pub fn status(mut self, status: fn(&Error) -> u16) -> Self {
+        self.status = status;
+        self
+    }
+
+    /// Over REST it answers 204 and nothing else.
+    pub fn empty(mut self) -> Self {
+        self.is_empty = true;
+        self
+    }
+
+    /// What it does, for every protocol.
+    pub fn run<A: Message + 'static>(self, work: impl AsyncFn(At, Q) -> Result<A> + 'static)
+    where
+        Q: Message,
+    {
+        let (rpc, name) = (self.api.rpc.clone(), self.name);
+        let endpoint = self.bind(work);
+        rpc.unary(name, endpoint);
+    }
+
+    /// What it does, where the API describes no such RPC, or one that
+    /// answers otherwise.
+    pub fn run_rest<A: Message + 'static>(self, work: impl AsyncFn(At, Q) -> Result<A> + 'static) {
+        self.bind(work);
+    }
+
+    fn bind<A: Message + 'static>(self, work: impl AsyncFn(At, Q) -> Result<A> + 'static) -> Endpoint<Q, A> {
+        let (control, access) = (self.api.control.clone(), self.access);
+        let endpoint = Endpoint::new(async move |ctx: Ctx, request: Q| {
+            let caller = Caller::in_ctx(&ctx)?.clone();
+            access.check(&control, &caller)?;
+            work(At { ctx, control: control.clone(), caller }, request).await
+        });
+        if matches!(access, Access::Anyone) {
+            let paths = self.routes.iter().filter_map(|(pattern, _)| pattern.split_once(' ')).map(|(_, path)| path.to_owned());
+            self.api.open.extend(paths);
+            self.api.open.insert(format!("/gateon.v1.ApiService/{}", self.name));
+        }
+        for (pattern, decode) in self.routes {
+            let endpoint = wrap(Op::new("gateon", self.name).on("http"), endpoint.clone(), &self.api.shared);
+            let (status, is_empty) = (self.status, self.is_empty);
+            self.api.rest.handle_fn(pattern, async move |ctx: Ctx, req: &Request<'_>| {
+                let answered = async {
+                    let request = decode(&HttpInput::new(req))?;
+                    let answer = endpoint.call(ctx.clone(), request).await?;
+                    gateon_proto::json::encode(&answer).map_err(Error::internal)
+                };
+                match answered.await {
+                    Ok(_) if is_empty => Response::new(StatusCode::NO_CONTENT),
+                    Ok(body) => answer::json(200, body),
+                    Err(e) => answer::refusal(&ctx, &e, status(&e)),
+                }
+            });
+        }
+        endpoint
+    }
+}
+
+/// The whole body as JSON; no body is an empty request.
+///
+/// # Errors
+/// [`beerus::Code::INVALID`].
+pub fn json<Q: Message + Default>(input: &HttpInput<'_>) -> Result<Q> {
+    let mut request = Q::default();
+    let body = input.body();
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(request);
+    }
+    let mut parser = Parser::new(body);
+    request.merge_json(&mut parser).and_then(|()| parser.finish()).map_err(|e| fail::invalid(format!("invalid JSON: {e}")))?;
+    Ok(request)
+}
+
+/// Nothing is asked.
+///
+/// # Errors
+/// None.
+pub fn nothing<Q: Default>(_: &HttpInput<'_>) -> Result<Q> {
+    Ok(Q::default())
+}
+
+/// A query parameter, once; empty when it is not there.
+pub fn text(input: &HttpInput<'_>, name: &str) -> String {
+    input.query(name).into_iter().next().map(std::borrow::Cow::into_owned).unwrap_or_default()
+}
+
+/// A number in the query; 0 when it is not there or not one.
+pub fn number(input: &HttpInput<'_>, name: &str) -> i32 {
+    text(input, name).parse().unwrap_or(0)
+}

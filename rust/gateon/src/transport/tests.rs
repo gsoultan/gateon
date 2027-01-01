@@ -1,0 +1,223 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! What the gate lets through, and how it says no, over a real connection.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::rc::Rc;
+use std::time::Duration;
+
+use beerus::{App, Error, Logger, Result, Stop, grpcx};
+use gateon_proto::v1;
+use kinetio::net::TcpListener;
+
+use crate::config::{Env, Management};
+use crate::scratch;
+use crate::usecase::Control;
+use crate::usecase::first_run_tests::env;
+
+const LOGIN: &str = "/gateon.v1.ApiService/Login";
+
+/// Runs `check` against the gate of a gateway nobody has set up, whose
+/// environment `change` changes.
+fn gated(change: impl FnOnce(&mut Env), check: impl FnOnce(SocketAddr) -> Result<()>) -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let mut env = env(dir.path())?;
+    change(&mut env);
+    super::register();
+    let control = Control::open(env)?;
+    let management = Management::of(control.env(), control.config().management.as_ref())?;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    drop(listener);
+    let stop = Stop::new();
+    let (stopped, served) = (stop.clone(), control.clone());
+    let server = std::thread::spawn(move || {
+        beerus::serve_until(1, stopped, false, |_| {
+            let app = App::new("test").logger(Logger::discard());
+            let service = super::service(&served, &Rc::new(management.clone()), &Logger::discard());
+            match (service, TcpListener::bind_reuseport(addr)) {
+                (Ok(service), Ok(listener)) => app.server(grpcx::Server::on(listener, service)),
+                _ => app,
+            }
+        })
+    });
+    for _ in 0..200 {
+        if TcpStream::connect(addr).is_ok() {
+            break;
+        }
+        std::thread::yield_now();
+        std::thread::park_timeout(Duration::from_millis(10));
+    }
+    let checked = check(addr);
+    stop.stop();
+    server.join().map_err(|_| Error::internal_msg("the server panicked"))??;
+    checked
+}
+
+/// Sends a request's line and headers and body; answers its status and the
+/// whole text.
+fn ask(addr: SocketAddr, line: &str, headers: &[(&str, &str)], body: &str) -> Result<(u16, String)> {
+    let mut stream = TcpStream::connect(addr)?;
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let mut text = format!("{line} HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n");
+    for (name, value) in headers {
+        text.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if !headers.iter().any(|(name, _)| *name == "content-length") {
+        text.push_str(&format!("content-length: {}\r\n", body.len()));
+    }
+    stream.write_all(format!("{text}\r\n{body}").as_bytes())?;
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer)?;
+    let answer = String::from_utf8_lossy(&answer).into_owned();
+    let status = answer.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    Ok((status, answer))
+}
+
+/// A request's line, its headers, and the status it gets.
+type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], u16);
+
+const JSON: (&str, &str) = ("content-type", "application/json");
+
+#[test]
+fn a_request_is_judged_by_its_shape_before_anything_else() -> Result<()> {
+    gated(
+        |_| {},
+        |addr| {
+            let own = format!("http://{addr}");
+            let cases: &[Case<'_>] = &[
+                ("GET /healthz", &[], 200),
+                ("GET /v1/me", &[], 401),
+                ("GET /v1/nothing-here", &[], 401),
+                ("GET /v1/routes/..;/me", &[], 400),
+                ("GET /v1//me", &[], 400),
+                ("GET /v1/%2e%2e/me", &[], 400),
+                ("OPTIONS /v1/me", &[("origin", "https://evil.example"), ("access-control-request-method", "PUT")], 405),
+                ("POST /v1/login", &[("content-type", "text/plain")], 415),
+                ("POST /v1/login", &[("content-type", "multipart/form-data")], 415),
+                ("POST /v1/login", &[JSON, ("origin", "https://evil.example")], 403),
+                ("POST /v1/login", &[JSON, ("origin", "null")], 403),
+                ("POST /v1/login", &[JSON, ("sec-fetch-site", "same-site")], 403),
+                ("POST /v1/login", &[JSON, ("sec-fetch-site", "cross-site"), ("origin", &own)], 403),
+                ("POST /v1/login", &[JSON, ("content-length", "70000")], 413),
+                ("POST /v1/login", &[JSON, ("origin", &own)], 503),
+                ("PUT /v1/tls-options", &[JSON, ("origin", &own)], 401),
+                // Turned away before its body, which never comes.
+                ("PUT /v1/tls-options", &[JSON, ("authorization", "Bearer x"), ("content-length", "70000")], 503),
+            ];
+            for (line, headers, status) in cases {
+                let body = if headers.iter().any(|(n, _)| *n == "content-length") { "" } else { "{}" };
+                let (told, text) = ask(addr, line, headers, if line.starts_with("GET") { "" } else { body })?;
+                assert_eq!(told, *status, "{line} {headers:?}: {text}");
+                assert!(!line.contains("/v1/") || text.contains("cache-control: no-store"), "{line}: {text}");
+                assert!(!text.to_lowercase().contains("access-control-allow"), "{line}: {text}");
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn a_refusal_speaks_the_protocol_of_the_request() -> Result<()> {
+    gated(
+        |_| {},
+        |addr| {
+            let list = "POST /gateon.v1.ApiService/ListUsers";
+            let (status, text) = ask(addr, list, &[JSON], "{}")?;
+            assert!(status == 401 && text.contains(r#"{"code":"unauthenticated","#), "{text}");
+            let (status, text) = ask(addr, list, &[("content-type", "application/grpc-web+proto")], "")?;
+            assert!(status == 200 && text.contains("grpc-status: 16"), "{text}");
+            let (status, text) = ask(addr, "GET /v1/users", &[], "")?;
+            assert!(status == 401 && text.contains(r#"{"error":""#) && text.contains("x-request-id"), "{text}");
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn guesses_share_one_budget_whatever_the_protocol() -> Result<()> {
+    gated(
+        |env| env.sign_ins_per_minute = 3,
+        |addr| {
+            for line in ["POST /v1/login", &format!("POST {LOGIN}"), "POST /v1/auth/2fa/verify"] {
+                let (status, text) = ask(addr, line, &[JSON], "{}")?;
+                assert_ne!(status, 429, "{line}: {text}");
+            }
+            for line in ["POST /v1/login", &format!("POST {LOGIN}"), "POST /v1/setup"] {
+                let (status, text) = ask(addr, line, &[JSON], "{}")?;
+                assert!(status == 429 && text.contains("retry-after: "), "{line}: {text}");
+            }
+            // Asking whether setup is due is no guess.
+            assert_eq!(ask(addr, "GET /v1/setup/required", &[], "")?.0, 200);
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn only_those_who_may_connect_are_answered() -> Result<()> {
+    gated(
+        |env| env.management.allowed_ips = Some("192.0.2.0/24".into()),
+        |addr| {
+            assert_eq!(ask(addr, "GET /healthz", &[], "")?.0, 403);
+            Ok(())
+        },
+    )?;
+    gated(
+        |env| env.management.host = Some("admin.example".into()),
+        |addr| {
+            // A page that made its own name point here still sends that name.
+            assert_eq!(ask(addr, "GET /v1/setup/required", &[], "")?.0, 403);
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
+    use crate::domain::totp;
+    let dir = scratch::Dir::new()?;
+    let control = Control::open(env(dir.path())?)?;
+    let setup = v1::SetupRequest {
+        admin_username: "root".into(),
+        admin_password: "Conform-Passw0rd!".into(),
+        paseto_secret: "0123456789abcdef0123456789abcdef".into(),
+        setup_token: control.setup_token().unwrap_or_default(),
+        ..v1::SetupRequest::default()
+    };
+    control.setup(&setup)?;
+    let accounts = control.accounts()?;
+    let home = [127, 0, 0, 1].into();
+    let viewer =
+        v1::User { username: "vic".into(), password: setup.admin_password.clone(), role: "viewer".into(), ..v1::User::default() };
+    accounts.save(&viewer)?;
+    let made = accounts.enrol("vic", &setup.admin_password, home)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let code = totp::code(&made.secret, i64::try_from(now).unwrap_or(0));
+    let (token, _) = accounts.verify(&made.challenge, &made.id, &code)?;
+    let caller = format!("Bearer {token}");
+    drop((accounts, control));
+    let home = dir.path().to_owned();
+    let move_in = |env: &mut Env| (env.data_dir, env.global_file) = (home.clone(), home.join("global.json"));
+    gated(move_in, |addr| {
+        for (line, status) in [
+            ("GET /v1/routes", 200),
+            ("POST /gateon.v1.ApiService/ListRoutes", 200),
+            ("GET /v1/users", 403),
+            ("POST /gateon.v1.ApiService/ListUsers", 403),
+            ("PUT /v1/tls-options", 403),
+            ("POST /gateon.v1.ApiService/UpdateTLSOption", 403),
+            ("POST /gateon.v1.ApiService/DeleteTLSOption", 403),
+            ("POST /v1/logout", 200),
+            ("GET /v1/routes", 401),
+            ("POST /gateon.v1.ApiService/ListRoutes", 401),
+        ] {
+            let body = if line.starts_with("GET") { "" } else { "{}" };
+            let (told, text) = ask(addr, line, &[JSON, ("authorization", &caller)], body)?;
+            assert_eq!(told, status, "{line}: {text}");
+        }
+        Ok(())
+    })
+}

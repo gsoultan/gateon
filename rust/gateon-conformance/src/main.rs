@@ -1,22 +1,26 @@
 // Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-//! `gateon-conformance --binary <gateon> [--only <suite>] [--bless]`
+//! `gateon-conformance --binary <gateon> [--only <suite>] [--bless | --differences <file>]`
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
 use gateon_conformance::Result;
+use gateon_conformance::golden::Meant;
 use gateon_conformance::suites::{ALL, Run, Suite};
 
-const USAGE: &str = "usage: gateon-conformance --binary <gateon> [--only <suite>]... [--golden <dir>] [--bless]";
+const USAGE: &str =
+    "usage: gateon-conformance --binary <gateon> [--only <suite>]... [--golden <dir>] [--bless | --differences <file>]";
 
 struct Options {
     binary: PathBuf,
     only: Vec<String>,
     golden: PathBuf,
     bless: bool,
+    /// Where the gateway is meant to answer otherwise.
+    differences: Option<PathBuf>,
 }
 
 fn options() -> Result<Options> {
@@ -26,6 +30,7 @@ fn options() -> Result<Options> {
         only: Vec::new(),
         golden: Path::new(env!("CARGO_MANIFEST_DIR")).join("golden"),
         bless: false,
+        differences: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -34,9 +39,13 @@ fn options() -> Result<Options> {
             "--binary" => binary = Some(PathBuf::from(value()?)),
             "--only" => out.only.push(value()?),
             "--golden" => out.golden = PathBuf::from(value()?),
+            "--differences" => out.differences = Some(PathBuf::from(value()?)),
             "--bless" => out.bless = true,
             _ => return Err(format!("{arg}: unknown\n{USAGE}").into()),
         }
+    }
+    if out.bless && out.differences.is_some() {
+        return Err("the record is blessed from the gateway that has no differences".into());
     }
     // The gateway runs in a directory of its own, so a relative path would
     // not find it there.
@@ -61,7 +70,8 @@ fn run(suite: &Suite, options: &Options) -> Result<bool> {
         if options.bless {
             run.records.bless(&file)?;
         } else {
-            failures.extend(run.records.compare(&file)?);
+            let meant = options.differences.as_deref().map(|file| Meant::read(file, suite.name)).transpose()?.unwrap_or_default();
+            failures.extend(run.records.compare(&file, &meant)?);
         }
     }
     let verdict = if failures.is_empty() { "ok" } else { "FAIL" };

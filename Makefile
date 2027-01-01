@@ -25,7 +25,7 @@ GOTOOLCHAIN := $(shell go env GOVERSION)
 endif
 export GOTOOLCHAIN
 
-.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat rust conformance conformance-bless storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
+.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat rust conformance conformance-bless conformance-rust storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
 
 ## proto: regenerate Go bindings from proto/gateon/v1/*.proto using buf
 proto:
@@ -337,6 +337,18 @@ rust:
 ##              Nothing in it may skip.
 conformance:
 	./scripts/conformance.sh $(CONFORMANCE_ARGS)
+
+## conformance-rust: hold the Rust gateway to the same records, in the suites
+##              it is meant to pass so far. A suite is added here when it
+##              passes and never leaves. Where the two gateways differ on
+##              purpose, surface/differences.json says what the Rust one
+##              answers and why, and an entry that is no longer true fails.
+RUST_SUITES := sign-in
+conformance-rust:
+	cd rust && cargo build --locked --release -p gateon
+	GATEON_CONFORMANCE_BINARY=$(CURDIR)/rust/target/release/gateon ./scripts/conformance.sh \
+		$(addprefix --only ,$(RUST_SUITES)) \
+		--differences $(CURDIR)/rust/gateon-conformance/surface/differences.json
 
 ## conformance-bless: record what this tree answers as the new truth, after a
 ##                    change that is meant to alter it. Read the diff: every

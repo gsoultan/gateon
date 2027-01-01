@@ -126,6 +126,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0114](./0114-a-repeated-refusal-is-one-counted-row.md) | A repeated refusal is one counted row | Accepted |
 | [0115](./0115-an-app-is-published-in-one-step-and-its-zone-chooses-the-certificate.md) | An app is published in one step, and its zone chooses the certificate | Proposed |
 | [0116](./0116-the-rust-gateway-is-held-to-what-the-go-one-answers.md) | The Rust gateway is held to what the Go one answers | Accepted |
+| [0117](./0117-the-rust-control-plane-stands-on-beerus-and-decides-before-it-reads.md) | The Rust control plane stands on beerus and decides before it reads | Accepted |
 
 ## Conventions
 

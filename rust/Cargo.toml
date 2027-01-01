@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["gateon-conformance"]
+members = ["gateon", "gateon-conformance", "gateon-proto"]
 
 [workspace.package]
 version = "0.0.0"
@@ -12,6 +12,9 @@ rust-version = "1.94"
 license = "MIT"
 repository = "https://github.com/gsoultan/gateon"
 publish = false
+
+[workspace.dependencies]
+kinetio-http = "0.2.7"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -24,3 +27,12 @@ expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
 string_slice = "deny"
+too_many_lines = "deny"
+
+# The password hash is slow on purpose; unoptimized, a test of sign-in takes
+# ten times as long and proves nothing more.
+[profile.dev.package.blowfish]
+opt-level = 3
+
+[profile.dev.package.bcrypt]
+opt-level = 3

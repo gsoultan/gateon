@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! The management API over HTTP: REST, and the same operations over
+//! Connect, gRPC and gRPC-Web.
+//!
+//! [`Gate`] decides which requests get in at all, [`Api`] binds each
+//! operation once for every protocol, and the other modules are the
+//! operations.
+
+mod accounts;
+mod answer;
+mod api;
+mod caller;
+mod gate;
+mod health;
+mod objects;
+mod sign_in;
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use beerus::{Result, log::Logger};
+
+use crate::config::Management;
+use crate::usecase::Control;
+pub use answer::register;
+use api::Api;
+use gate::Gate;
+
+/// The management plane of one core.
+///
+/// # Errors
+/// When two operations claim one path.
+pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger) -> Result<impl kinetio_http::Service + use<>> {
+    let mut api = Api::new(control.clone(), log.clone());
+    sign_in::bind(&mut api);
+    accounts::bind(&mut api);
+    objects::bind(&mut api);
+    health::bind(&mut api, control);
+    Gate::new(api, control.clone(), management.clone())
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,204 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! The control plane: the configuration, and the accounts once there is a
+//! database to keep them in.
+
+use std::net::IpAddr;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::{Duration, Instant};
+
+use beerus::{Code, Error, Result};
+use gateon_proto::v1;
+
+use super::accounts::Accounts;
+use super::objects::Objects;
+use super::setup::Token;
+use crate::config::{Env, Globals};
+use crate::data::{Db, Place, Records};
+use crate::domain::budget::Budget;
+use crate::domain::token::Session;
+
+/// How often a database that is down is tried again.
+const AGAIN: Duration = Duration::from_secs(5);
+
+/// What every transport of the management API works on. One for the whole
+/// process.
+#[derive(Debug)]
+pub struct Control {
+    pub(super) env: Env,
+    pub(super) globals: Globals,
+    pub(super) standing: RwLock<Standing>,
+    /// When opening the database last failed; held while it is tried.
+    tried: Mutex<Option<Instant>>,
+    /// Held while setup runs, which it does once.
+    pub(super) token: Mutex<Option<Token>>,
+    budget: Budget,
+    pub(super) objects: Objects,
+}
+
+/// Whether there are accounts to sign in to.
+#[derive(Debug)]
+pub(super) enum Standing {
+    /// The database is open.
+    Open(Arc<Accounts>, Records),
+    /// Nobody has set the gateway up.
+    New,
+    /// The configured database could not be opened.
+    Down(String),
+}
+
+fn down(why: &str) -> Error {
+    Error::new(Code::UNAVAILABLE, format!("sign-in is unavailable: {why}"))
+}
+
+impl Control {
+    /// Opens what the configuration names. A database that is down is not an
+    /// error: the gateway goes on carrying traffic, and tries again.
+    ///
+    /// # Errors
+    /// When the configuration cannot be used.
+    pub fn open(env: Env) -> Result<Arc<Self>> {
+        std::fs::create_dir_all(&env.data_dir)?;
+        let globals = Globals::load(&env.global_file, env.encryption_key.as_deref())?;
+        let control = Self {
+            budget: Budget::new(env.sign_ins_per_minute),
+            env,
+            globals,
+            standing: RwLock::new(Standing::New),
+            tried: Mutex::new(None),
+            token: Mutex::new(None),
+            objects: Objects::default(),
+        };
+        let config = control.globals.get();
+        let has_key = config.auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());
+        if control.globals.is_saved() && has_key {
+            control.reopen();
+        }
+        if control.is_setup_required() {
+            let token = Token::issue(control.env.setup_token.as_deref(), &control.env.data_dir)?;
+            *control.token.lock().unwrap_or_else(PoisonError::into_inner) = Some(token);
+        }
+        Ok(Arc::new(control))
+    }
+
+    /// The settings in force.
+    pub fn config(&self) -> Arc<v1::GlobalConfig> {
+        self.globals.get()
+    }
+
+    /// The environment the gateway was started in.
+    pub fn env(&self) -> &Env {
+        &self.env
+    }
+
+    fn reopen(&self) {
+        let config = self.globals.get();
+        let opened = Place::configured(config.auth.as_ref(), &self.env.data_dir)
+            .and_then(|place| Db::open(&place))
+            .and_then(|db| self.stand_in(db, config.auth.as_ref().map_or("", |a| &a.paseto_secret)));
+        self.stand(opened.unwrap_or_else(|e| Standing::Down(e.message)));
+    }
+
+    /// What there is once `db` is open.
+    pub(super) fn stand_in(&self, db: Db, session_key: &str) -> Result<Standing> {
+        let records = Records::new(db.clone());
+        self.objects.load(&records, &self.env)?;
+        Ok(Standing::Open(Arc::new(Accounts::new(db, session_key, self.env.password_checks)?), records))
+    }
+
+    pub(super) fn stand(&self, standing: Standing) {
+        *self.standing.write().unwrap_or_else(PoisonError::into_inner) = standing;
+    }
+
+    /// The accounts, when they can be reached. Blocks when the database was
+    /// down and is tried again.
+    ///
+    /// # Errors
+    /// [`Code::UNAVAILABLE`].
+    pub fn accounts(&self) -> Result<Arc<Accounts>> {
+        if let Some(accounts) = self.accounts_now()? {
+            return Ok(accounts);
+        }
+        {
+            let mut tried = self.tried.lock().unwrap_or_else(PoisonError::into_inner);
+            let is_due = tried.is_none_or(|at| at.elapsed() >= AGAIN);
+            if is_due && self.accounts_now()?.is_none() {
+                self.reopen();
+                *tried = Some(Instant::now());
+            }
+        }
+        match &*self.standing.read().unwrap_or_else(PoisonError::into_inner) {
+            Standing::Open(accounts, _) => Ok(accounts.clone()),
+            Standing::New => Err(down("the gateway has not been set up")),
+            Standing::Down(_) => Err(down("the accounts database cannot be used; the gateway's log says why")),
+        }
+    }
+
+    /// Where the configured objects are written.
+    pub(super) fn records(&self) -> Result<Records> {
+        self.accounts()?;
+        match &*self.standing.read().unwrap_or_else(PoisonError::into_inner) {
+            Standing::Open(_, records) => Ok(records.clone()),
+            _ => Err(down("the database has gone")),
+        }
+    }
+
+    /// What keeps people from signing in, if anything does.
+    pub fn why_degraded(&self) -> Option<String> {
+        match &*self.standing.read().unwrap_or_else(PoisonError::into_inner) {
+            Standing::Down(why) => Some(format!("the accounts database: {why}")),
+            _ => None,
+        }
+    }
+
+    /// The accounts without waiting; `None` when the database was down.
+    fn accounts_now(&self) -> Result<Option<Arc<Accounts>>> {
+        match &*self.standing.read().unwrap_or_else(PoisonError::into_inner) {
+            Standing::Open(accounts, _) => Ok(Some(accounts.clone())),
+            Standing::New => Err(down("the gateway has not been set up")),
+            Standing::Down(_) => Ok(None),
+        }
+    }
+
+    /// Runs `work` where it may block. It runs to its end even when the
+    /// caller has gone.
+    ///
+    /// # Errors
+    /// Those of `work`.
+    pub async fn run<T: Send + 'static>(self: &Arc<Self>, work: impl FnOnce(&Self) -> Result<T> + Send + 'static) -> Result<T> {
+        let control = self.clone();
+        kinetio::spawn_blocking(move || work(&control)).await
+    }
+
+    /// Whose session `token` is.
+    ///
+    /// # Errors
+    /// [`fail::session`](crate::domain::fail::session), or
+    /// [`Code::UNAVAILABLE`].
+    pub async fn authenticate(self: &Arc<Self>, token: &str) -> Result<Session> {
+        if let Some(accounts) = self.accounts_now()? {
+            let (session, is_sure) = accounts.peek(token)?;
+            if is_sure {
+                return Ok(session);
+            }
+            return self.run(move |_| accounts.confirm(&session).map(|()| session)).await;
+        }
+        let token = token.to_owned();
+        self.run(move |control| {
+            let accounts = control.accounts()?;
+            let (session, is_sure) = accounts.peek(&token)?;
+            if is_sure { Ok(session) } else { accounts.confirm(&session).map(|()| session) }
+        })
+        .await
+    }
+
+    /// Spends one of the requests `ip` may send without a session, or says
+    /// how long until there is another.
+    ///
+    /// # Errors
+    /// The wait.
+    pub fn spend(&self, ip: IpAddr) -> Result<(), Duration> {
+        self.budget.take(ip, Instant::now())
+    }
+}

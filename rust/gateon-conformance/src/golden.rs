@@ -49,11 +49,19 @@ impl Records {
         Ok(())
     }
 
-    /// What differs from the recorded truth, one line each.
-    pub fn compare(&self, file: &Path) -> Result<Vec<String>> {
+    /// What differs from the recorded truth, one line each, apart from what
+    /// is meant to.
+    pub fn compare(&self, file: &Path, meant: &Meant) -> Result<Vec<String>> {
         let text = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let want: BTreeMap<String, Value> = serde_json::from_slice(&text)?;
+        let mut want: BTreeMap<String, Value> = serde_json::from_slice(&text)?;
         let mut differences = Vec::new();
+        for (name, answer) in &meant.0 {
+            // A difference that is none any more would hide the next one.
+            match want.insert(name.clone(), answer.clone()) {
+                Some(recorded) if recorded != *answer => {}
+                _ => differences.push(format!("{name}: listed as a difference from the record, and is none")),
+            }
+        }
         for (name, value) in &want {
             match self.0.get(name) {
                 None => differences.push(format!("{name}: recorded, but this run did not produce it")),
@@ -65,6 +73,32 @@ impl Records {
             differences.push(format!("{name}: produced, but never recorded"));
         }
         Ok(differences)
+    }
+}
+
+/// The answers a gateway is meant to give otherwise than the record, each
+/// with the reason.
+#[derive(Default)]
+pub struct Meant(BTreeMap<String, Value>);
+
+impl Meant {
+    /// Reads a suite's part of a file of them.
+    pub fn read(file: &Path, suite: &str) -> Result<Self> {
+        let refused = |why: String| format!("{}: {why}", file.display());
+        let text = fs::read(file).map_err(|e| refused(e.to_string()))?;
+        let mut all: BTreeMap<String, BTreeMap<String, Value>> =
+            serde_json::from_slice(&text).map_err(|e| refused(e.to_string()))?;
+        let mut meant = BTreeMap::new();
+        for (name, change) in all.remove(suite).unwrap_or_default() {
+            let (Some(answer), Some(why)) = (change.get("answer"), change.get("why").and_then(Value::as_str)) else {
+                return Err(refused(format!("{name}: needs an answer and the reason why")).into());
+            };
+            if why.trim().is_empty() {
+                return Err(refused(format!("{name}: the reason is empty")).into());
+            }
+            meant.insert(name, answer.clone());
+        }
+        Ok(Self(meant))
     }
 }
 
@@ -134,12 +168,19 @@ mod tests {
             old.add(name, json!(value))?;
         }
         old.bless(&file)?;
-        assert!(old.compare(&file)?.is_empty());
+        assert!(old.compare(&file, &Meant::default())?.is_empty());
         let mut new = Records::default();
         for (name, value) in [("same", 1), ("changed", 2), ("added", 1)] {
             new.add(name, json!(value))?;
         }
-        assert_eq!(new.compare(&file)?.len(), 3);
+        assert_eq!(new.compare(&file, &Meant::default())?.len(), 3);
+        let meant = dir.path().join("m.json");
+        fs::write(&meant, r#"{"g": {"changed": {"answer": 2, "why": "better"}}, "h": {"same": {"answer": 1, "why": "-"}}}"#)?;
+        assert_eq!(new.compare(&file, &Meant::read(&meant, "g")?)?.len(), 2);
+        // One that the record agrees with is out of date.
+        assert_eq!(old.compare(&file, &Meant::read(&meant, "h")?)?.len(), 1);
+        fs::write(&meant, r#"{"g": {"changed": {"answer": 2}}}"#)?;
+        assert!(Meant::read(&meant, "g").is_err(), "a difference with no reason was taken");
         Ok(())
     }
 }

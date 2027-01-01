@@ -47,6 +47,12 @@ Rules it keeps:
 - **A record is not an endorsement.** Where the Go gateway is wrong, the record
   says what it does, and correcting it changes a line on purpose.
 
+Where the Rust gateway is right and the Go one wrong, the two cannot share a
+record while both are tested. `surface/differences.json` holds the Rust answer
+and the reason, one entry for each such line, and an entry that no longer
+differs fails. At the switch they become the records. `make conformance-rust`
+runs the suites the Rust gateway passes so far, in CI as well.
+
 The Rust gateway goes in the same workspace. It replaces the Go binary when it
 passes every claim, and every record it does not match has been changed
 deliberately.

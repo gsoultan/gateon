@@ -1,0 +1,179 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! The environment the gateway is started in.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use beerus::Result;
+
+use crate::domain::fail::invalid;
+use crate::domain::network::Network;
+
+/// Everything the gateway reads from its environment, read once.
+#[derive(Clone, Debug)]
+pub struct Env {
+    /// Where the gateway keeps what it writes.
+    pub data_dir: PathBuf,
+    /// `global.json`.
+    pub global_file: PathBuf,
+    /// The routes a new database starts with.
+    pub routes_file: PathBuf,
+    /// The TLS options a new database starts with.
+    pub tls_options_file: PathBuf,
+    /// The management port when `global.json` names none.
+    pub port: Option<u16>,
+    /// What the environment says of the management listener.
+    pub management: ManagementEnv,
+    /// The proxies that are believed about who the client is.
+    pub trusted_proxies: Vec<Network>,
+    /// The first-run setup token, instead of a random one.
+    pub setup_token: Option<String>,
+    /// Encrypts the secrets in `global.json`.
+    pub encryption_key: Option<String>,
+    /// Sign-in requests one client may send in a minute.
+    pub sign_ins_per_minute: u32,
+    /// Passwords checked at once.
+    pub password_checks: usize,
+    /// Cores the management plane runs on.
+    pub workers: usize,
+}
+
+/// The environment's word on the management listener, which goes before the
+/// configuration's.
+#[derive(Clone, Debug, Default)]
+pub struct ManagementEnv {
+    /// The address to listen on.
+    pub bind: Option<String>,
+    /// The port to listen on.
+    pub port: Option<u16>,
+    /// The only name the listener answers to.
+    pub host: Option<String>,
+    /// Who may connect, separated by commas.
+    pub allowed_ips: Option<String>,
+    /// Other sites that may send changes, separated by commas.
+    pub origins: Option<String>,
+}
+
+/// The shortest setup token and encryption key an operator may choose.
+const LEAST_SECRET: usize = 16;
+
+impl Env {
+    /// Reads the process's own environment.
+    ///
+    /// # Errors
+    /// Which variable cannot be used, and why: one that is set and not
+    /// understood is not a default.
+    pub fn read() -> Result<Self> {
+        Self::from(&|name| std::env::var_os(name).filter(|v| !v.is_empty()), &|path| Path::new(path).is_dir())
+    }
+
+    fn from(var: &dyn Fn(&str) -> Option<OsString>, is_dir: &dyn Fn(&str) -> bool) -> Result<Self> {
+        let text = |name: &str| match var(name).map(OsString::into_string) {
+            None => Ok(None),
+            Some(Ok(text)) => Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty())),
+            Some(Err(_)) => Err(invalid(format!("{name} is not valid UTF-8"))),
+        };
+        let number = |name: &str, default: usize| match text(name)? {
+            None => Ok(default),
+            Some(text) => text
+                .parse()
+                .ok()
+                .filter(|n| (1..=65_535).contains(n))
+                .ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to 65535"))),
+        };
+        let secret = |name: &str| match text(name)? {
+            Some(text) if text.len() < LEAST_SECRET => Err(invalid(format!("{name} must be at least {LEAST_SECRET} characters"))),
+            other => Ok(other),
+        };
+        let packaged = |path: &str| PathBuf::from(if cfg!(target_os = "linux") && is_dir(path) { path } else { "." });
+        let data_dir = var("GATEON_DATA_DIR").or_else(|| var("GATEON_STATE_DIR"));
+        let data_dir = data_dir.map_or_else(|| packaged("/var/lib/gateon"), PathBuf::from);
+        let config_dir = var("GATEON_CONFIG_DIR").map_or_else(|| packaged("/etc/gateon"), PathBuf::from);
+        let file = |name: &str, usual: &str| {
+            let file = var(name).map_or_else(|| usual.into(), PathBuf::from);
+            // A path with directories of its own is where it says.
+            if file.components().count() > 1 { file } else { config_dir.join(file) }
+        };
+        let port = |name: &str| -> Result<Option<u16>> {
+            Ok(text(name)?.map(|_| number(name, 0)).transpose()?.and_then(|p| u16::try_from(p).ok()))
+        };
+        let management = ManagementEnv {
+            bind: text("GATEON_MANAGEMENT_BIND")?,
+            port: port("GATEON_MANAGEMENT_PORT")?,
+            host: text("GATEON_MANAGEMENT_HOST")?,
+            allowed_ips: text("GATEON_MANAGEMENT_ALLOWED_IPS")?,
+            origins: text("GATEON_CORS_ORIGINS")?,
+        };
+        Ok(Self {
+            global_file: file("GLOBAL_CONFIG_FILE", "global.json"),
+            routes_file: file("ROUTES_FILE", "routes.json"),
+            tls_options_file: file("TLS_OPTIONS_FILE", "tls_options.json"),
+            data_dir,
+            port: port("PORT")?,
+            management,
+            trusted_proxies: networks(text("GATEON_TRUSTED_PROXIES")?)?,
+            setup_token: secret("GATEON_SETUP_TOKEN")?,
+            encryption_key: secret("GATEON_ENCRYPTION_KEY")?,
+            sign_ins_per_minute: u32::try_from(number("GATEON_AUTH_ATTEMPTS_PER_MINUTE", 10)?).unwrap_or(10),
+            password_checks: number("GATEON_AUTH_HASH_CONCURRENCY", (cores() / 2).clamp(1, 4))?,
+            // The dashboard is a few people: the cores are for the traffic.
+            workers: number("GATEON_MANAGEMENT_WORKERS", cores().min(2))?,
+        })
+    }
+}
+
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
+fn networks(list: Option<String>) -> Result<Vec<Network>> {
+    let refused = |p: &str| invalid(format!("GATEON_TRUSTED_PROXIES: {p:?} is not an address or a network"));
+    let list = list.unwrap_or_default();
+    list.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| Network::parse(p).ok_or_else(|| refused(p))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(set: &[(&str, &str)], dirs: &[&str]) -> Result<Env> {
+        let var = |name: &str| set.iter().find(|(n, _)| *n == name).map(|(_, v)| OsString::from(v));
+        Env::from(&var, &|path| dirs.contains(&path))
+    }
+
+    #[test]
+    fn files_are_where_the_environment_or_the_package_puts_them() -> Result<()> {
+        for (set, dirs, data, global) in [
+            (&[][..], &[][..], ".", "./global.json"),
+            (&[("GATEON_DATA_DIR", "/d")], &["/var/lib/gateon"], "/d", "./global.json"),
+            (&[("GATEON_CONFIG_DIR", "/c"), ("GLOBAL_CONFIG_FILE", "g.json")], &[], ".", "/c/g.json"),
+            (&[("GLOBAL_CONFIG_FILE", "/x/g.json")], &[], ".", "/x/g.json"),
+        ] {
+            let env = env(set, dirs)?;
+            assert_eq!((env.data_dir, env.global_file), (data.into(), global.into()), "{set:?}");
+        }
+        if cfg!(target_os = "linux") {
+            let env = env(&[], &["/var/lib/gateon", "/etc/gateon"])?;
+            assert_eq!((env.data_dir, env.global_file), ("/var/lib/gateon".into(), "/etc/gateon/global.json".into()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn what_is_set_and_not_understood_is_refused() {
+        for (name, value) in [
+            ("PORT", "http"),
+            ("PORT", "70000"),
+            ("GATEON_MANAGEMENT_PORT", "0"),
+            ("GATEON_TRUSTED_PROXIES", "10.0.0.0/8, lb.internal"),
+            ("GATEON_SETUP_TOKEN", "short"),
+            ("GATEON_ENCRYPTION_KEY", "short"),
+            ("GATEON_AUTH_ATTEMPTS_PER_MINUTE", "0"),
+        ] {
+            let refusal = env(&[(name, value)], &[]).err().map(|e| e.message).unwrap_or_default();
+            assert!(refusal.contains(name), "{name}={value}: {refusal}");
+        }
+    }
+}

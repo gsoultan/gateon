@@ -1,0 +1,8 @@
+{
+  "sign-in": {
+    "accounts: the last administrator deleted": {
+      "why": "With the last administrator gone nobody could manage accounts again. The Go gateway deleted it; the Rust one refuses.",
+      "answer": {"answer":{"body":{"error":"string","message":"string","request_id":"string"},"status":409,"type":"application/json"},"text":"{\"error\":\"this is the last administrator: make another account an administrator first\",\"message\":\"this is the last administrator: make another account an administrator first\",\"request_id\":\"<varies>\"}\n"}
+    }
+  }
+}

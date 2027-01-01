@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "gateon-proto"
+description = "Gateon's API types, generated from proto/gateon/v1, and the JSON the dashboard reads."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kinetio-http = { workspace = true }
+
+[build-dependencies]
+kinetio-http-build = "0.2.7"
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
