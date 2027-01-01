@@ -1,0 +1,128 @@
+{
+  "plain": {"requests": [
+    {"name": "get"},
+    {"name": "query is passed on as sent", "path": "?a=1&b=%20x+y&a=2"},
+    {"name": "escapes are passed on as sent", "path": "/a%2Fb%20c/%C3%A9"},
+    {"name": "post a form", "method": "POST", "headers": {"Content-Type": "application/x-www-form-urlencoded"}, "body": "a=1&b=2"},
+    {"name": "put", "method": "PUT", "body": "x"},
+    {"name": "patch", "method": "PATCH", "body": "x"},
+    {"name": "delete", "method": "DELETE"},
+    {"name": "head", "method": "HEAD"},
+    {"name": "options", "method": "OPTIONS"},
+    {"name": "an unknown method", "method": "PURGE"},
+    {"name": "trace", "method": "TRACE"},
+    {"name": "hop-by-hop headers stop here", "headers": {"Connection": "close, X-Hop", "X-Hop": "1", "Keep-Alive": "timeout=5", "TE": "trailers", "Proxy-Authorization": "Basic eDp5", "Proxy-Connection": "close", "Upgrade-Insecure-Requests": "1"}},
+    {"name": "forwarding headers of a client", "headers": {"X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "https", "X-Forwarded-Port": "444", "Forwarded": "for=1.2.3.4", "X-Real-IP": "1.2.3.4", "Via": "1.1 other"}},
+    {"name": "addresses only a CDN may state", "headers": {"CF-Connecting-IP": "127.0.0.1", "True-Client-IP": "127.0.0.1", "X-Client-IP": "127.0.0.1"}},
+    {"name": "a dashboard session is withheld from the backend", "headers": {"Cookie": "a=1; gateon_session=v4.local.x; b=2"}},
+    {"name": "an application's own credentials reach it", "headers": {"Cookie": "sid=1", "Authorization": "Bearer abc"}},
+    {"name": "repeated response headers and the server's name", "path": "/set-cookie"},
+    {"name": "a backend's 404", "path": "/status-404"},
+    {"name": "a backend's 500", "path": "/status-500"},
+    {"name": "a backend's 204", "path": "/status-204"},
+    {"name": "a backend's 304", "path": "/status-304"},
+    {"name": "a backend's redirect", "path": "/status-302"},
+    {"name": "a large answer", "path": "/big"},
+    {"name": "a client's request id", "headers": {"X-Request-ID": "client-chosen-1"}},
+    {"name": "a client's trace", "headers": {"Traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"}}
+  ]},
+  "headers": {"type": "headers", "config": {"set_request_X-Env": "prod", "add_request_X-Tag": "two", "del_request_X-Secret": "", "set_response_Referrer-Policy": "no-referrer", "add_response_X-Extra": "1", "del_response_X-Powered-By": "", "del_response_Server": "", "sts_seconds": "3600", "sts_include_subdomains": "true"}, "requests": [
+    {"name": "both directions", "path": "/set-cookie", "headers": {"X-Env": "client", "X-Tag": "one", "X-Secret": "s"}},
+    {"name": "transport security behind a TLS-terminating proxy", "headers": {"X-Forwarded-Proto": "https"}}
+  ]},
+  "headers-forced": {"type": "headers", "config": {"sts_seconds": "60", "force_sts_header": "true", "sts_preload": "true"}, "requests": [{"name": "transport security over plaintext"}]},
+  "addprefix": {"type": "addprefix", "config": {"prefix": "/inner"}, "requests": [{"name": "a path", "path": "/x?q=1"}, {"name": "an escaped path", "path": "/a%2Fb"}]},
+  "stripprefix": {"type": "stripprefix", "config": {"prefixes": "/other, /stripprefix"}, "requests": [{"name": "a path", "path": "/x?q=1"}, {"name": "nothing left"}, {"name": "an escaped path", "path": "/a%2Fb"}, {"name": "a longer word is another path", "path": "ed/x"}]},
+  "stripprefixregex": {"type": "stripprefixregex", "config": {"regex": "^/stripprefixregex/v[0-9]+"}, "requests": [{"name": "a match", "path": "/v12/x"}, {"name": "no match", "path": "/vx/x"}]},
+  "replacepath": {"type": "replacepath", "config": {"path": "/fixed"}, "requests": [{"name": "a path", "path": "/x?q=1"}]},
+  "replacepathregex": {"type": "replacepathregex", "config": {"pattern": "^/replacepathregex/(\\w+)/(\\w+)", "replacement": "/$2/$1"}, "requests": [{"name": "a match", "path": "/a/b/c?q=1"}, {"name": "no match", "path": "/a"}]},
+  "rewrite": {"type": "rewrite", "config": {"pattern": "^/rewrite/(.*)", "replacement": "/r/$1", "query_added": "yes"}, "requests": [{"name": "path and query", "path": "/x?q=1"}, {"name": "a query of the same name", "path": "/x?added=no"}]},
+  "cors": {"type": "cors", "config": {"allowed_origins": "https://app.example", "allowed_methods": "GET,PUT", "allowed_headers": "X-Token", "exposed_headers": "X-Origin", "allow_credentials": "true", "max_age": "600"}, "requests": [
+    {"name": "an allowed origin", "headers": {"Origin": "https://app.example"}},
+    {"name": "another origin", "headers": {"Origin": "https://evil.example"}},
+    {"name": "no origin"},
+    {"name": "a preflight", "method": "OPTIONS", "headers": {"Origin": "https://app.example", "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "x-token"}},
+    {"name": "a preflight for another method", "method": "OPTIONS", "headers": {"Origin": "https://app.example", "Access-Control-Request-Method": "DELETE"}},
+    {"name": "a preflight for another header", "method": "OPTIONS", "headers": {"Origin": "https://app.example", "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "x-other"}},
+    {"name": "a preflight from another origin", "method": "OPTIONS", "headers": {"Origin": "https://evil.example", "Access-Control-Request-Method": "PUT"}}
+  ]},
+  "cors-permissive": {"type": "cors", "config": {"preset": "permissive"}, "requests": [{"name": "any origin", "headers": {"Origin": "https://any.example"}}, {"name": "a preflight", "method": "OPTIONS", "headers": {"Origin": "https://any.example", "Access-Control-Request-Method": "DELETE"}}]},
+  "cors-restricted": {"type": "cors", "config": {"preset": "restricted"}, "requests": [{"name": "any origin", "headers": {"Origin": "https://any.example"}}, {"name": "a preflight", "method": "OPTIONS", "headers": {"Origin": "https://any.example", "Access-Control-Request-Method": "GET"}}]},
+  "ipfilter-deny": {"type": "ipfilter", "config": {"deny_list": "192.0.2.0/24, 2001:db8::/32"}, "requests": [
+    {"name": "a denied address", "client": "192.0.2.7"}, {"name": "a denied IPv6 address", "client": "2001:db8::7"}, {"name": "a denied address mapped into IPv6", "client": "::ffff:192.0.2.7"}, {"name": "another address", "client": "198.51.7.1"},
+    {"name": "a preflight is not exempt", "client": "192.0.2.7", "method": "OPTIONS", "headers": {"Origin": "https://a.example", "Access-Control-Request-Method": "GET"}},
+    {"name": "a forged hop in front changes nothing", "client": "198.51.9.1, 192.0.2.7"}
+  ]},
+  "ipfilter-allow": {"type": "ipfilter", "config": {"allow_list": "203.0.113.0/24"}, "requests": [{"name": "an allowed address", "client": "203.0.113.7"}, {"name": "another address", "client": "198.51.8.1"}]},
+  "ratelimit": {"type": "ratelimit", "config": {"requests_per_minute": "1", "burst": "2"}, "requests": [
+    {"name": "past the burst", "client": "198.51.20.1", "times": 4}, {"name": "another client is unaffected", "client": "198.51.21.1"},
+    {"name": "a preflight is not exempt", "client": "198.51.20.1", "method": "OPTIONS", "headers": {"Origin": "https://a.example", "Access-Control-Request-Method": "GET"}}
+  ]},
+  "auth-basic": {"type": "auth", "config": {"type": "basic", "username": "ann", "password": "s3cret", "realm": "Area"}, "requests": [
+    {"name": "no credentials"}, {"name": "right", "headers": {"Authorization": "Basic YW5uOnMzY3JldA=="}}, {"name": "wrong password", "headers": {"Authorization": "Basic YW5uOng="}}, {"name": "malformed", "headers": {"Authorization": "Basic !!"}}, {"name": "another scheme", "headers": {"Authorization": "Bearer x"}},
+    {"name": "a forged identity is removed", "headers": {"Authorization": "Basic YW5uOnMzY3JldA==", "X-User": "root", "X-Auth-User": "root", "X-Forwarded-User": "root"}}
+  ]},
+  "auth-apikey": {"type": "auth", "config": {"type": "apikey", "key_k-123456": "ann", "header": "X-Key", "query_param": "key"}, "requests": [
+    {"name": "no key"}, {"name": "in the header", "headers": {"X-Key": "k-123456"}}, {"name": "in the query", "path": "?key=k-123456&a=1"}, {"name": "wrong", "headers": {"X-Key": "k-1"}}, {"name": "the key's name is not the key", "headers": {"X-Key": "ann"}}
+  ]},
+  "auth-jwt": {"type": "auth", "config": {"type": "jwt", "secret": "0123456789abcdef0123456789abcdef", "issuer": "https://id.example", "audience": "api"}, "requests": [
+    {"name": "no token"}, {"name": "right", "jwt": {"iss": "https://id.example", "aud": "api", "sub": "ann", "exp": 4102444800}},
+    {"name": "expired", "jwt": {"iss": "https://id.example", "aud": "api", "sub": "ann", "exp": 1000000000}}, {"name": "no expiry", "jwt": {"iss": "https://id.example", "aud": "api", "sub": "ann"}},
+    {"name": "not yet valid", "jwt": {"iss": "https://id.example", "aud": "api", "sub": "ann", "exp": 4102444800, "nbf": 4102444000}},
+    {"name": "another issuer", "jwt": {"iss": "https://evil.example", "aud": "api", "sub": "ann", "exp": 4102444800}}, {"name": "another audience", "jwt": {"iss": "https://id.example", "aud": "web", "sub": "ann", "exp": 4102444800}},
+    {"name": "an unsigned token", "headers": {"Authorization": "Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2lkLmV4YW1wbGUiLCJhdWQiOiJhcGkiLCJzdWIiOiJhbm4iLCJleHAiOjQxMDI0NDQ4MDB9."}},
+    {"name": "garbage", "headers": {"Authorization": "Bearer a.b.c"}}
+  ]},
+  "auth-jwt-roles": {"type": "auth", "config": {"type": "jwt", "secret": "0123456789abcdef0123456789abcdef", "allow_any_audience": "true", "required_roles": "admin", "required_scopes": "read"}, "requests": [
+    {"name": "the role and the scope", "jwt": {"sub": "ann", "roles": ["admin"], "scope": "read write", "exp": 4102444800}}, {"name": "another role", "jwt": {"sub": "ann", "roles": ["user"], "scope": "read", "exp": 4102444800}}, {"name": "another scope", "jwt": {"sub": "ann", "roles": ["admin"], "scope": "write", "exp": 4102444800}}
+  ]},
+  "hmac": {"type": "hmac", "config": {"secret": "sign-me", "header": "X-Sig"}, "requests": [
+    {"name": "no signature", "method": "POST", "body": "payload"}, {"name": "right", "method": "POST", "body": "payload", "hmac": "sign-me"}, {"name": "another key", "method": "POST", "body": "payload", "hmac": "other"}, {"name": "a read without one"}
+  ]},
+  "forwardauth": {"type": "forwardauth", "config": {"address": "http://127.0.0.1:{auth}/allow", "auth_response_headers": "X-Origin"}, "requests": [{"name": "allowed", "headers": {"X-Origin": "forged"}}]},
+  "forwardauth-deny": {"type": "forwardauth", "config": {"address": "http://127.0.0.1:{auth}/status-401"}, "requests": [{"name": "refused"}]},
+  "forwardauth-down": {"type": "forwardauth", "config": {"address": "http://127.0.0.1:{closed}/"}, "requests": [{"name": "nobody to ask"}]},
+  "buffering": {"type": "buffering", "config": {"max_request_body_bytes": "10"}, "requests": [{"name": "at the limit", "method": "POST", "body": "0123456789"}, {"name": "over it", "method": "POST", "body": "0123456789a"}, {"name": "over it in chunks", "method": "POST", "body": "0123456789a", "chunked": true}]},
+  "compress": {"type": "compress", "config": {"algorithm": "gzip"}, "requests": [
+    {"name": "a large answer", "path": "/big", "headers": {"Accept-Encoding": "gzip"}}, {"name": "a small answer", "headers": {"Accept-Encoding": "gzip"}}, {"name": "a client that cannot", "path": "/big"}, {"name": "a client that refuses", "path": "/big", "headers": {"Accept-Encoding": "gzip;q=0"}}, {"name": "a head", "method": "HEAD", "path": "/big", "headers": {"Accept-Encoding": "gzip"}, "unsteady": "Content-Length"}
+  ]},
+  "compress-auto": {"type": "compress", "config": {}, "requests": [{"name": "a browser", "path": "/big", "headers": {"Accept-Encoding": "gzip, deflate, br, zstd"}}]},
+  "errors": {"type": "errors", "config": {"status_codes": "500, 404", "page_500": "<h1>Sorry</h1>"}, "requests": [{"name": "a page of its own", "path": "/status-500"}, {"name": "listed without a page", "path": "/status-404"}, {"name": "not listed", "path": "/status-403"}, {"name": "a success"}]},
+  "retry": {"type": "retry", "config": {"attempts": "3"}, "requests": [{"name": "a backend's 503", "path": "/status-503"}, {"name": "a write", "method": "POST", "path": "/status-503", "body": "x"}]},
+  "cache": {"type": "cache", "config": {"ttl_seconds": "60"}, "requests": [
+    {"name": "a second read", "path": "/one", "times": 2}, {"name": "another query", "path": "/one?x=1"}, {"name": "a write is not stored", "method": "POST", "path": "/one", "body": "x", "times": 2},
+    {"name": "credentials are not shared", "path": "/two", "headers": {"Authorization": "Bearer a"}, "times": 2}, {"name": "a cookie is not shared", "path": "/three", "headers": {"Cookie": "sid=1"}, "times": 2}, {"name": "an answer that sets a cookie", "path": "/set-cookie", "times": 2}, {"name": "a client that wants a fresh one", "path": "/one", "headers": {"Cache-Control": "no-cache"}}
+  ]},
+  "inflightreq": {"type": "inflightreq", "config": {"amount": "5"}, "requests": [{"name": "under the limit", "times": 2}]},
+  "request_id": {"type": "request_id", "config": {}, "requests": [{"name": "none given"}, {"name": "one given", "headers": {"X-Request-ID": "client-chosen-1"}}]},
+  "security_headers": {"type": "security_headers", "config": {"preset": "strict"}, "requests": [{"name": "strict"}]},
+  "security_headers-default": {"type": "security_headers", "config": {}, "requests": [{"name": "default"}]},
+  "transform": {"type": "transform", "config": {"request_search": "cat", "request_replace": "horse", "response_search": "horse", "response_replace": "cow", "content_type": "application/json"}, "requests": [{"name": "both directions", "method": "POST", "headers": {"Content-Type": "application/json"}, "body": "{\"a\":\"cat\"}"}, {"name": "another type", "method": "POST", "headers": {"Content-Type": "text/plain"}, "body": "cat"}]},
+  "policy": {"type": "policy", "config": {"rule_reads": "request.method == 'GET'", "message_reads": "reads only"}, "requests": [{"name": "holds"}, {"name": "does not", "method": "POST", "body": "x"}, {"name": "a preflight is not exempt", "method": "OPTIONS", "headers": {"Origin": "https://a.example", "Access-Control-Request-Method": "GET"}}]},
+  "schema_validation": {"type": "schema_validation", "config": {"schema": "{\"type\":\"object\",\"required\":[\"id\"],\"properties\":{\"id\":{\"type\":\"integer\"}}}"}, "requests": [
+    {"name": "fits", "method": "POST", "headers": {"Content-Type": "application/json"}, "body": "{\"id\":1}"}, {"name": "does not", "method": "POST", "headers": {"Content-Type": "application/json"}, "body": "{\"id\":\"x\"}"}, {"name": "not JSON", "method": "POST", "headers": {"Content-Type": "application/json"}, "body": "{"}, {"name": "another type", "method": "POST", "headers": {"Content-Type": "text/plain"}, "body": "x"}
+  ]},
+  "graphql_firewall": {"type": "graphql_firewall", "config": {"max_depth": "3"}, "requests": [
+    {"name": "shallow", "method": "POST", "headers": {"Content-Type": "application/json"}, "body": "{\"query\":\"{a{b}}\"}"}, {"name": "deep", "method": "POST", "headers": {"Content-Type": "application/json"}, "body": "{\"query\":\"{a{b{c{d{e}}}}}\"}"}, {"name": "introspection", "method": "POST", "headers": {"Content-Type": "application/json"}, "body": "{\"query\":\"{__schema{types{name}}}\"}"}, {"name": "deep through a fragment", "method": "POST", "headers": {"Content-Type": "application/json"}, "body": "{\"query\":\"{a{...F}} fragment F on A{b{c{d{e}}}}\"}"}, {"name": "deep in the query string", "path": "?query=%7Ba%7Bb%7Bc%7Bd%7Be%7D%7D%7D%7D%7D"}
+  ]},
+  "file_security": {"type": "file_security", "config": {"max_file_size": "64", "blocked_mime_types": "application/x-msdownload"}, "requests": [
+    {"name": "a small text file", "method": "POST", "headers": {"Content-Type": "multipart/form-data; boundary=b"}, "body": "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n"},
+    {"name": "too large", "method": "POST", "headers": {"Content-Type": "multipart/form-data; boundary=b"}, "body": "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\n0123456789012345678901234567890123456789012345678901234567890123456789\r\n--b--\r\n"},
+    {"name": "a blocked type", "method": "POST", "headers": {"Content-Type": "multipart/form-data; boundary=b"}, "body": "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.exe\"\r\nContent-Type: application/x-msdownload\r\n\r\nMZ\u0000\u0000\r\n--b--\r\n"}
+  ]},
+  "honeypot": {"type": "honeypot", "config": {"paths": "/honeypot/trap"}, "requests": [{"name": "another path", "path": "/x", "client": "198.51.30.1"}, {"name": "the trap", "path": "/trap", "client": "198.51.31.1"}, {"name": "after the trap", "path": "/x", "client": "198.51.31.1"}]},
+  "xfcc": {"type": "xfcc", "config": {"forward_subject": "true"}, "requests": [{"name": "a forged certificate header is removed", "headers": {"X-Forwarded-Client-Cert": "Subject=\"CN=admin\""}}]},
+  "grpcweb": {"type": "grpcweb", "config": {"allowed_origins": "https://app.example"}, "requests": [{"name": "an ordinary request", "headers": {"Origin": "https://app.example"}}, {"name": "a preflight", "method": "OPTIONS", "headers": {"Origin": "https://app.example", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "x-grpc-web"}}]},
+  "circuit_breaker": {"type": "circuit_breaker", "config": {"error_threshold": "0.5", "min_requests": "2", "window_size": "60s", "sleep_window": "60s"}, "requests": [{"name": "opens after failures", "path": "/status-500", "times": 4}]},
+  "tarpit": {"type": "tarpit", "config": {"base_delay": "10ms", "max_delay": "20ms", "threshold": "90"}, "requests": [{"name": "an ordinary client"}]},
+  "entropy": {"type": "entropy", "config": {}, "requests": [{"name": "ordinary text", "method": "POST", "body": "hello world, this is ordinary text"}]},
+  "sqli_recognition": {"type": "sqli_recognition", "config": {}, "requests": [{"name": "ordinary", "path": "?q=select+a+plan"}, {"name": "an attack", "path": "?q=1%27+OR+%271%27%3D%271+UNION+SELECT+password+FROM+users--"}]},
+  "xss_recognition": {"type": "xss_recognition", "config": {}, "requests": [{"name": "ordinary", "path": "?q=a+%3C+b"}, {"name": "an attack", "path": "?q=%3Cscript%3Ealert(1)%3C/script%3E"}]},
+  "threat_recognition": {"type": "threat_recognition", "config": {}, "requests": [{"name": "ordinary"}, {"name": "an attack", "path": "?q=../../../../etc/passwd"}]},
+  "pow": {"type": "pow", "config": {"difficulty": "1", "threshold": "20", "secret": "s"}, "requests": [{"name": "an ordinary client"}]},
+  "deception": {"type": "deception", "config": {"honeypot_paths": "/deception/trap", "inject_invisible_links": "false"}, "requests": [{"name": "another path", "client": "198.51.32.1"}, {"name": "the trap", "path": "/trap", "client": "198.51.33.1"}]},
+  "forwardedheaders": {"type": "forwardedheaders", "config": {"proto": "https"}, "requests": [{"name": "a fixed scheme"}]},
+  "accesslog": {"type": "accesslog", "config": {"route": "view"}, "requests": [{"name": "passes through"}]},
+  "metrics": {"type": "metrics", "config": {"route": "view"}, "requests": [{"name": "passes through"}]},
+  "refused": {"type": "ratelimit", "config": {"requests_per_minute": "many"}, "requests": [{"name": "a route whose middleware cannot be built"}]}
+}

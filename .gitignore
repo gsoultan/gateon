@@ -24,6 +24,8 @@ entrypoints.json
 services.json
 routes.json
 middlewares.json
+# The state file a run leaves behind, not the conformance suite's own.
+!/rust/gateon-conformance/*/middlewares.json
 tls_options.json
 .env
 .env.local

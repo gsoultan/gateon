@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "gateon-conformance"
+description = "Drives a running Gateon binary, in any language, and holds it to the recorded behaviour."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# A test tool, never part of the gateway. Its HTTP client is its own, so a bug
+# in the crates Gateon is rebuilt on cannot hide from the suite that judges them.
+[dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+
+[lints]
+workspace = true

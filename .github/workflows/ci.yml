@@ -243,6 +243,24 @@ jobs:
           GATEON_TEST_POSTGRES_DSN: postgres://gateon:gateon@localhost:5432/gateon_test?sslmode=disable
         run: make check-compat
 
+      # What a client sees of this build: every management route and call for
+      # every role, every middleware, the WAF's verdicts, and malformed
+      # requests byte for byte, over the network against the real process. The
+      # Rust gateway has to pass the same records (ADR 0116). In `build`
+      # because that check is already required.
+      - name: Install Rust
+        env:
+          RUST_VERSION: "1.100.1"
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
+
+      - name: The conformance suite is sound
+        run: make rust
+
+      - name: This build answers what is recorded
+        run: make conformance
+
       # check-coverage leaves cmd/gateon out (see the Makefile for the
       # toolchain reason), so it still needs its own race run.
       - name: Test cmd/gateon (race, shuffled)

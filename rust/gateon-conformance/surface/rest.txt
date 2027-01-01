@@ -1,0 +1,134 @@
+# Every management route, one per line: METHOD PATH [flag]
+#
+# A route without a flag is called as each role with an empty JSON object.
+#   stream  answers for as long as it is open: only the head is read
+#   public  answers before sign-in, from a budget each client address has, so
+#           every call comes from an address of its own
+#   outward calls out for anyone who may read, so only a stranger calls it
+#   host    acts on the machine or calls out when it is allowed, so only the
+#           callers it must refuse call it
+#   grows   counts what is going on, so its lists and numbers are left out
+#   apart   ends the session or replaces the configuration it is called on, so
+#           a claim covers it instead
+POST /v1/AnalyzeConfig
+POST /v1/AnalyzeLogs
+POST /v1/ai-advisory/test host
+GET /v1/api-tokens
+POST /v1/api-tokens
+DELETE /v1/api-tokens/{id}
+GET /v1/audit/archives
+GET /v1/audit/archives/{filename}
+GET /v1/audit/logs
+GET /v1/audit/logs/watch stream
+GET /v1/audit/verify
+POST /v1/auth/2fa/enroll public
+POST /v1/auth/2fa/setup public
+POST /v1/auth/2fa/verify public
+GET /v1/certs
+GET /v1/certs/builtin
+GET /v1/certs/managed
+POST /v1/certs/paste
+POST /v1/certs/upload
+GET /v1/cloudflare-ips outward
+POST /v1/cloudflare/test host
+PUT /v1/config apart
+GET /v1/config/export
+POST /v1/config/import apart
+POST /v1/config/validate
+GET /v1/diag/agg-stats
+GET /v1/diag/circuit-breaker/events
+GET /v1/diag/limit-stats
+GET /v1/diag/metrics grows
+GET /v1/diag/metrics/watch stream
+GET /v1/diag/path-stats
+GET /v1/diag/security-threats grows
+GET /v1/diag/security-threats/watch stream
+GET /v1/diag/security-threats/{id...}
+GET /v1/diag/sys
+POST /v1/diag/test-target
+GET /v1/diagnostics
+POST /v1/diagnostics/cors-validator
+POST /v1/diagnostics/mitigate
+POST /v1/diagnostics/recommendation
+POST /v1/diagnostics/remove-mitigation
+POST /v1/diagnostics/traceroute outward
+GET /v1/diagnostics/watch stream
+POST /v1/discover/grpc
+GET /v1/entryPoints
+PUT /v1/entryPoints
+DELETE /v1/entryPoints/{id}
+GET /v1/entrypoints
+GET /v1/geoip/status
+POST /v1/geoip/update host
+POST /v1/geoip/upload
+GET /v1/global
+POST /v1/global
+PUT /v1/global
+POST /v1/login public
+POST /v1/logout apart
+GET /v1/logs
+GET /v1/me
+GET /v1/middlewares
+PUT /v1/middlewares
+GET /v1/middlewares/presets
+DELETE /v1/middlewares/{id}
+GET /v1/middlewares/{id}/routes
+GET /v1/openapi.json
+POST /v1/publish
+POST /v1/publish/plan
+GET /v1/routes
+PUT /v1/routes
+GET /v1/routes/problems
+GET /v1/routes/stats
+DELETE /v1/routes/{id}
+GET /v1/routes/{id}/stats
+POST /v1/security/clamav/install host
+POST /v1/security/clamav/scan host
+GET /v1/security/clamav/scan-status
+POST /v1/security/clamav/uninstall host
+GET /v1/security/incidents
+GET /v1/security/posture
+GET /v1/security/reputations
+GET /v1/services
+PUT /v1/services
+POST /v1/services/canary
+DELETE /v1/services/{id}
+GET /v1/services/{id}/certificates
+POST /v1/services/{id}/certificates
+DELETE /v1/services/{id}/certificates/{serial}
+PUT /v1/services/{id}/mtls
+POST /v1/setup public
+GET /v1/setup/required public
+POST /v1/setup/test-db public
+GET /v1/status
+GET /v1/status/watch stream
+GET /v1/system/interfaces
+GET /v1/tls-options
+PUT /v1/tls-options
+DELETE /v1/tls-options/{id}
+GET /v1/traces
+GET /v1/traces/archives/{name}
+GET /v1/traces/detail
+POST /v1/update/check host
+POST /v1/update/install host
+POST /v1/update/rollback host
+GET /v1/update/status
+GET /v1/users
+PUT /v1/users
+POST /v1/users/password
+DELETE /v1/users/{id}
+POST /v1/users/{id}/2fa/reset
+GET /v1/waf/advisory
+GET /v1/waf/corpus
+GET /v1/waf/effective
+GET /v1/waf/rules
+POST /v1/waf/rules
+PUT /v1/waf/rules
+GET /v1/waf/rules/builtin
+DELETE /v1/waf/rules/{id}
+GET /v1/waf/schema-drafts
+DELETE /v1/waf/schema-drafts/{route}
+GET /v1/watch stream
+GET /healthz
+GET /readyz
+GET /metrics

@@ -50,6 +50,19 @@ updates:
       ui-minor-and-patch:
         update-types: [minor, patch]
 
+  # The conformance suite, and the Rust gateway as it is written (ADR 0116).
+  - package-ecosystem: cargo
+    directory: /rust
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+
   # Workflow actions run with repository access, so a stale one is a supply-chain
   # exposure of its own; this keeps the pinned versions moving deliberately.
   - package-ecosystem: github-actions
