@@ -566,6 +566,7 @@ dependencies = [
 name = "gateon"
 version = "0.0.0"
 dependencies = [
+ "aho-corasick",
  "aws-lc-rs",
  "bcrypt",
  "beerus",
@@ -580,6 +581,7 @@ dependencies = [
  "kinetio-http-core",
  "kinetio-http-service",
  "kinetio-http-tls",
+ "memchr",
  "nix",
  "pasetors",
  "qrcode",

@@ -10,6 +10,7 @@ use gateon_proto::json::read_members;
 
 use super::super::fail::invalid;
 use super::super::network::Network;
+use super::super::trap::{Decoys, USUAL, hidden};
 use super::Needs;
 use super::fields::{Fields, Secret, is_token};
 
@@ -412,9 +413,7 @@ pub struct Schema {
 
 pub fn schema(f: &Fields<'_>) -> Result<Schema> {
     let text = f.exactly("schema").ok_or_else(|| invalid("schema: the JSON Schema a body has to match"))?;
-    if !gateon_proto::json::is_json(text.as_bytes()) {
-        return Err(f.refuse("schema", "is no JSON"));
-    }
+    super::super::schema::read(&text)?;
     Ok(Schema { text, largest: f.number("max_body_bytes", 1..=1 << 30)? })
 }
 
@@ -430,25 +429,10 @@ fn paths(f: &Fields<'_>, name: &str) -> Result<Vec<String>> {
 /// `honeypot`: paths nobody has business with.
 pub fn honeypot(f: &Fields<'_>) -> Result<Vec<String>> {
     let found = paths(f, "paths")?;
-    let usual = ["/.env", "/.git", "/config.php", "/backup.sql", "/.aws", "/.ssh"];
-    Ok(if found.is_empty() { usual.map(str::to_owned).into() } else { found })
+    Ok(if found.is_empty() { USUAL.map(str::to_owned).into() } else { found })
 }
 
 /// `deception`.
-#[derive(Clone, Debug)]
-pub struct Decoys {
-    /// Paths nobody has business with.
-    pub traps: Vec<String>,
-    /// Links nobody sees, put in pages.
-    pub links: Option<Vec<String>>,
-    /// Fields of forms nobody sees.
-    pub fields: Vec<String>,
-    /// Whether who falls for one gets nonsense.
-    pub is_teasing: bool,
-    /// A header with a token that only a thief would use.
-    pub canary: Option<(String, String)>,
-}
-
 pub fn decoys(f: &Fields<'_>) -> Result<Decoys> {
     // Two of them had other names before.
     let either = |name: &str, old: &str| {
@@ -460,10 +444,13 @@ pub fn decoys(f: &Fields<'_>) -> Result<Decoys> {
     if header.is_empty() != token.is_empty() || (!header.is_empty() && !is_token(header)) {
         return Err(invalid("canary_header and canary_token: the name of a header and its value, or neither"));
     }
+    let forms = paths(f, "honey_forms")?;
+    let shown = if f.flag("inject_invisible_links", true)? { &links[..] } else { &[] };
     Ok(Decoys {
         traps: either("honeypot_paths", "paths")?,
-        links: f.flag("inject_invisible_links", true)?.then_some(links),
-        fields: f.list("honey_forms"),
+        lure: hidden(shown, &forms),
+        links,
+        forms,
         is_teasing: f.flag("enable_troll_response", false)?,
         canary: Some((header.to_owned(), token.to_owned())).filter(|(header, _)| !header.is_empty()),
     })
@@ -478,6 +465,14 @@ pub struct Tarpit {
     pub longest: Duration,
     /// The threat score it begins at.
     pub score: f64,
+}
+
+impl Tarpit {
+    /// How long a client with such a score waits, if it does.
+    pub fn wait_of(&self, threat: f64) -> Option<Duration> {
+        let times = if self.score > 0.0 { threat / self.score } else { 1.0 };
+        (threat > 0.0 && threat >= self.score).then(|| self.wait.mul_f64(times.clamp(1.0, 1000.0)).min(self.longest))
+    }
 }
 
 pub fn tarpit(f: &Fields<'_>) -> Result<Tarpit> {

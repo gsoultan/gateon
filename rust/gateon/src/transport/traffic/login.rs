@@ -31,7 +31,7 @@ fn is_here(path: &str) -> bool {
 }
 
 impl Passage<'_> {
-    fn cookie(&self, said: Said, name: &str, value: &str, seconds: i64) -> Said {
+    pub(super) fn cookie(&self, said: Said, name: &str, value: &str, seconds: i64) -> Said {
         let secure = if self.draft.is_secure { "; Secure" } else { "" };
         said.with("Set-Cookie", format!("{name}={value}; Path=/; Max-Age={seconds}; HttpOnly{secure}; SameSite=Lax"))
     }

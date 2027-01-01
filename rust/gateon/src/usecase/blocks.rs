@@ -78,7 +78,7 @@ impl Control {
     }
 
     /// Whether requests from `ip` are carried whatever the blocks say.
-    fn why_never_blocked(&self, ip: IpAddr) -> Option<&'static str> {
+    pub(super) fn why_never_blocked(&self, ip: IpAddr) -> Option<&'static str> {
         if ip.to_canonical().is_loopback() {
             return Some("is this host itself, and everybody behind a proxy on it that does not say who they are");
         }
@@ -142,7 +142,9 @@ impl Control {
         let mut is_lifted = false;
         for name in named.into_iter().filter(|name| !name.is_empty()) {
             is_lifted |= match Source::parse(name) {
-                Some(source) => blocks.lift(&source.key(), now())?,
+                // A trap turns people away as well, and nothing else lets
+                // them back in before their time.
+                Some(source) => blocks.lift(&source.key(), now())? | name.parse().is_ok_and(|ip| self.forgive(ip)),
                 None => blocks.lift_class(&class(name), now())?,
             };
         }

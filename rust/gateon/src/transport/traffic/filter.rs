@@ -103,6 +103,15 @@ pub enum Filter {
         /// What may be the beginning of it.
         rest: Vec<u8>,
     },
+    /// Something is put at the end of a page, if it is a whole one.
+    Lure {
+        /// What is.
+        lure: String,
+        /// What may be the beginning of the page's end.
+        last: Vec<u8>,
+        /// Whether that has been seen.
+        is_page: bool,
+    },
     /// It is compressed with gzip. Each piece is sent on its own when it
     /// `is_live`.
     Gzip(Box<Gzip>, bool),
@@ -132,6 +141,7 @@ impl Filter {
         match self {
             Self::Page(_) => piece.clear(),
             Self::Replace { search, with, rest } => replace(search, with, rest, piece),
+            Self::Lure { last, is_page, .. } => *is_page = *is_page || ends(last, piece),
             Self::Gzip(gzip, is_live) => {
                 let mut out = Vec::with_capacity(piece.len() / 2);
                 gzip.add(piece, &mut out, if *is_live { FlushCompress::Sync } else { FlushCompress::None });
@@ -162,6 +172,10 @@ impl Filter {
         match self {
             Self::Page(page) => *piece = page.into_bytes(),
             Self::Replace { mut rest, .. } => piece.append(&mut rest),
+            // A browser puts what follows a page's end in the page. Nowhere
+            // else can it be told from a text in a script.
+            Self::Lure { lure, is_page: true, .. } => piece.extend_from_slice(lure.as_bytes()),
+            Self::Lure { .. } => {}
             Self::Gzip(mut gzip, _) => {
                 gzip.end(piece);
                 return Some(*gzip);
@@ -190,6 +204,21 @@ fn replace(search: &[u8], with: &[u8], rest: &mut Vec<u8>, piece: &mut Vec<u8>) 
     let done = rest.len() - waiting;
     piece.extend_from_slice(rest.get(from..done).unwrap_or_default());
     rest.drain(..done);
+}
+
+/// Whether the end of a page goes by.
+fn ends(last: &mut Vec<u8>, piece: &[u8]) -> bool {
+    const END: &[u8] = b"</body";
+    let is_end = |text: &[u8]| text.windows(END.len()).any(|part| part.eq_ignore_ascii_case(END));
+    let most = END.len() - 1;
+    last.extend_from_slice(piece.get(..piece.len().min(most)).unwrap_or_default());
+    let is_here = is_end(last) || is_end(piece);
+    if let Some(end) = piece.len().checked_sub(most).and_then(|from| piece.get(from..)) {
+        last.clear();
+        last.extend_from_slice(end);
+    }
+    last.drain(..last.len().saturating_sub(most));
+    is_here
 }
 
 /// gRPC-Web has no place for what follows a body, and sends it as a message
@@ -234,6 +263,19 @@ mod tests {
         }
         assert_eq!(through(Filter::replace("aa", "aaa"), &[b"aaa", b"aa"]).0, b"aaaaaaa");
         assert_eq!(through(Filter::Page("x".into()), &[b"secret"]).0, b"x");
+    }
+
+    #[test]
+    fn a_page_gets_something_at_its_end_wherever_it_is_cut() {
+        let lure = || Filter::Lure { lure: "+".into(), last: Vec::new(), is_page: false };
+        let page = b"<p>a</p></BODY></html>";
+        for cut in 0..page.len() {
+            let (one, two) = page.split_at(cut);
+            assert_eq!(through(lure(), &[one, two]).0, b"<p>a</p></BODY></html>+", "{cut}");
+        }
+        let single: Vec<&[u8]> = page.chunks(1).collect();
+        assert!(through(lure(), &single).0.ends_with(b"+"));
+        assert_eq!(through(lure(), &[b"<li>part of a page</li>"]).0, b"<li>part of a page</li>");
     }
 
     #[test]

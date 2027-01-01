@@ -8,6 +8,27 @@ use data_encoding::BASE64;
 use kinetio_http::stream::BodyReader;
 
 use super::forward::{Gone, Trouble};
+use super::holding::{FREE, Share};
+
+/// What came of holding a body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// All of it is there.
+    Whole,
+    /// It is larger than it may be.
+    TooLarge,
+    /// The others take all the memory there is for that.
+    NoRoom,
+}
+
+/// How much of a body is measured.
+const MEASURED: u64 = 1024 * 1024;
+
+fn entropy(counts: &[u32; 256]) -> f64 {
+    let all: f64 = counts.iter().copied().map(f64::from).sum();
+    let parts = counts.iter().filter(|count| **count > 0).map(|count| f64::from(*count) / all);
+    -parts.map(|part| part * part.log2()).sum::<f64>()
+}
 
 /// A request's body.
 #[derive(Debug)]
@@ -22,6 +43,9 @@ pub struct Incoming {
     held: Option<Vec<u8>>,
     /// How much of that is on its way.
     sent: usize,
+    /// How often each byte is in the beginning of it, where somebody wants to
+    /// know how even that is, and how even it may be.
+    counts: Option<(Box<[u32; 256]>, f64)>,
     /// What did not fill a group of four, when it comes as text.
     text: Option<Vec<u8>>,
 }
@@ -29,17 +53,40 @@ pub struct Incoming {
 impl Incoming {
     /// One that may have `most` bytes.
     pub fn new(reader: BodyReader, most: u64) -> Self {
-        Self { reader: Some(reader), most, seen: 0, held: None, sent: 0, text: None }
+        Self { reader: Some(reader), most, seen: 0, held: None, sent: 0, counts: None, text: None }
     }
 
     /// One with nothing in it.
     pub fn nothing() -> Self {
-        Self { reader: None, most: 0, seen: 0, held: None, sent: 0, text: None }
+        Self { reader: None, most: 0, seen: 0, held: None, sent: 0, counts: None, text: None }
     }
 
     /// Sets the most it may hold.
     pub fn limit(&mut self, most: u64) {
         self.most = most;
+    }
+
+    /// Has its entropy measured, of which it may have `most` bits for a byte.
+    pub fn measure(&mut self, most: f64) {
+        let most = self.counts.as_ref().map_or(most, |(_, before)| most.min(*before));
+        self.counts = Some((Box::new([0; 256]), most));
+    }
+
+    /// The entropy of what has come, if that is more than it may be.
+    pub fn is_noise(&self) -> Option<f64> {
+        let (counts, most) = self.counts.as_ref()?;
+        Some(entropy(counts)).filter(|bits| bits > most)
+    }
+
+    fn count(&mut self, piece: &[u8]) {
+        // The first million bytes tell enough.
+        if let Some((counts, _)) = self.counts.as_mut().filter(|_| self.seen <= MEASURED) {
+            for byte in piece {
+                if let Some(count) = counts.get_mut(usize::from(*byte)) {
+                    *count += 1;
+                }
+            }
+        }
     }
 
     /// It comes as text, in base64, and is passed on as what that says.
@@ -63,6 +110,42 @@ impl Incoming {
         Ok(None)
     }
 
+    /// As [`Self::hold`], with the memory it takes counted in `share`, of
+    /// which all may have `total` together. What has come of it is passed on
+    /// even if it is not whole.
+    ///
+    /// # Errors
+    /// As [`Self::hold`].
+    pub async fn hold_within(&mut self, limit: u64, (share, total): (&mut Share<'_>, u64)) -> Result<Held, Trouble> {
+        let mut most = limit.min(FREE);
+        while self.hold(most).await?.is_none() {
+            if most == limit {
+                return Ok(Held::TooLarge);
+            }
+            let more = (most * 2).min(limit) - most;
+            if !share.grow(more, total) {
+                return Ok(Held::NoRoom);
+            }
+            most += more;
+        }
+        Ok(Held::Whole)
+    }
+
+    /// How much is held.
+    pub fn held(&self) -> usize {
+        self.held.as_ref().map_or(0, Vec::len)
+    }
+
+    /// Takes what is held out, until it is put back.
+    pub fn take(&mut self) -> Vec<u8> {
+        self.held.take().unwrap_or_default()
+    }
+
+    /// Puts it back, or something else in its place.
+    pub fn put(&mut self, held: Vec<u8>) {
+        self.held = Some(held);
+    }
+
     /// Starts again from its beginning, which has to be held.
     pub fn rewind(&mut self) {
         self.sent = 0;
@@ -82,11 +165,15 @@ impl Incoming {
                 return Err(Trouble::TooLarge);
             }
             match &mut self.text {
-                None => return Ok(read),
+                None => {
+                    self.count(to.get(before..).unwrap_or_default());
+                    return Ok(read);
+                }
                 Some(text) if read == 0 => return if text.is_empty() { Ok(0) } else { Err(Trouble::Left) },
                 Some(text) => decode(text, to)?,
             }
             if to.len() > before {
+                self.count(to.get(before..).unwrap_or_default());
                 return Ok(to.len() - before);
             }
         }
@@ -133,6 +220,24 @@ fn decode(text: &mut Vec<u8>, to: &mut Vec<u8>) -> Result<(), Trouble> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn noise_is_told_from_a_text() {
+        let measured = |bytes: &[u8]| {
+            let mut body = Incoming::nothing();
+            body.measure(7.5);
+            body.measure(7.9);
+            body.count(bytes);
+            body.is_noise()
+        };
+        let even: Vec<u8> = (0..=u8::MAX).cycle().take(4096).collect();
+        assert_eq!(measured(&even), Some(8.0));
+        assert_eq!(measured(b""), None);
+        assert_eq!(measured("{\"name\":\"a text like any other\"}".repeat(50).as_bytes()), None);
+        // Of 200 different bytes: more than the stricter of both allows.
+        let most: Vec<u8> = (0..200).cycle().take(4000).collect();
+        assert!(measured(&most).is_some_and(|bits| bits < 7.9));
+    }
 
     #[test]
     fn text_is_read_however_it_was_cut() {

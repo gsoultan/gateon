@@ -1,0 +1,250 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! How clients have behaved: what an attack costs them, and who is turned
+//! away for a while because they walked into a trap.
+//!
+//! It is in memory and holds so much and no more. Who is forgotten is as good
+//! as somebody new.
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+
+use beerus::Result;
+
+use super::control::Control;
+use super::link::Who;
+use crate::domain::secret::random;
+
+/// How many parts the table has, so that cores rarely wait for each other.
+const PARTS: usize = 16;
+/// The most clients each part knows: about 65,000 in all, in less than eight
+/// megabytes.
+const MOST: usize = 4096;
+
+const HOUR: u64 = 3600;
+/// After how long without another fault the ones before do not count.
+const FORGIVEN: u64 = 24 * HOUR;
+/// How long the first trap costs, the second, and so on.
+const BANS: [u64; 4] = [HOUR / 4, HOUR, 6 * HOUR, 24 * HOUR];
+
+/// What is known of one client. Times are in seconds since the start.
+#[derive(Clone, Copy, Debug, Default)]
+struct Record {
+    /// How much of a threat it was when it last did something, up to 100.
+    threat: f64,
+    /// How often it did.
+    faults: u32,
+    /// When it last did.
+    at: u64,
+    /// How many traps it has walked into.
+    traps: u32,
+    /// Until when it is turned away.
+    until: u64,
+}
+
+impl Record {
+    /// What is left of it. The more often somebody does it, the longer it
+    /// takes.
+    fn threat_at(&self, now: u64) -> f64 {
+        #[expect(clippy::cast_precision_loss, reason = "a gateway does not run for so long")]
+        let hours = now.saturating_sub(self.at) as f64 / HOUR as f64;
+        (self.threat - hours / (1.0 + f64::from(self.faults) / 5.0)).max(0.0)
+    }
+
+    fn is_forgiven(&self, now: u64) -> bool {
+        now.saturating_sub(self.at) > FORGIVEN
+    }
+
+    /// Which of two is kept when there is no room for both: who is turned
+    /// away the longer, or else is the greater threat.
+    fn order(&self, other: &Self, now: u64) -> std::cmp::Ordering {
+        let rest = |of: &Self| of.until.saturating_sub(now);
+        rest(self).cmp(&rest(other)).then(self.threat_at(now).total_cmp(&other.threat_at(now)))
+    }
+}
+
+/// How the clients have behaved.
+#[derive(Debug)]
+pub(super) struct Conduct {
+    /// A secret of this process, once it is needed.
+    secret: OnceLock<[u8; 32]>,
+    start: Instant,
+    /// How many are known: as long as nobody is, nobody is looked for.
+    known: AtomicUsize,
+    parts: [Mutex<HashMap<Who, Record>>; PARTS],
+}
+
+impl Default for Conduct {
+    fn default() -> Self {
+        let parts = std::array::from_fn(|_| Mutex::default());
+        Self { secret: OnceLock::new(), start: Instant::now(), known: AtomicUsize::new(0), parts }
+    }
+}
+
+impl Conduct {
+    fn now(&self) -> u64 {
+        // Nobody did anything at the very beginning.
+        self.start.elapsed().as_secs() + 1
+    }
+
+    fn of(&self, who: Who) -> Option<Record> {
+        if self.known.load(Relaxed) == 0 {
+            return None;
+        }
+        self.parts.get(who.part(PARTS))?.lock().unwrap_or_else(PoisonError::into_inner).get(&who).copied()
+    }
+
+    fn change<T>(&self, who: Who, now: u64, how: impl FnOnce(&mut Record) -> T) -> Option<T> {
+        let mut part = self.parts.get(who.part(PARTS))?.lock().unwrap_or_else(PoisonError::into_inner);
+        if part.len() >= MOST && !part.contains_key(&who) {
+            let before = part.len();
+            make_room(&mut part, now);
+            self.known.fetch_sub(before - part.len(), Relaxed);
+        }
+        let record = part.entry(who).or_insert_with(|| {
+            self.known.fetch_add(1, Relaxed);
+            Record::default()
+        });
+        if record.is_forgiven(now) {
+            (record.faults, record.traps) = (0, 0);
+        }
+        record.threat = record.threat_at(now);
+        record.faults = record.faults.saturating_add(1);
+        record.at = now;
+        Some(how(record))
+    }
+
+    fn fault_at(&self, who: Who, points: f64, now: u64) {
+        self.change(who, now, |record| {
+            let times = 1.0 + f64::from(record.faults).log2();
+            record.threat = (record.threat + points * times).min(100.0);
+        });
+    }
+
+    fn ban_at(&self, who: Who, now: u64) -> u64 {
+        let banned = self.change(who, now, |record| {
+            let step = usize::try_from(record.traps).unwrap_or(usize::MAX).min(BANS.len() - 1);
+            let seconds = BANS.get(step).copied().unwrap_or(FORGIVEN);
+            record.traps = record.traps.saturating_add(1);
+            record.threat = 100.0;
+            record.until = record.until.max(now + seconds);
+            seconds
+        });
+        banned.unwrap_or_default()
+    }
+
+    fn release(&self, who: Who) -> bool {
+        let Some(part) = self.parts.get(who.part(PARTS)) else { return false };
+        let gone = part.lock().unwrap_or_else(PoisonError::into_inner).remove(&who);
+        if gone.is_some() {
+            self.known.fetch_sub(1, Relaxed);
+        }
+        gone.is_some_and(|record| record.until > self.now())
+    }
+}
+
+/// Forgets whoever is no threat any more, and if that is not enough those who
+/// matter the least.
+fn make_room(part: &mut HashMap<Who, Record>, now: u64) {
+    part.retain(|_, record| record.until > now || record.threat_at(now) > 0.0);
+    if part.len() < MOST {
+        return;
+    }
+    let mut all: Vec<(Who, Record)> = part.iter().map(|(who, record)| (*who, *record)).collect();
+    let least = MOST / 8;
+    all.select_nth_unstable_by(least, |(_, a), (_, b)| a.order(b, now));
+    for (who, _) in all.iter().take(least) {
+        part.remove(who);
+    }
+}
+
+impl Control {
+    /// A secret nobody else has. What is made with it is no good after the
+    /// gateway was started again, or at another one.
+    pub(super) fn own_secret(&self) -> Result<[u8; 32]> {
+        if let Some(secret) = self.conduct.secret.get() {
+            return Ok(*secret);
+        }
+        let secret = random()?;
+        Ok(*self.conduct.secret.get_or_init(|| secret))
+    }
+
+    /// Somebody did what attackers do, which is worth so many points.
+    pub fn fault(&self, ip: IpAddr, points: f64) {
+        if self.why_never_blocked(ip).is_none() {
+            self.conduct.fault_at(Who::address(ip), points, self.conduct.now());
+        }
+    }
+
+    /// Turns somebody away who walked into a trap, and says for how long.
+    /// Nobody is who is never turned away.
+    pub fn ban(&self, ip: IpAddr) -> Option<Duration> {
+        let is_free = self.why_never_blocked(ip).is_some();
+        (!is_free).then(|| Duration::from_secs(self.conduct.ban_at(Who::address(ip), self.conduct.now())))
+    }
+
+    /// Whether somebody is turned away for that.
+    pub fn is_banned(&self, ip: IpAddr) -> bool {
+        self.conduct.of(Who::address(ip)).is_some_and(|record| record.until > self.conduct.now())
+    }
+
+    /// How much of a threat somebody is, from 0 to 100.
+    pub fn threat(&self, ip: IpAddr) -> f64 {
+        self.conduct.of(Who::address(ip)).map_or(0.0, |record| record.threat_at(self.conduct.now()))
+    }
+
+    /// Lets somebody back in, with nothing held against them.
+    pub(super) fn forgive(&self, ip: IpAddr) -> bool {
+        self.conduct.release(Who::address(ip))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn who(n: u32) -> Who {
+        Who::address(IpAddr::V4(n.into()))
+    }
+
+    fn threat(conduct: &Conduct, n: u32, now: u64) -> f64 {
+        conduct.of(who(n)).map_or(0.0, |record| record.threat_at(now))
+    }
+
+    #[test]
+    fn what_somebody_did_counts_for_less_as_time_goes_by() {
+        let conduct = Conduct::default();
+        conduct.fault_at(who(1), 10.0, 1);
+        assert_eq!((threat(&conduct, 1, 1), threat(&conduct, 2, 1)), (10.0, 0.0));
+        conduct.fault_at(who(1), 10.0, 1);
+        assert_eq!(threat(&conduct, 1, 1), 30.0, "the second time counts for more");
+        assert_eq!(threat(&conduct, 1, 1 + 14 * HOUR), 20.0);
+        conduct.fault_at(who(1), 10.0, 2 + 24 * HOUR + 14 * HOUR);
+        assert!(threat(&conduct, 1, 2 + 38 * HOUR) < 13.0, "what was forgiven is not held against anybody again");
+        (0..9).for_each(|_| conduct.fault_at(who(1), 50.0, 2 + 38 * HOUR));
+        assert_eq!(threat(&conduct, 1, 2 + 38 * HOUR), 100.0);
+    }
+
+    #[test]
+    fn every_trap_costs_more_than_the_one_before() {
+        let conduct = Conduct::default();
+        let bans: Vec<_> = (0..5).map(|_| conduct.ban_at(who(1), 1) / (HOUR / 4)).collect();
+        assert_eq!(bans, [1, 4, 24, 96, 96]);
+        assert_eq!(conduct.ban_at(who(1), 2 + FORGIVEN), HOUR / 4);
+        assert!(conduct.release(who(1)) && !conduct.release(who(1)) && conduct.of(who(1)).is_none());
+    }
+
+    #[test]
+    fn a_crowd_does_not_get_anybody_out_of_a_ban() {
+        let conduct = Conduct::default();
+        conduct.ban_at(who(0), 1);
+        (1..150_000).for_each(|n| conduct.fault_at(who(n), 50.0, 1));
+        assert!(conduct.of(who(0)).is_some_and(|record| record.until > 1));
+        let all = || conduct.parts.iter().map(|p| p.lock().unwrap_or_else(PoisonError::into_inner).len()).sum::<usize>();
+        assert!(all() <= PARTS * MOST && all() == conduct.known.load(Relaxed), "{}", all());
+    }
+}

@@ -49,6 +49,21 @@ pub struct Url {
     pub target: Target,
 }
 
+impl Url {
+    /// Reads an address.
+    ///
+    /// # Errors
+    /// When it is not a whole one.
+    pub fn parse(text: &str) -> Result<Self> {
+        let is_http = ["http://", "https://"].iter().any(|s| text.get(..s.len()).is_some_and(|t| t.eq_ignore_ascii_case(s)));
+        if !is_http || text.contains('#') {
+            return Err(invalid(format!("{text:?} is not a whole http or https address")));
+        }
+        let target = Target::parse(text.split('?').next().unwrap_or_default(), Scheme::Https)?;
+        Ok(Self { text: text.to_owned(), target })
+    }
+}
+
 /// A middleware's settings while they are read.
 pub struct Fields<'a> {
     config: &'a HashMap<String, String>,
@@ -188,13 +203,7 @@ impl<'a> Fields<'a> {
         if text.is_empty() {
             return Ok(None);
         }
-        let is_http = ["http://", "https://"].iter().any(|s| text.get(..s.len()).is_some_and(|t| t.eq_ignore_ascii_case(s)));
-        if !is_http || text.contains('#') {
-            return Err(self.refuse(name, "is not a whole http or https address"));
-        }
-        let place = text.split('?').next().unwrap_or_default();
-        let target = Target::parse(place, Scheme::Https).map_err(|e| invalid(format!("{name}: {}", e.message)))?;
-        Ok(Some(Url { text: text.to_owned(), target }))
+        Url::parse(text).map(Some).map_err(|e| invalid(format!("{name}: {}", e.message)))
     }
 
     /// The settings whose names start so, by what follows, in order.

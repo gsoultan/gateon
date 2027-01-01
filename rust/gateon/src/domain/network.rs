@@ -52,6 +52,24 @@ impl Network {
         self.bits == 0
     }
 
+    /// Its first address and its last, in the one space that has those of both
+    /// families.
+    pub fn span(&self) -> (u128, u128) {
+        let (base, bits) = match self.base {
+            IpAddr::V4(ip) => (ip.to_ipv6_mapped().to_bits(), 96 + u32::from(self.bits)),
+            IpAddr::V6(ip) => (ip.to_bits(), u32::from(self.bits)),
+        };
+        let rest = u128::MAX.checked_shr(bits).unwrap_or(0);
+        (base & !rest, base | rest)
+    }
+
+    /// How many bits of an address it leaves open, and whether it has those
+    /// of version 4.
+    pub fn open_bits(&self) -> (u8, bool) {
+        let is_v4 = self.base.is_ipv4();
+        (if is_v4 { 32 } else { 128 } - self.bits, is_v4)
+    }
+
     /// Whether `ip` is in it.
     pub fn contains(&self, ip: IpAddr) -> bool {
         match (self.base, ip.to_canonical()) {

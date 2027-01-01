@@ -40,6 +40,22 @@ impl Claims {
         self.text("tenant_id").or_else(|| self.text("sub")).filter(|tenant| !tenant.is_empty())
     }
 
+    /// Whether the caller has a claim: something that is not nothing under
+    /// that name, or a role, a group or a scope of it.
+    pub fn has(&self, claim: &str) -> bool {
+        let is_there = self.get(claim).is_some_and(|value| match value {
+            Value::Null | Value::Bool(false) => false,
+            Value::String(text) => !text.trim().is_empty(),
+            _ => true,
+        });
+        let is_in = |name| match self.get(name) {
+            Some(Value::String(text)) => text.split([' ', ',']).any(|item| item == claim),
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).any(|item| item == claim),
+            _ => false,
+        };
+        !claim.is_empty() && (is_there || ["roles", "groups", "scope", "scp"].into_iter().any(is_in))
+    }
+
     /// What is under a name, as a header can say it.
     pub fn shown(&self, name: &str) -> Option<String> {
         let text = match self.get(name)? {

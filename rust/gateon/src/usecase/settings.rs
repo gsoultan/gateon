@@ -13,7 +13,7 @@ use super::control::Control;
 use super::trail::Note;
 use crate::config::Management;
 use crate::domain::fail::invalid;
-use crate::domain::{boundary, secret, settings};
+use crate::domain::{boundary, policy, secret, settings};
 
 fn session_key(config: &v1::GlobalConfig) -> &str {
     config.auth.as_ref().map_or("", |a| &a.paseto_secret)
@@ -96,6 +96,9 @@ impl Control {
         if proposed.management != stored.management {
             // The next start would fail over it.
             Management::of(&self.env, proposed.management.as_ref())?;
+        }
+        if proposed.security_advanced != stored.security_advanced {
+            policy::check_everywhere(proposed.security_advanced.as_ref())?;
         }
         if let Some(audit) = proposed.audit.as_mut().filter(|a| a.sign_entries && a.signature_key.is_empty()) {
             audit.signature_key = HEXLOWER.encode(&secret::random::<32>()?);

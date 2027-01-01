@@ -12,9 +12,13 @@ mod breaker;
 mod cache;
 mod caller;
 mod in_flight;
+mod inspector;
 mod issuer;
 mod login;
+mod porter;
 mod rate;
+mod rule;
+mod seal;
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -27,12 +31,16 @@ pub use self::breaker::{Breaker, Ticket};
 pub use self::cache::{Cache, CachedAnswer};
 pub use self::caller::{Caller, reveal};
 pub use self::in_flight::{Busy, InFlight};
+pub use self::inspector::{Inspector, Judgment};
 pub use self::login::Login;
+pub use self::porter::{Porter, is_pretending};
 pub use self::rate::Rate;
+pub use self::rule::{Match, Rule};
+pub use self::seal::{QUESTION, Seal, Stamp, is_worked};
 use super::asked::Asked;
 use super::files::Files;
 pub use crate::data::places::Atlas;
-use crate::domain::policy::{Policy, Work};
+use crate::domain::policy::{Policy, Url, Work};
 
 /// Who requests are counted for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -55,7 +63,7 @@ impl Who {
     }
 
     /// Which of `n` parts of a table it is in.
-    fn part(self, n: usize) -> usize {
+    pub(super) fn part(self, n: usize) -> usize {
         let mixed = (self.0 ^ self.0 >> 64) as u64;
         usize::try_from(mixed.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32).unwrap_or(0) % n
     }
@@ -86,6 +94,17 @@ pub enum Memory {
     Asked(Box<Asked>),
     /// Where its browsers sign in.
     Login(Box<Login>),
+    /// Who keeps programs out.
+    Porter(Box<Porter>),
+    /// What those get who have worked for it.
+    Seal(Seal),
+    /// Who says whether somebody is a person, and the secret it is asked
+    /// with.
+    People(Box<(Asked, String)>),
+    /// Who looks through its files.
+    Inspector(Box<Inspector>),
+    /// What its bodies have to be.
+    Schema(Rule),
 }
 
 /// What a middleware is given of the gateway.
@@ -100,6 +119,14 @@ pub struct Around<'a> {
     pub management: u16,
     /// The route it is for.
     pub route: &'a str,
+    /// What the gateway's settings say of programs.
+    pub bots: Option<&'a v1::BotManagementConfig>,
+    /// A secret of this process, for where the operator has none.
+    pub own: &'a [u8],
+    /// Who tells people from programs.
+    pub turnstile: &'a str,
+    /// Where the gateway's own scanner of files is.
+    pub scanner: &'a str,
 }
 
 /// A middleware of a route.
@@ -110,7 +137,28 @@ pub struct Link {
     /// What it remembers.
     pub memory: Memory,
     /// What it was read from.
-    from: Arc<v1::Middleware>,
+    pub(super) from: Arc<v1::Middleware>,
+}
+
+impl Memory {
+    /// What those remember that keep attackers and programs out.
+    fn of_watch(work: &Work, around: &Around<'_>) -> Result<Self> {
+        Ok(match work {
+            Work::Bots(bots) => Self::Porter(Box::new(Porter::new(bots, around.bots, around.own)?)),
+            Work::Pow(work) => {
+                let secret = work.secret.as_ref().map(reveal).transpose()?;
+                let secret = secret.as_ref().map_or(around.own, |secret| secret.as_bytes());
+                Self::Seal(Seal::new(secret, &["work", around.route, &work.difficulty.to_string()], "gateon_pow"))
+            }
+            Work::Turnstile(turnstile) => {
+                let asked = Asked::new(&Url::parse(around.turnstile)?, false, around.files)?;
+                Self::People(Box::new((asked, reveal(&turnstile.secret)?)))
+            }
+            Work::Uploads(how) => Self::Inspector(Box::new(Inspector::new(how, around.files, around.scanner)?)),
+            Work::Schema(schema) => Self::Schema(Rule::new(schema)?),
+            _ => Self::None,
+        })
+    }
 }
 
 impl Link {
@@ -120,8 +168,11 @@ impl Link {
     /// # Errors
     /// As [`Policy::read`].
     pub fn read(from: &Arc<v1::Middleware>, before: Option<&Arc<Self>>, around: &mut Around<'_>) -> Result<Arc<Self>> {
-        // A database can be another one in the same place.
-        let is_kept = |before: &&Arc<Self>| Arc::ptr_eq(&before.from, from) && !matches!(before.memory, Memory::Atlas(_));
+        // A database can be another one in the same place, and the gateway's
+        // own settings can have changed.
+        let is_fixed =
+            |before: &&Arc<Self>| !matches!(before.memory, Memory::Atlas(_) | Memory::Porter(_) | Memory::Inspector(_));
+        let is_kept = |before: &&Arc<Self>| Arc::ptr_eq(&before.from, from) && is_fixed(before);
         if let Some(before) = before.filter(is_kept) {
             return Ok(before.clone());
         }
@@ -139,7 +190,7 @@ impl Link {
                 Login::new(login, around.route, around.management)?.map_or(Memory::None, |login| Memory::Login(Box::new(login)))
             }
             Work::Rules(_) => Memory::Steps(around.steps),
-            _ => Memory::None,
+            work => Memory::of_watch(work, around)?,
         };
         Ok(Arc::new(Self { policy, memory, from: from.clone() }))
     }

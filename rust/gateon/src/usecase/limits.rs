@@ -1,0 +1,52 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! How much of a request is held to be looked through, by what the host has.
+
+use super::control::Control;
+use super::holding::Share;
+
+const MEGABYTE: u64 = 1024 * 1024;
+
+/// What one request may take, and all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Room {
+    /// The largest body, in bytes.
+    pub largest: u64,
+    /// How many are looked through at once.
+    pub at_once: usize,
+    /// What all may take together that are held.
+    pub total: u64,
+}
+
+impl Control {
+    /// For uploads.
+    pub fn room_for_uploads(&self) -> Room {
+        let (at_once, largest) = match self.tier().as_str() {
+            "minimal" => (2, 16),
+            "enterprise" => (8, 64),
+            _ => (4, 64),
+        };
+        let (set_at_once, set_largest) = self.env().traffic.uploads;
+        let largest = set_largest.map_or(largest, |most| most as u64) * MEGABYTE;
+        let at_once = set_at_once.unwrap_or(at_once).max(1);
+        Room { largest, at_once, total: largest.saturating_mul(at_once as u64) }
+    }
+
+    /// For bodies that are held against a schema.
+    pub fn room_for_schemas(&self) -> Room {
+        let (at_once, largest) = match self.tier().as_str() {
+            "minimal" => (2, MEGABYTE),
+            "enterprise" => (16, 4 * MEGABYTE),
+            _ => (8, MEGABYTE),
+        };
+        let (set_largest, set_at_once) = self.env().traffic.schemas;
+        let (largest, at_once) = (set_largest.map_or(largest, |most| most as u64), set_at_once.unwrap_or(at_once).max(1));
+        Room { largest, at_once, total: self.room_for_uploads().total }
+    }
+
+    /// What a request has of the memory for bodies: nothing yet.
+    pub fn share(&self) -> Share<'_> {
+        self.holding.share()
+    }
+}

@@ -25,9 +25,10 @@ use crate::config::Management;
 use crate::domain::balance::{Backend, Balance};
 use crate::domain::fail::invalid;
 use crate::domain::geofence::Countries;
-use crate::domain::policy::Work;
+use crate::domain::policy::{self, Work};
 use crate::domain::rule::{Asked, Rule};
 use crate::domain::target::{Scheme, Target};
+use crate::domain::trap::{self, Decoys};
 use crate::domain::{self, routing, service};
 
 /// How long an entrypoint waits for a request or an answer when it does not
@@ -160,6 +161,10 @@ pub struct Plan {
     pub fence: Option<(Countries, Option<Arc<Atlas>>)>,
     /// The databases that are read, each with what its file was like.
     atlases: HashMap<PathBuf, (Stamp, Arc<Atlas>)>,
+    /// What only somebody comes upon who looks for a way in, on any route.
+    pub decoys: Decoys,
+    /// Whether pages get a link to one that the gateway makes up.
+    pub is_luring: bool,
     /// What is presented over TLS.
     pub secured: Secured,
     /// What could not be put in force, and why.
@@ -201,10 +206,39 @@ impl Plan {
         self.fence = Some((list, atlas));
     }
 
+    fn decoy(&mut self, config: &GlobalConfig) {
+        let set = config.security_advanced.as_ref().and_then(|all| all.deception.as_ref());
+        (self.decoys, self.is_luring) = policy::decoys(set).unwrap_or_else(|e| {
+            self.troubles.push(format!("only the usual traps are set: {}", e.message));
+            (Decoys { traps: trap::USUAL.map(str::to_owned).into(), ..Decoys::default() }, false)
+        });
+    }
+
+    /// What the gateway's settings have every request pass before its
+    /// route's own middlewares.
+    fn first(&mut self, control: &Control, before: &Self) -> Vec<Arc<Link>> {
+        let mut all = Vec::new();
+        for middleware in policy::everywhere(control.config().security_advanced.as_ref()) {
+            let place = (String::new(), middleware.id.clone());
+            // It is the same as long as it says the same.
+            let known = before.links.get(&place).map(|link| &link.from).filter(|from| ***from == middleware);
+            let from = known.cloned().unwrap_or_else(|| Arc::new(middleware));
+            match self.link(&from, &place, control, before) {
+                Ok(link) => {
+                    self.links.insert(place, link.clone());
+                    all.push(link);
+                }
+                Err(e) => self.troubles.push(format!("the setting {:?} is not in force: {}", place.1, e.message)),
+            }
+        }
+        all
+    }
+
     fn read(changes: u64, control: &Control, before: &Self) -> Self {
         let (objects, config, files) = (&control.objects, &*control.config(), &Files::of(&control.env));
         let mut plan = Self { changes, ..Self::default() };
         plan.fence(control, config, before);
+        plan.decoy(config);
         for (id, service) in objects.all::<v1::Service>().iter() {
             match Pool::read(service, before.pools.get(id).map(AsRef::as_ref), files, changes) {
                 Ok(pool) => {
@@ -217,10 +251,14 @@ impl Plan {
             }
         }
         let (routes, middlewares) = (objects.all::<v1::Route>(), objects.all::<v1::Middleware>());
+        let first = plan.first(control, before);
         let mut ways = Vec::new();
         for route in routing::in_order(routes.values().map(AsRef::as_ref)) {
             match Rule::parse(&route.rule) {
-                Ok(rule) => ways.push((route, Arc::new(plan.way((route, rule), &middlewares, control, before)))),
+                Ok(rule) => {
+                    let way = plan.way((route, rule), (&first, &middlewares), control, before);
+                    ways.push((route, Arc::new(way)));
+                }
                 Err(e) => plan.troubles.push(format!("route {:?} takes no requests: {}", route.id, e.message)),
             }
         }
@@ -269,6 +307,10 @@ impl Plan {
             files: &Files::of(&control.env),
             management: Management::of(&control.env, config.management.as_ref()).map_or(0, |own| own.addr.port()),
             route: &place.0,
+            bots: config.waf.as_ref().and_then(|waf| waf.bot_management.as_ref()),
+            own: &control.own_secret()?,
+            turnstile: &control.services_at.lock().unwrap_or_else(PoisonError::into_inner).turnstile.clone(),
+            scanner: config.waf.as_ref().map_or("", clamav_addr),
         };
         let link = Link::read(from, before.links.get(place), &mut around);
         if missing {
@@ -281,12 +323,12 @@ impl Plan {
     fn way(
         &mut self,
         (route, rule): (&v1::Route, Rule),
-        middlewares: &BTreeMap<String, Arc<v1::Middleware>>,
+        (first, middlewares): (&[Arc<Link>], &BTreeMap<String, Arc<v1::Middleware>>),
         control: &Control,
         before: &Self,
     ) -> Way {
         let (is_stream, mut broken) = (matches!(routing::protocol(route).as_str(), "tcp" | "udp"), None);
-        let mut chain = Vec::with_capacity(route.middlewares.len());
+        let mut chain = if is_stream { Vec::new() } else { first.to_vec() };
         for id in &route.middlewares {
             let place = (route.id.clone(), id.clone());
             let read = middlewares.get(id).ok_or_else(|| invalid("there is none of that id"));
@@ -309,6 +351,12 @@ impl Plan {
         }
         Way { rule, is_tls_only: route.tls.is_some(), pool: self.pools.get(&route.service_id).cloned(), chain, broken }
     }
+}
+
+/// Where the gateway's own `ClamAV` is.
+fn clamav_addr(waf: &v1::WafConfig) -> &str {
+    let own = waf.clamav.as_ref().map(|clamav| clamav.clamav_addr.as_str());
+    own.filter(|at| !at.is_empty()).unwrap_or(&waf.clamav_addr)
 }
 
 /// The plan in force.

@@ -17,7 +17,9 @@ mod blocks;
 mod canary;
 mod certificates;
 mod cloudflare;
+mod conduct;
 mod control;
+mod crawlers;
 mod cross;
 mod diagnose;
 mod doors;
@@ -28,8 +30,10 @@ mod forward;
 mod geoip_update;
 mod guard;
 mod health;
+mod holding;
 mod incoming;
 mod journal;
+mod limits;
 mod link;
 mod manage;
 mod managed;
@@ -67,8 +71,12 @@ pub use fixes::Fixer;
 pub use forward::{Body, Forwarder, Gone, Heading, Passing, Sink, Trouble, add};
 pub use geoip_update::Arriving;
 pub use health::Health;
-pub use incoming::Incoming;
-pub use link::{Atlas, Busy, Cache, CachedAnswer, Caller, Link, Login, Memory, Ticket, Who};
+pub use holding::Share;
+pub use incoming::{Held, Incoming};
+pub use link::{
+    Atlas, Busy, Cache, CachedAnswer, Caller, Inspector, Judgment, Link, Login, Match, Memory, Porter, QUESTION, Rule, Seal,
+    Stamp, Ticket, Who, is_pretending, is_worked,
+};
 pub use managed::By;
 pub use measure::{Aim, Expiry, Measures};
 pub use objects::Kept;

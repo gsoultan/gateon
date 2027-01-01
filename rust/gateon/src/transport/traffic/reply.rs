@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use kinetio_http::json::ToJson;
 use kinetio_http::{HeaderList, Request, StatusCode};
 
+use super::filter::Place;
 use super::first;
 
 /// What a request is called.
@@ -60,6 +61,8 @@ pub struct Said {
     pub headers: HeaderList,
     /// Its body.
     pub body: Cow<'static, [u8]>,
+    /// Where it is one of those that have no end.
+    pub drip: Option<Place>,
 }
 
 const NO_SNIFFING: (&str, &str) = ("X-Content-Type-Options", "nosniff");
@@ -67,12 +70,15 @@ const NO_SNIFFING: (&str, &str) = ("X-Content-Type-Options", "nosniff");
 impl Said {
     /// Nothing but how it is.
     pub fn nothing(status: StatusCode) -> Self {
-        Self { status, headers: HeaderList::new(), body: Cow::Borrowed(b"") }
+        Self { status, headers: HeaderList::new(), body: Cow::Borrowed(b""), drip: None }
     }
 
     /// Something in the gateway's own words.
-    pub fn text(status: StatusCode, text: &'static str) -> Self {
-        let body = Cow::Borrowed(text.as_bytes());
+    pub fn text(status: StatusCode, text: impl Into<Cow<'static, str>>) -> Self {
+        let body = match text.into() {
+            Cow::Borrowed(text) => Cow::Borrowed(text.as_bytes()),
+            Cow::Owned(text) => Cow::Owned(text.into_bytes()),
+        };
         Self { body, ..Self::nothing(status) }
             .with("Content-Type", "text/plain; charset=utf-8")
             .with(NO_SNIFFING.0, NO_SNIFFING.1)

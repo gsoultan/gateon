@@ -154,6 +154,9 @@ fn locate(control: &Arc<Control>, log: Logger) -> Job {
         if let Some(kept) = control.renew_geoip().await? {
             told.info("newer GeoIP databases are in use", &[("files", &kept.join(", "))]);
         }
+        for why in control.renew_crawlers().await {
+            told.warn("a list of a crawler's addresses could not be had; the last one is used", &[("why", &why)]);
+        }
         if let Some(newer) = control.check_when_due().await {
             told.info("there is a newer release of Gateon", &[("latest", &newer)]);
         }

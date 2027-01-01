@@ -20,7 +20,7 @@ use crate::domain::form::encoded;
 
 /// An identity provider, and whatever else a gateway may ask.
 #[derive(Clone)]
-struct Provider {
+pub(super) struct Provider {
     at: SocketAddr,
     key: Rc<Ed25519KeyPair>,
     asked: Rc<RefCell<Vec<String>>>,
@@ -30,18 +30,18 @@ struct Provider {
 }
 
 impl Provider {
-    fn new() -> Result<Self> {
+    pub(super) fn new() -> Result<Self> {
         let at = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
         let key = Rc::new(Ed25519KeyPair::generate().map_err(Error::internal)?);
         Ok(Self { at, key, asked: Rc::default(), nonce: Rc::default(), name: Rc::new(Cell::new(1)) })
     }
 
-    fn url(&self, path: &str) -> String {
+    pub(super) fn url(&self, path: &str) -> String {
         format!("http://{}{path}", self.at)
     }
 
     /// Runs `test` while it answers.
-    async fn while_it_runs(&self, test: impl AsyncFnOnce() -> Result<()>) -> Result<()> {
+    pub(super) async fn while_it_runs(&self, test: impl AsyncFnOnce() -> Result<()>) -> Result<()> {
         let (listener, of) = (TcpListener::bind(self.at)?, self.clone());
         let served = kinetio::spawn(async move { drop(CoreServer::new(of, Config::default()).listen(listener).serve().await) });
         let done = test().await;
@@ -76,6 +76,8 @@ impl Provider {
                 (200, r#"{"active":true,"sub":"ann","scope":"read"}"#.into())
             }
             "/introspect" => (200, r#"{"active":false}"#.into()),
+            "/siteverify" if body.starts_with("secret=s&response=good&remoteip=") => (200, r#"{"success":true}"#.into()),
+            "/siteverify" => (200, r#"{"success":false,"error-codes":["invalid-input-response"]}"#.into()),
             "/verify" if body == "no" => (403, "not you".into()),
             "/verify" => (204, String::new()),
             _ => (400, String::new()),

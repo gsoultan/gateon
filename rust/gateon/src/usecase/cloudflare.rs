@@ -18,7 +18,8 @@ use crate::domain::fail::invalid;
 use crate::domain::network::Network;
 use crate::domain::publish::zones;
 
-pub(super) const API: &str = "https://api.cloudflare.com/client/v4";
+pub(super) const TURNSTILE: &str = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const API: &str = "https://api.cloudflare.com/client/v4";
 const PATIENCE: Duration = Duration::from_secs(10);
 const MOST: usize = 1024 * 1024;
 
@@ -48,6 +49,8 @@ fn opened(status: u16, body: &[u8]) -> Result<Value> {
 pub(super) struct ServicesAt {
     /// Cloudflare's API.
     pub cloudflare: String,
+    /// Who says whether somebody is a person.
+    pub turnstile: String,
     /// Who is asked for names, when it is not the usual.
     pub resolver: Option<SocketAddr>,
     /// How long a change there takes at most to be seen.
@@ -56,7 +59,7 @@ pub(super) struct ServicesAt {
 
 impl Default for ServicesAt {
     fn default() -> Self {
-        Self { cloudflare: API.into(), resolver: None, patience: Duration::from_secs(60) }
+        Self { cloudflare: API.into(), turnstile: TURNSTILE.into(), resolver: None, patience: Duration::from_secs(60) }
     }
 }
 

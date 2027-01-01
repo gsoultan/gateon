@@ -4,13 +4,15 @@
 //! What may be saved beside what, and by whom.
 
 use std::fs;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use beerus::{Code, Result};
 use gateon_proto::v1;
 
 use super::control::Control;
 use super::first_run_tests::env;
+use crate::config::Env;
+use crate::domain::network::Network;
 use crate::domain::withheld::{PLACEHOLDER, mask};
 use crate::scratch;
 
@@ -18,6 +20,21 @@ pub(crate) fn started(dir: &scratch::Dir) -> Result<Arc<Control>> {
     let key = "0123456789abcdef0123456789abcdef";
     fs::write(dir.path().join("global.json"), format!(r#"{{"auth": {{"paseto_secret": "{key}"}}}}"#))?;
     Control::open(env(dir.path())?)
+}
+
+/// One that believes the proxies at `proxies` who a client is.
+pub(crate) fn started_behind(dir: &scratch::Dir, proxies: &str) -> Result<Arc<Control>> {
+    let key = "0123456789abcdef0123456789abcdef";
+    fs::write(dir.path().join("global.json"), format!(r#"{{"auth": {{"paseto_secret": "{key}"}}}}"#))?;
+    let trusted_proxies = proxies.split(',').filter_map(Network::parse).collect();
+    Control::open(Env { trusted_proxies, ..env(dir.path())? })
+}
+
+impl Control {
+    /// Has somebody else say who is a person.
+    pub(crate) fn set_turnstile(&self, url: &str) {
+        url.clone_into(&mut self.services_at.lock().unwrap_or_else(PoisonError::into_inner).turnstile);
+    }
 }
 
 pub(crate) fn route(id: &str, service: &str, middlewares: &[&str]) -> v1::Route {

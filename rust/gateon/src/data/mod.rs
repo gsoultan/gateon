@@ -9,6 +9,7 @@
 mod archive;
 mod audit;
 mod blocks;
+pub mod clamav;
 mod db;
 pub mod geoip;
 pub mod host;

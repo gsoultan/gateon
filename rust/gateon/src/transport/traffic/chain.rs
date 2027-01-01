@@ -19,7 +19,7 @@ use crate::domain::policy::{
     Change, Coding, Compress, Cors, Counted, Headers, Proto, Rate, Reroute, Transform, Work, for_anybody,
 };
 use crate::domain::rule::Asked;
-use crate::usecase::{Busy, Cache, Incoming, Link, Memory, Trouble, Who};
+use crate::usecase::{Busy, Cache, Held, Incoming, Link, Memory, Share, Trouble, Who};
 
 /// The largest body that is held so that a request can be sent again.
 const REPEATED: u64 = 1024 * 1024;
@@ -57,6 +57,10 @@ pub struct Passage<'a> {
     pub owed: Option<Said>,
     /// What the operator has to know of it, and why.
     pub told: Vec<(&'static str, String)>,
+    /// What its body takes of the memory there is for that.
+    pub share: Option<Share<'a>>,
+    /// What its page gets that nobody sees.
+    pub lure: String,
     /// Whether it is written down, and under which name.
     pub log: Option<Option<&'a str>>,
 }
@@ -93,6 +97,8 @@ impl<'a> Passage<'a> {
             is_asking: false,
             owed: None,
             told: Vec::new(),
+            share: None,
+            lure: String::new(),
             log: None,
         }
     }
@@ -117,6 +123,7 @@ impl<'a> Passage<'a> {
         for link in chain {
             self.pass(link).await?;
         }
+        self.baited();
         self.owed.take().map_or(Ok(()), Err)
     }
 
@@ -159,6 +166,7 @@ impl<'a> Passage<'a> {
             Work::Compress(compress) => self.compress(compress),
             Work::Body(most) => self.limit(*most)?,
             Work::Retry(attempts) => self.attempts = self.attempts.max(*attempts),
+            Work::Entropy(most) => self.measure(*most),
             _ => return self.guarded(link).await,
         }
         Ok(())
@@ -184,10 +192,29 @@ impl<'a> Passage<'a> {
                 self.draft.set_named("X-Forwarded-Client-Cert", Change::Remove);
                 return Ok(());
             }
-            _ => return self.remembered(link),
+            _ => return self.watched(link).await,
         }
         self.is_guarded = true;
         Ok(())
+    }
+
+    /// Passes one that keeps attackers and programs out.
+    async fn watched(&mut self, link: &'a Link) -> Result<(), Said> {
+        match (&link.policy.work, &link.memory) {
+            (Work::Honeypot(traps), _) => self.unbaited(traps),
+            (Work::Decoys(decoys), _) => self.undeceived(decoys),
+            (Work::Tarpit(tarpit), _) => {
+                self.held_up(tarpit).await;
+                Ok(())
+            }
+            (Work::Bots(_), Memory::Porter(porter)) => self.vetted(porter),
+            (Work::Pow(effort), Memory::Seal(seal)) => self.worked(effort, seal),
+            (Work::Uploads(how), Memory::Inspector(inspector)) => self.inspected(how, inspector).await,
+            (Work::Graphql(how), _) => self.questioned(how).await,
+            (Work::Schema(_), Memory::Schema(rule)) => self.validated(rule).await,
+            (Work::Turnstile(how), Memory::People(people)) => self.personal(how, people).await,
+            _ => self.remembered(link),
+        }
     }
 
     /// Passes one that remembers the requests before.
@@ -311,6 +338,32 @@ impl<'a> Passage<'a> {
         if compress.coding != Coding::Any {
             self.draft.set("Accept-Encoding", Change::Remove);
         }
+    }
+
+    /// Has a body looked at on its way that ought to be a text: one that is
+    /// as even as noise is none.
+    fn measure(&mut self, most: f64) {
+        let kind = self.draft.header("content-type").unwrap_or_default().to_ascii_lowercase();
+        let is_text = kind.is_empty()
+            || ["text/", "json", "xml", "x-www-form-urlencoded", "javascript"].iter().any(|text| kind.contains(text));
+        if is_text && self.draft.header("content-encoding").is_none() {
+            self.body.measure(most);
+        }
+    }
+
+    /// Holds all of the body, as long as there is memory for that.
+    ///
+    /// # Errors
+    /// What is answered when the client does not send it.
+    pub async fn whole(&mut self, most: u64) -> Result<Held, Said> {
+        let total = self.traffic.control.room_for_uploads().total;
+        let share = self.share.get_or_insert_with(|| self.traffic.control.share());
+        let held = self.body.hold_within(most, (share, total)).await.map_err(|trouble| no_body(&trouble, &self.draft))?;
+        if held == Held::Whole {
+            let length = self.body.held();
+            self.draft.hold(length);
+        }
+        Ok(held)
     }
 
     fn limit(&mut self, most: u64) -> Result<(), Said> {

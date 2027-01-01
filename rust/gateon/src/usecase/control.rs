@@ -70,6 +70,12 @@ pub struct Control {
     pub(super) assistant: super::assistant::Assistant,
     pub(super) plans: super::plan::Plans,
     pub(super) listened: super::doors::Listened,
+    /// What the bodies take that are held.
+    pub(super) holding: super::holding::Holding,
+    /// How the clients have behaved.
+    pub(super) conduct: super::conduct::Conduct,
+    /// What is known of the crawlers of AI vendors.
+    pub(super) crawlers: super::crawlers::Crawlers,
     /// Whether a large file is being received: one at a time, or they could
     /// fill the disk.
     pub receiving: AtomicBool,
@@ -126,6 +132,9 @@ impl Control {
             assistant: super::assistant::Assistant::default(),
             plans: super::plan::Plans::default(),
             listened: super::doors::Listened::default(),
+            holding: super::holding::Holding::default(),
+            conduct: super::conduct::Conduct::default(),
+            crawlers: super::crawlers::Crawlers::default(),
             receiving: AtomicBool::new(false),
         };
         let config = control.globals.get();

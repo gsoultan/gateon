@@ -133,6 +133,8 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0121](./0121-the-rust-gateway-serves-traffic-from-a-plan-read-once.md) | The Rust gateway serves traffic from a plan that is read once | Accepted |
 | [0122](./0122-what-a-route-sets-up-is-a-chain-a-request-goes-through-once.md) | What a route sets up is a chain a request goes through once | Accepted |
 | [0123](./0123-a-request-shows-who-it-is-to-one-place-in-the-rust-gateway.md) | A request shows who it is to one place in the Rust gateway | Accepted |
+| [0124](./0124-one-record-of-how-a-client-behaved-in-the-rust-gateway.md) | The Rust gateway keeps one record of how a client behaved | Accepted |
+| [0125](./0125-what-bodies-hold-is-looked-at-within-one-limit-in-the-rust-gateway.md) | What bodies hold is looked at within one limit in the Rust gateway | Accepted |
 
 ## Conventions
 

@@ -32,7 +32,10 @@ use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Passing, Plan, Po
 mod asking;
 #[cfg(test)]
 mod asking_tests;
+#[cfg(test)]
+mod body_tests;
 mod chain;
+mod challenge;
 mod draft;
 mod encoders;
 mod filter;
@@ -42,9 +45,17 @@ mod guards;
 mod keep;
 mod login;
 mod outlet;
+mod queries;
 mod reply;
+mod schemas;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trap_tests;
+mod traps;
+#[cfg(test)]
+mod upload_tests;
+mod uploads;
 
 /// The most connections to one backend that a core keeps for later.
 const MOST_KEPT: usize = 256;
@@ -67,6 +78,8 @@ pub struct Traffic {
     /// Where the names of this core's requests go on from.
     names: Cell<u64>,
     encoders: Encoders,
+    /// How many are kept busy with nonsense.
+    teased: Rc<Cell<usize>>,
 }
 
 impl Traffic {
@@ -82,7 +95,7 @@ impl Traffic {
         });
         let encoders = Encoders::new(most.div_ceil(env.workers.max(1)));
         let start = secret::random::<8>().map_or_else(|_| u64::from(std::process::id()), u64::from_ne_bytes);
-        Self { control, forwarder, plan, names: Cell::new(start), encoders }
+        Self { control, forwarder, plan, names: Cell::new(start), encoders, teased: Rc::default() }
     }
 
     /// What it serves for.
@@ -240,6 +253,9 @@ impl<S: Service> Entrance<S> {
 
     fn is_ours(&self, req: &Request<'_>) -> bool {
         let Ok(path) = Path::read(req.path()) else { return false };
+        if self.traffic.plan().decoys.caught(&path.routed, |name| first(req, name)).is_some() {
+            return false;
+        }
         let is_likely = PROBES.contains(&&*path.routed)
             || config::is_public(self.traffic.control.env(), self.traffic.control.config().management.as_ref());
         is_likely && self.is_gates(req, &path, self.choose(&self.traffic.plan(), req, &path).as_ref())
@@ -259,11 +275,12 @@ impl<S: Service> Entrance<S> {
         })
     }
 
-    /// Whether who sends it is somewhere nobody may come from.
+    /// Whether who sends it is turned away, or is where nobody may come from.
     fn is_fenced(&self, req: &Request<'_>) -> bool {
-        let plan = self.traffic.plan();
+        let (plan, client) = (self.traffic.plan(), caller::address(req, &self.traffic.control));
         let fence = plan.fence.as_ref();
-        fence.is_some_and(|(list, atlas)| !guards::admits(list, atlas.as_deref(), caller::address(req, &self.traffic.control)))
+        self.traffic.control.is_banned(client)
+            || fence.is_some_and(|(list, atlas)| !guards::admits(list, atlas.as_deref(), client))
     }
 
     async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
@@ -281,6 +298,10 @@ impl<S: Service> Entrance<S> {
             }
         };
         let plan = self.traffic.plan();
+        if let Some(what) = plan.decoys.caught(&path.routed, |name| first(req, name)) {
+            let client = caller::address(req, &self.traffic.control);
+            return outlet(Vec::new()).say(self.traffic.decoyed(req, client, (&plan.decoys, &what))).await;
+        }
         let way = self.choose(&plan, req, &path);
         let is_secure = self.is_secure(req);
         let way = match open(way.as_ref(), is_secure) {
@@ -290,6 +311,7 @@ impl<S: Service> Entrance<S> {
         let mut draft = Draft::new(req, path, &self.traffic.control);
         (draft.is_secure, draft.is_tls, draft.id) = (is_secure, self.door.is_tls, id);
         let mut passage = Passage::new(&self.traffic, req, draft, Incoming::new(body, MOST_BODY));
+        passage.bait(&plan);
         if let Err(said) = passage.enter(&way.chain).await {
             outlet(std::mem::take(&mut passage.after)).without_service().say(said).await;
             return self.note(&passage, began, &status);
@@ -359,6 +381,11 @@ impl<S: Service> Entrance<S> {
     fn note(&self, passage: &Passage<'_>, began: Instant, status: &Cell<u16>) {
         for (what, why) in &passage.told {
             self.traffic.control.logger().warn(what, &[("path", &passage.req.path()), ("why", why)]);
+        }
+        if let Some(bits) = passage.body.is_noise() {
+            let about: [(&str, &dyn std::fmt::Display); 3] =
+                [("client", &passage.draft.client), ("path", &passage.req.path()), ("bits_per_byte", &bits)];
+            self.traffic.control.logger().warn("what says to be a text is as even as noise", &about);
         }
         let Some(name) = passage.log else { return };
         let (draft, took) = (&passage.draft, began.elapsed().as_micros() as f64 / 1000.0);

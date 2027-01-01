@@ -112,19 +112,31 @@ pub struct TrafficEnv {
     pub most_brotli: Option<usize>,
     /// How many steps an expression of a `policy` may take for one request.
     pub steps: u64,
+    /// How many networks the lists of crawlers may have in all.
+    pub most_ranges: Option<usize>,
+    /// How many uploads are looked through at once, and the largest in
+    /// megabytes.
+    pub uploads: (Option<usize>, Option<usize>),
+    /// The largest body that is held against a schema, in bytes, and how many
+    /// large ones at once.
+    pub schemas: (Option<usize>, Option<usize>),
 }
 
 impl TrafficEnv {
     fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
         let bound = |name: &str, usual: Duration| bound(name, text(name)?, usual);
         let most = |name: &str| text(name)?.map(|most| count(name, &most)).transpose();
+        let bytes = |name: &str| text(name)?.map(|most| number(name, &most, 1 << 30)).transpose();
         Ok(Self {
             longest_stream: bound("GATEON_STREAM_MAX_LIFETIME", LONGEST_STREAM)?,
             quiet_stream: bound("GATEON_STREAM_IDLE_TIMEOUT", QUIET_STREAM)?,
             quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
             most_brotli: most("GATEON_COMPRESS_MAX_BROTLI_ENCODERS")?,
-            steps: most("GATEON_POLICY_CEL_COST_LIMIT")?.map_or(STEPS, |steps| steps as u64),
+            steps: bytes("GATEON_POLICY_CEL_COST_LIMIT")?.map_or(STEPS, |steps| steps as u64),
+            most_ranges: bytes("GATEON_AI_AGENT_MAX_PREFIXES")?,
+            uploads: (most("GATEON_FILE_SCAN_MAX_CONCURRENT")?, most("GATEON_FILE_SCAN_MAX_MB")?),
+            schemas: (bytes("GATEON_SCHEMA_VALIDATION_MAX_BODY_BYTES")?, most("GATEON_SCHEMA_VALIDATION_MAX_LARGE_BODIES")?),
         })
     }
 }
@@ -264,8 +276,12 @@ fn is_yes(text: &str) -> bool {
 }
 
 fn count(name: &str, text: &str) -> Result<usize> {
-    let number = text.parse().ok().filter(|n| (1..=65_535).contains(n));
-    number.ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to 65535")))
+    number(name, text, 65_535)
+}
+
+fn number(name: &str, text: &str, most: usize) -> Result<usize> {
+    let number = text.parse().ok().filter(|n| (1..=most).contains(n));
+    number.ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to {most}")))
 }
 
 fn networks(name: &str, list: Option<String>) -> Result<Vec<Network>> {

@@ -7,6 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::net::SocketAddr;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use beerus::Result;
@@ -17,12 +18,13 @@ use kinetio_http::{Config, CoreServer, HeaderList, Request, Response, Service, S
 use super::Traffic;
 use crate::domain::fail::invalid;
 use crate::scratch;
-use crate::usecase::object_tests::{entrypoint, middleware, route, service, started};
+use crate::usecase::Control;
+use crate::usecase::object_tests::{entrypoint, middleware, route, service, started_behind};
 
 /// A backend that keeps what it is asked, and does what the path says.
 #[derive(Clone, Default)]
 pub(super) struct Origin {
-    asked: Rc<RefCell<Vec<String>>>,
+    pub(super) asked: Rc<RefCell<Vec<String>>>,
     /// The headers of the last request, a line for each.
     pub(super) shown: Rc<RefCell<String>>,
     /// How many requests it fails before it does what it should.
@@ -61,11 +63,20 @@ impl Service for Origin {
         if req.path().contains("open") {
             let _ = headers.insert("access-control-allow-origin", "https://its.own");
         }
-        let text = format!("one secret of {} times", self.asked.borrow().len());
+        let mut text = format!("one secret of {} times", self.asked.borrow().len());
+        if req.path().contains("page") {
+            headers = HeaderList::new();
+            let _ = headers.insert("content-type", "text/html; charset=utf-8");
+            let _ = headers.insert("etag", "\"1\"");
+            text = format!("<html><body>{text}</body></html>");
+        }
         if req.path().contains("cut") {
             answer.send_sized_head(StatusCode::OK, headers, 1000);
             let _ = answer.write(text.as_bytes()).await;
             return answer.abort();
+        }
+        if req.path().contains("source") {
+            text = "<html><body></body></html>".to_owned();
         }
         answer.send_sized_head(StatusCode::OK, headers, text.len() as u64);
         let _ = answer.write(text.as_bytes()).await;
@@ -87,8 +98,25 @@ pub(super) type Set<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
 
 /// Runs `test` against a gateway with a route `/r` that has all of these.
 pub(super) fn with(middlewares: &[Set<'_>], test: impl AsyncFnOnce(SocketAddr, Origin) -> Result<()>) -> Result<()> {
+    with_all(|_| Ok(()), middlewares, async |to, Around { origin, .. }| test(to, origin).await)
+}
+
+/// What is around a gateway.
+pub(super) struct Around {
+    pub(super) origin: Origin,
+    pub(super) control: Arc<Control>,
+}
+
+/// The same with a gateway that `set` has set up, and that believes this
+/// host who a client is.
+pub(super) fn with_all(
+    set: impl FnOnce(&Control) -> Result<()>,
+    middlewares: &[Set<'_>],
+    test: impl AsyncFnOnce(SocketAddr, Around) -> Result<()>,
+) -> Result<()> {
     let dir = scratch::Dir::new()?;
-    let control = started(&dir)?;
+    let control = started_behind(&dir, "127.0.0.1")?;
+    set(&control)?;
     kinetio::block_on(async {
         let (origin, backend, web) = (Origin::default(), TcpListener::bind("127.0.0.1:0")?, TcpListener::bind("127.0.0.1:0")?);
         let address = web.local_addr()?;
@@ -106,7 +134,7 @@ pub(super) fn with(middlewares: &[Set<'_>], test: impl AsyncFnOnce(SocketAddr, O
             kinetio::spawn(async move { drop(CoreServer::new(of, Config::default()).listen(backend).serve().await) }),
             kinetio::spawn(async move { drop(CoreServer::new(gateway, Config::default()).listen(web).serve().await) }),
         ];
-        let done = test(address, origin).await;
+        let done = test(address, Around { origin, control }).await;
         served.iter().for_each(kinetio::JoinHandle::abort);
         done
     })

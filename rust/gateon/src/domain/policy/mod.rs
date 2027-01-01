@@ -10,6 +10,7 @@
 
 mod access;
 mod cross;
+mod everywhere;
 mod fields;
 mod limits;
 mod message;
@@ -22,9 +23,11 @@ use gateon_proto::v1::Middleware;
 
 pub use access::{Auth, Binding, Forward, Issuer, Keys as KeyList, Login, Rule, Shows, Signature, Users, listed};
 pub use cross::{Refusal, Ruling};
-pub use fields::{Secret, Url, duration};
+pub use everywhere::{check_everywhere, decoys, everywhere};
+pub use fields::{Secret, Url, duration, is_token};
 pub use limits::{Breaker, Cache, Coding, Compress, Counted, InFlight, Rate};
 pub use message::{Change, Changes, Cors, Headers, Proto, Reroute, Rewrite, Transform, for_anybody};
+pub use protect::{Bots, Crawlers, Graphql, Schema, Severity, Tarpit, Turnstile, Uploads, Work as Effort};
 
 use self::fields::Fields;
 use super::fail::invalid;
@@ -55,7 +58,7 @@ pub enum Work {
     /// `cors`; the backend's own when there is none.
     Cors(Option<message::Cors>),
     /// `deception`.
-    Decoys(protect::Decoys),
+    Decoys(super::trap::Decoys),
     /// `entropy`.
     Entropy(f64),
     /// `errors`.

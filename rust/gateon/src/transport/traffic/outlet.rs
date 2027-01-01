@@ -5,7 +5,9 @@
 //! on its way in: the last one it passed is the first its answer meets.
 
 use std::cell::Cell;
+use std::time::Duration;
 
+use kinetio::time::sleep;
 use kinetio::yield_now;
 use kinetio_http::stream::ResponseWriter;
 use kinetio_http::{HeaderList, StatusCode};
@@ -21,6 +23,11 @@ use crate::usecase::{Gone, Sink, Ticket, add};
 /// said so of what it sent.
 const HELD: usize = 64 * 1024;
 
+/// How often a client gets a little more of what has no end, and how many
+/// times: four minutes in all.
+const DRIP: Duration = Duration::from_secs(1);
+const DRIPS: u8 = 240;
+
 /// What a middleware still has to do with the answer.
 pub enum After<'a> {
     /// Changes its headers.
@@ -33,6 +40,12 @@ pub enum After<'a> {
     /// Says it where the route does not, unless the backend does: to a page
     /// of another site, if it was one that asked.
     Anybody(Option<Ruling>),
+    /// Sets one of the operator's.
+    Named(&'a str, &'a str),
+    /// Sets a cookie, beside the backend's.
+    Cookie(String),
+    /// Puts something in a page that nobody sees.
+    Lure(String),
     /// Has pages for errors.
     Pages(&'a [(u16, Option<String>)]),
     /// Replaces a text in it.
@@ -151,11 +164,27 @@ impl<'a> Outlet<'a> {
     /// Answers this.
     pub async fn say(mut self, said: Said) {
         self.keeper = None;
+        if let Some(_place) = said.drip {
+            self.begin(said.status, said.headers, None);
+            return self.drip().await;
+        }
         self.begin(said.status, said.headers, Some(said.body.len() as u64));
         let mut body = if self.is_head { Vec::new() } else { said.body.into_owned() };
         if body.is_empty() || self.write(&mut body).await.is_ok() {
             self.finish(None).await;
         }
+    }
+
+    /// Keeps a client busy with very little, for a while.
+    async fn drip(mut self) {
+        for turn in 0..DRIPS {
+            let mut piece: Vec<u8> = (0..=u8::MAX).map(|n| n.wrapping_mul(167).wrapping_add(turn)).collect();
+            if self.write(&mut piece).await.is_err() {
+                return;
+            }
+            sleep(DRIP).await;
+        }
+        self.finish(None).await;
     }
 
     /// The answer is whole.
@@ -200,6 +229,18 @@ impl<'a> Outlet<'a> {
         match after {
             After::Change(changes) => head.change(changes),
             After::Set(all) => all.into_iter().for_each(|(name, value)| head.set(name, value)),
+            After::Named(name, value) => {
+                head.leave_out(|of| of.eq_ignore_ascii_case(name));
+                let _ = head.headers.insert(name.to_owned(), value.to_owned());
+            }
+            After::Cookie(cookie) => drop(head.headers.insert("Set-Cookie", cookie)),
+            After::Lure(lure) => {
+                let is_plain = head.headers.get("content-encoding").is_none();
+                if head.status == StatusCode::OK && is_plain && head.kind() == "text/html" {
+                    head.leave_out(is_of_one_body);
+                    self.filter(Filter::Lure { lure, last: Vec::new(), is_page: false }, head);
+                }
+            }
             After::Cors(said) => {
                 head.leave_out(|name| name.get(..15).is_some_and(|start| start.eq_ignore_ascii_case("access-control-")));
                 for (name, value) in said {

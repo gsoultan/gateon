@@ -96,12 +96,6 @@ pub fn read_members(text: &[u8]) -> Result<Vec<(String, String)>, JsonError> {
     Ok(members)
 }
 
-/// Whether a text is one JSON value and nothing else.
-pub fn is_json(text: &[u8]) -> bool {
-    let mut parser = Parser::new(text);
-    parser.skip_value().and_then(|()| parser.finish()).is_ok()
-}
-
 /// An array of messages, each field by the name the `.proto` files give it
 /// and only where it holds something. Numbers of 64 bits are numbers.
 ///
