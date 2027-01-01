@@ -43,9 +43,9 @@
   "overrides": {
     "@tanstack/react-query": "^5.104.5",
     "postcss": "^8.5.31",
-    "es-toolkit": "^1.53.2",
     "nanoid": "^3.3.18",
     "brace-expansion": "^5.0.12",
+    "es-toolkit": "^1.53.2",
     "fast-uri": "^3.1.9",
     "source-map-js": "^1.2.2",
     "serialize-javascript": "^7.1.3",
