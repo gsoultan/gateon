@@ -184,3 +184,7 @@ trace_archive/
 # storm writes a bootstrap program beside the models while it runs and
 # removes it after; one left by an interrupted run must not be committed.
 .storm-bootstrap-*/
+# Generated from the copy of the Wardeon ingest API (ADR 0116) by `make proto`.
+proto/wardeon/v1/*.go
+proto/wardeon/v1/wardeonv1connect/
+ui/src/services/gen/wardeon/

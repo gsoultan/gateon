@@ -20,6 +20,31 @@ export interface SiemStatus {
   stats: SiemStats;
 }
 
+/** What the Wardeon exporter has done since the gateway started (ADR 0116). */
+export interface WardeonStats {
+  enqueued: number;
+  shipped: number;
+  /** Lost to a full queue, to export turned off while waiting, or to shutdown. */
+  dropped: number;
+  /** In a batch the hub refused as malformed; not sent again. */
+  rejected: number;
+  /** Failed Push calls; each is retried unless rejected. */
+  failures: number;
+}
+
+export interface WardeonStatus {
+  enabled: boolean;
+  url?: string;
+  sender?: string;
+  queueSize: number;
+  queued: number;
+  stats: WardeonStats;
+  /** What went wrong, in the gateway's words; never the raw error. */
+  lastError?: string;
+  lastErrorAt?: string;
+  lastShippedAt?: string;
+}
+
 /** Enabled HTTP routes by the mode of the WAF that inspects each one. */
 export interface RouteCoverage {
   total: number;
@@ -129,6 +154,8 @@ export interface SecurityPosture {
   clamav: ClamavPosture;
   signatures: SignaturePosture;
   siem: SiemStatus;
+  /** Absent from a gateway older than the Wardeon exporter. */
+  wardeon?: WardeonStatus;
   fim?: FimStatus;
   ebpf: EbpfPosture;
   score: PostureScore;

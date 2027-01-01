@@ -50,7 +50,7 @@ updates:
       ui-minor-and-patch:
         update-types: [minor, patch]
 
-  # The conformance suite, and the Rust gateway as it is written (ADR 0116).
+  # The conformance suite, and the Rust gateway as it is written (ADR 0120).
   - package-ecosystem: cargo
     directory: /rust
     schedule:

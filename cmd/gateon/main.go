@@ -254,8 +254,9 @@ func main() {
 
 	// Correlate recorded threats into MITRE-annotated incidents, drive graduated
 	// mitigation (reputation degrade -> restrict -> optional eBPF shun), and (when
-	// configured via GATEON_SIEM_*) export them to an external SIEM.
-	startThreatPipeline(ctx, version())
+	// configured via GATEON_SIEM_*) export them to an external SIEM, and send
+	// them to a Wardeon hub when the dashboard enables it (ADR 0116).
+	startThreatPipeline(ctx, version(), globalReg)
 
 	// Initialize the reputation store if enabled.
 	var ipReputation *reputation.IPReputationStore

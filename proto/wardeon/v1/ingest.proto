@@ -1,0 +1,69 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+// A copy of proto/wardeon/v1/ingest.proto from github.com/gsoultan/wardeon
+// (commit 74c0f5c). Wardeon owns this file: change it there and copy it here,
+// never the other way, so the gateway and the hub cannot drift apart on the
+// wire. Gateon is a client of IngestService only (ADR 0116).
+
+syntax = "proto3";
+
+package wardeon.v1;
+
+// How events reach the hub: from Wardeon agents, from Gateon, and from any
+// other sender. Send binary protobuf (application/proto or gRPC); the hub
+// decodes this call without allocating per event and has no JSON mapping
+// for it.
+service IngestService {
+  // Delivers a batch of events. The hub accepts a batch whole or refuses it
+  // whole, so a sender retries a refused batch as is. Events that exceed the
+  // hub's per-event limits are cut and counted in Event.lost, not refused.
+  //
+  // A request over the hub's message limit (1 MiB) is refused with
+  // RESOURCE_EXHAUSTED; split the batch and send again.
+  rpc Push(PushRequest) returns (PushResponse);
+}
+
+// How urgent an event is. Sigma levels map one to one.
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_INFO = 1;
+  SEVERITY_LOW = 2;
+  SEVERITY_MEDIUM = 3;
+  SEVERITY_HIGH = 4;
+  SEVERITY_CRITICAL = 5;
+}
+
+// One named value. Names follow the Elastic Common Schema where one fits,
+// such as "source.ip", "user.name", "url.path" or "rule.id".
+message Field {
+  string name = 1;
+  string value = 2;
+}
+
+// One record from a host, a device or Gateon.
+message Event {
+  // When it happened, in nanoseconds since the Unix epoch.
+  int64 time_unix_nanos = 1;
+  // What wrote it, such as "sshd", "nginx" or "gateon.waf".
+  string source = 2;
+  Severity severity = 3;
+  // The original line or a one-line summary.
+  string message = 4;
+  repeated Field fields = 5;
+  // Parts the sender already dropped or cut to fit its own limits.
+  uint32 lost = 6;
+}
+
+message PushRequest {
+  // The sender's stable name, such as the host name or "gateon@edge-1".
+  string sender = 1;
+  repeated Event events = 2;
+}
+
+message PushResponse {
+  // Events the hub took. Equal to the number sent when the call succeeds.
+  uint32 accepted = 1;
+  // Of those, how many the hub had to cut or trim to its limits.
+  uint32 trimmed = 2;
+}

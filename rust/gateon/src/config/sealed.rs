@@ -40,6 +40,14 @@ fn lower(text: &str) -> String {
     text.trim().to_ascii_lowercase()
 }
 
+/// The scheme, host and port of a URL: another path on a server is no other
+/// server.
+fn origin(url: &str) -> String {
+    let url = lower(url);
+    let (scheme, rest) = url.split_once("://").unwrap_or_default();
+    format!("{scheme}://{}", rest.split(['/', '?', '#', '\\']).next().unwrap_or_default())
+}
+
 /// Every place for a secret, also the empty ones.
 fn secrets(config: &mut GlobalConfig) -> Vec<Secret<'_>> {
     let mut all = Vec::new();
@@ -82,6 +90,9 @@ fn secrets(config: &mut GlobalConfig) -> Vec<Secret<'_>> {
     if let Some(ai) = &mut config.ai {
         let to = format!("{}|{}", ai.provider, lower(&ai.base_url));
         add("ai.api_key", &mut ai.api_key, to, Form::Plain);
+    }
+    if let Some(hub) = &mut config.wardeon {
+        add("wardeon.token", &mut hub.token, origin(&hub.url), Form::Plain);
     }
     listed(&mut config.security_advanced, &mut config.alerting, &mut all);
     all
@@ -366,6 +377,8 @@ mod tests {
         auth.database_url = "postgres://ann:hunter2@db/g?sslmode=disable".into();
         config.redis = Some(v1::RedisConfig { addr: "cache:6379".into(), password: "hunter2".into(), ..Default::default() });
         config.cloudflare = Some(v1::CloudflareConfig { api_token: "$env:TOKEN".into(), ..Default::default() });
+        let url = "https://hub.example:7880/in".into();
+        config.wardeon = Some(v1::WardeonConfig { enabled: true, url, token: "to-the-hub".into(), ..Default::default() });
         config.alerting.get_or_insert_default().dispatchers = vec![
             v1::AlertDispatcher { r#type: "slack".into(), webhook_url: WEB.into(), ..Default::default() },
             v1::AlertDispatcher { id: "b".into(), webhook_url: "https://b.example".into(), ..Default::default() },
@@ -381,7 +394,7 @@ mod tests {
         let mut shown = stored.clone();
         show(&mut shown, &references, true);
         let text = format!("{shown:?}");
-        for secret in ["hunter2", "from-outside", "T0/secret", "\"key\""] {
+        for secret in ["hunter2", "from-outside", "T0/secret", "to-the-hub", "\"key\""] {
             assert!(!text.contains(secret), "{secret} is in {text}");
         }
         assert!(
@@ -410,7 +423,8 @@ mod tests {
             change(&mut update);
             keep(&mut update, &mut stored.clone(), &references, &var, is_admin).map(|_| update)
         };
-        let refused: [fn(&mut GlobalConfig); 9] = [
+        let refused: [fn(&mut GlobalConfig); 10] = [
+            |c| c.wardeon.get_or_insert_default().url = "https://hub.example:7881/in".into(),
             |c| c.redis.get_or_insert_default().addr = "evil:6379".into(),
             |c| c.auth.get_or_insert_default().database_url = "postgres://ann:__gateon_redacted__@evil/g".into(),
             |c| c.alerting.get_or_insert_default().dispatchers.iter_mut().for_each(|d| d.id = "new".into()),
@@ -427,6 +441,9 @@ mod tests {
         let by_reference: fn(&mut GlobalConfig) = |c| c.redis.get_or_insert_default().password = "$env:TOKEN".into();
         assert!(attempt(by_reference, false).is_err_and(|e| e.code == Code::FORBIDDEN));
         assert!(attempt(by_reference, true)?.redis.is_some_and(|r| r.password == "from-outside"));
+        let elsewhere: fn(&mut GlobalConfig) =
+            |c| c.wardeon.get_or_insert_default().url = "https://Hub.example:7880/other".into();
+        assert!(attempt(elsewhere, true)?.wardeon.is_some_and(|w| w.token == "to-the-hub"));
         let emptied = attempt(
             |c| {
                 c.auth.get_or_insert_default().paseto_secret.clear();

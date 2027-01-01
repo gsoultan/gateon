@@ -38,7 +38,7 @@ pub fn sections(stored: &GlobalConfig, proposed: &GlobalConfig) -> Vec<&'static 
         }};
     }
     let all = differ!(
-        auth management audit rbac ai update cloudflare tls redis log waf ebpf debugger otel transport ha anomaly_detection
+        auth management audit rbac ai update cloudflare wardeon tls redis log waf ebpf debugger otel transport ha anomaly_detection
         geoip security_advanced alerting profile
     );
     all.into_iter().filter(|(is_other, _)| *is_other).map(|(_, name)| name).collect()
@@ -60,6 +60,7 @@ pub fn changes(stored: &GlobalConfig, proposed: &GlobalConfig) -> Vec<&'static s
         ai,
         update,
         cloudflare,
+        wardeon,
         // By their fields, below.
         tls: _,
         redis: _,
@@ -77,7 +78,7 @@ pub fn changes(stored: &GlobalConfig, proposed: &GlobalConfig) -> Vec<&'static s
         alerting: _,
         profile: _,
     } = proposed;
-    whole!(auth management audit rbac ai update cloudflare);
+    whole!(auth management audit rbac ai update cloudflare wardeon);
     parts(stored, proposed, &mut found);
     firewall(&of(stored.waf.as_ref()), &of(proposed.waf.as_ref()), &mut found);
     found
@@ -168,12 +169,13 @@ mod tests {
         for (at, change) in open.into_iter().enumerate() {
             assert_eq!(changed(change), Vec::<&str>::new(), "{at}");
         }
-        let closed: [(Change, &str); 12] = [
+        let closed: [(Change, &str); 13] = [
             (|c| c.auth.get_or_insert_default().enabled = true, "auth"),
             (|c| c.management.get_or_insert_default().bind = "x".into(), "management"),
             (|c| c.audit.get_or_insert_default().enabled = true, "audit"),
             (|c| c.rbac.get_or_insert_default().roles.push(Default::default()), "rbac"),
             (|c| c.ai.get_or_insert_default().enabled = true, "ai"),
+            (|c| c.wardeon.get_or_insert_default().sender = "x".into(), "wardeon"),
             (|c| c.update.get_or_insert_default().check_disabled = true, "update"),
             (|c| c.cloudflare.get_or_insert_default().api_token = "x".into(), "cloudflare"),
             (|c| c.tls.get_or_insert_default().client_auth_type = "x".into(), "tls.client_auth_type"),

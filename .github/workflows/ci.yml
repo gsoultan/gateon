@@ -246,7 +246,7 @@ jobs:
       # What a client sees of this build: every management route and call for
       # every role, every middleware, the WAF's verdicts, and malformed
       # requests byte for byte, over the network against the real process. The
-      # Rust gateway has to pass the same records (ADR 0116). In `build`
+      # Rust gateway has to pass the same records (ADR 0120). In `build`
       # because that check is already required.
       - name: Install Rust
         env:

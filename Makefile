@@ -329,7 +329,7 @@ rust:
 	cd rust && cargo test --locked --release
 
 ## conformance: run a gateway as a real process and hold it to what the suite
-##              in rust/gateon-conformance records (ADR 0116): every management
+##              in rust/gateon-conformance records (ADR 0120): every management
 ##              route and call for every role, every middleware, routing, TLS,
 ##              WebSocket, TCP, malformed requests, and the WAF's verdicts. It
 ##              builds this tree unless GATEON_CONFORMANCE_BINARY names another

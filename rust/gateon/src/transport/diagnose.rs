@@ -84,6 +84,25 @@ struct Shipper {
     stats: Shipped,
 }
 
+#[derive(Default, ToJson)]
+struct Sent {
+    enqueued: u64,
+    shipped: u64,
+    dropped: u64,
+    rejected: u64,
+    failures: u64,
+}
+
+/// Off until there are events to send.
+#[derive(Default, ToJson)]
+struct Hub {
+    enabled: bool,
+    #[json(rename = "queueSize")]
+    room: u32,
+    queued: u32,
+    stats: Sent,
+}
+
 #[derive(ToJson)]
 struct Kernel {
     enabled: bool,
@@ -153,6 +172,7 @@ struct Posture {
     clamav: Scanner,
     signatures: Signatures,
     siem: Shipper,
+    wardeon: Hub,
     ebpf: Kernel,
     score: Score,
     #[json(rename = "blindSpots")]
@@ -176,6 +196,7 @@ fn posture(report: Report, config: &v1::GlobalConfig) -> Posture {
         // They come with the firewall that compares uploads with them.
         signatures: Signatures { enabled: scanning > 0, routes: scanning, rules: 0 },
         siem: Shipper::default(),
+        wardeon: Hub::default(),
         ebpf: Kernel { enabled: config.ebpf.as_ref().is_some_and(|e| e.enabled), attached: false, shunned: 0 },
         score: Score { percent: score(&report.protections), controls: report.protections.into_iter().map(Into::into).collect() },
         blind: Blind(report.blind, report.more_blind),

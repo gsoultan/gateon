@@ -20,6 +20,7 @@ import (
 	"github.com/gsoultan/gateon/internal/security/fim"
 	"github.com/gsoultan/gateon/internal/security/posture"
 	"github.com/gsoultan/gateon/internal/security/siem"
+	"github.com/gsoultan/gateon/internal/security/wardeon"
 	"github.com/gsoultan/gateon/internal/security/yara"
 	epserver "github.com/gsoultan/gateon/internal/server/entrypoint"
 	"github.com/gsoultan/gateon/internal/server/handlers"
@@ -124,6 +125,7 @@ func newPostureProvider(d postureDeps) handlers.SecurityPostureProvider {
 			ClamAV:      clamavPosture(ctx, d.globalStore, d.clamav),
 			Signatures:  signaturePosture(cov),
 			SIEM:        siem.CurrentStatus(),
+			Wardeon:     wardeon.CurrentStatus(),
 			Ebpf:        ebpfPosture(ctx, d.globalStore, d.ebpf),
 			Score:       posture.Compute(pc),
 			BlindSpots:  posture.BlindSpots(pc),

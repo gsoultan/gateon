@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::net::IpAddr;
 
 use beerus::{Code, Error, Result};
-use gateon_proto::v1::{AIConfig, GeoIPConfig, GlobalConfig, UpdateConfig};
+use gateon_proto::v1::{AIConfig, GeoIPConfig, GlobalConfig, UpdateConfig, WardeonConfig};
 
 use super::fail::invalid;
 use super::{boundary, target};
@@ -63,6 +63,9 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
     if proposed.update != stored.update {
         proposed.update.as_ref().map_or(Ok(()), updates)?;
     }
+    if proposed.wardeon != stored.wardeon {
+        proposed.wardeon.as_ref().map_or(Ok(()), hub)?;
+    }
     image(stored, proposed, host.clamav_images)?;
     if let Some(geoip) = &proposed.geoip {
         countries(stored.geoip.as_ref(), geoip, host.is_geoip)?;
@@ -89,6 +92,8 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
 enum Near {
     Loopback,
     Private,
+    /// Nothing secret is sent there.
+    Anywhere,
 }
 
 /// Checks an address the gateway fetches from on its own account. Whoever
@@ -113,6 +118,8 @@ fn fetched(what: &str, url: &str, near: Near) -> Result<()> {
     match scheme.to_ascii_lowercase().as_str() {
         "https" => Ok(()),
         "http" if is_loopback || (near == Near::Private && is_private) => Ok(()),
+        "http" if near == Near::Anywhere => Ok(()),
+        _ if near == Near::Anywhere => refused("has to be http:// or https://"),
         _ if near == Near::Private => refused("has to be https://, or http:// at a loopback or private address"),
         _ => refused("has to be https://, or http:// at a loopback address"),
     }
@@ -124,6 +131,24 @@ fn base(what: &str, url: &str, near: Near) -> Result<()> {
         return Err(invalid(format!("{what} {url:?} is too long, or has a query or a space in it")));
     }
     fetched(what, url, near)
+}
+
+/// The server that security events go to. A URL is checked also while nothing
+/// is sent, so that a typing error shows when it is made.
+fn hub(hub: &WardeonConfig) -> Result<()> {
+    if hub.sender.len() > 128 || hub.sender.chars().any(|c| c.is_control() || (c.is_whitespace() && c != ' ')) {
+        return Err(invalid("wardeon.sender is longer than 128 bytes, or has characters in it that cannot be shown"));
+    }
+    if hub.token.len() > 4096 || hub.token.contains(|c: char| c.is_control()) {
+        return Err(invalid("wardeon.token is not one that could be sent"));
+    }
+    match hub.url.trim() {
+        "" if hub.enabled => Err(invalid("wardeon.url says where the hub is, such as http://127.0.0.1:7880, and is missing")),
+        "" => Ok(()),
+        url if hub.token.is_empty() => base("wardeon.url", url, Near::Anywhere),
+        // Whoever is on the way could read the token.
+        url => base("wardeon.url", url, Near::Loopback),
+    }
 }
 
 fn assistant(ai: &AIConfig) -> Result<()> {
@@ -304,6 +329,17 @@ mod tests {
         assert!(ai("other", "", "", "key") && ai("openai", "", "", "") && ai("openai", "a b", "", "key"));
         assert!(ai("openai_compatible", "", "http://10.0.0.1/v1", "") && ai("openai_compatible", "m", "", ""));
         assert!(ai("openai", "", "https://x.example/v1?a=b", "key") && ai("openai", "", "", "k\ney"));
+
+        let hub = |enabled: bool, url: &str, token: &str, sender: &str| {
+            let (url, token, sender) = (url.into(), token.into(), sender.into());
+            refuses(|c| c.wardeon = Some(WardeonConfig { enabled, url, token, sender }))
+        };
+        assert!(!hub(false, "", "", "") && !hub(true, "http://hub.example:7880", "", "gateon at the edge"));
+        assert!(!hub(true, "https://hub.example", "t", "") && !hub(true, "http://127.0.0.1:7880", "t", ""));
+        assert!(hub(true, " ", "", "") && hub(true, "http://hub.example", "t", "") && hub(false, "hub.example", "", ""));
+        assert!(hub(true, "ftp://hub.example", "", "") && hub(true, "https://a:b@hub.example", "", ""));
+        assert!(hub(true, "https://hub.example?x=1", "", "") && hub(true, "http://169.254.169.254", "", ""));
+        assert!(hub(false, "", "", &"x".repeat(129)) && hub(false, "", "", "a\nb") && hub(false, "", "a\r\nb", ""));
 
         let window = |from: &str, to: &str| {
             let (from, to) = (from.to_owned(), to.to_owned());

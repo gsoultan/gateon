@@ -2,7 +2,7 @@
 
 The workspace the Rust gateway is written in. So far it holds only the suite
 that gateway will be judged by: see
-[ADR 0116](../doc/adr/0116-the-rust-gateway-is-held-to-what-the-go-one-answers.md).
+[ADR 0120](../doc/adr/0120-the-rust-gateway-is-held-to-what-the-go-one-answers.md).
 
 ```
 make conformance                                   # this tree's Go gateway

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
 # SPDX-License-Identifier: MIT
 #
-# conformance: run rust/gateon-conformance against a gateway (ADR 0116).
+# conformance: run rust/gateon-conformance against a gateway (ADR 0120).
 #
 #   GATEON_CONFORMANCE_BINARY   the gateway to run; this tree's, when unset
 #
