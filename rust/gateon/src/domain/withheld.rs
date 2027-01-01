@@ -170,6 +170,18 @@ fn join<'a>(users: impl Iterator<Item = (&'a str, &'a str)>) -> String {
     users.map(|(name, password)| format!("{name}:{password}")).collect::<Vec<_>>().join(",")
 }
 
+/// The settings that say where a secret is instead of what it is, with what
+/// they say.
+pub fn references(middleware: &Middleware) -> impl Iterator<Item = (&str, &str)> {
+    let pairs = middleware.config.iter().map(|(name, value)| (name.as_str(), value.trim()));
+    pairs.filter(|(_, value)| is_reference(value))
+}
+
+/// A setting that says so and holds no secret.
+pub fn misplaced_reference(middleware: &Middleware) -> Option<&str> {
+    references(middleware).map(|(name, _)| name).find(|name| matches!(kind(&middleware.r#type, name), Kind::Plain | Kind::ApiKey))
+}
+
 /// Puts the stored secrets back where `new` holds their placeholder.
 ///
 /// # Errors

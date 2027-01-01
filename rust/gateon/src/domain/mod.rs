@@ -14,6 +14,9 @@ pub mod lockout;
 pub mod network;
 pub mod objects;
 pub mod password;
+// The data plane works from what is read here.
+#[expect(dead_code, reason = "the data plane comes next")]
+pub mod policy;
 pub mod role;
 #[cfg_attr(not(test), expect(dead_code, reason = "the router is the next to use it"))]
 pub mod rule;

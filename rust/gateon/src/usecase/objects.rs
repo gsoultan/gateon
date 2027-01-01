@@ -18,6 +18,7 @@ use super::control::Control;
 use super::guard;
 use crate::config::{Env, Management};
 use crate::data::Records;
+use crate::domain::policy::Host;
 use crate::domain::{entrypoint, fail, objects, secret, service};
 
 /// A kind of object.
@@ -69,7 +70,6 @@ pub struct Objects {
 }
 
 /// What an object is saved into.
-#[derive(Debug)]
 pub struct Around<'a> {
     /// The others.
     pub objects: &'a Objects,
@@ -79,6 +79,8 @@ pub struct Around<'a> {
     pub management: SocketAddr,
     /// Whether the operator lets backends have link-local addresses.
     pub may_be_link_local: bool,
+    /// What the gateway has that a middleware may need.
+    pub host: Host<'a>,
 }
 
 /// What is the same for every kind.
@@ -307,10 +309,21 @@ impl Control {
     /// # Errors
     /// When it would not be.
     pub(super) fn judged<T: Kept>(&self, objects: &Objects, mut item: T, is_admin: bool) -> Result<T> {
-        let management = Management::of(self.env(), self.config().management.as_ref())?.addr;
-        let may_be_link_local = self.env().link_local_targets;
+        let (env, config) = (self.env(), self.config());
+        let management = Management::of(env, config.management.as_ref())?.addr;
+        let waf = config.waf.as_ref();
+        let is_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+        let host = Host {
+            has_redis: config.redis.as_ref().is_some_and(|redis| redis.enabled),
+            trusts_cloudflare: env.trust_cloudflare || waf.is_some_and(|waf| waf.trust_cloudflare_headers),
+            has_scanner: waf
+                .is_some_and(|w| !w.clamav_addr.is_empty() || w.clamav.as_ref().is_some_and(|c| !c.clamav_addr.is_empty())),
+            has_variable: &is_set,
+            references: &env.secret_references,
+            audit: &env.data_dir.join("audit").join("waf"),
+        };
         // First what it takes its stored secrets from, then the whole.
-        item.admit(&Around { objects, is_admin, management, may_be_link_local })?;
+        item.admit(&Around { objects, is_admin, management, may_be_link_local: env.link_local_targets, host })?;
         item.check()?;
         if item.id().is_empty() {
             item.set_id(secret::identifier()?);

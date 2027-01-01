@@ -167,12 +167,30 @@ fn an_address_belongs_to_one() -> Result<()> {
 fn a_session_bound_to_a_certificate_needs_tls() -> Result<()> {
     let dir = scratch::Dir::new()?;
     let control = furnished(&dir)?;
-    control.save_object(middleware("bind", "tls_binding", &[]), true)?;
+    control.save_object(middleware("bind", "tls_binding", &[("secret", "0123456789abcdef0123456789abcdef")]), true)?;
     control.save_object(entrypoint("web", ":80"), true)?;
     assert!(control.save_object(route("bound", "app", &["bind"]), true).is_err());
     let tls = Some(v1::TlsConfig { enabled: true, ..v1::TlsConfig::default() });
     control.save_object(v1::EntryPoint { tls, ..entrypoint("tls", ":443") }, true)?;
     let only = v1::Route { entrypoints: vec!["tls".into()], ..route("bound", "app", &["bind"]) };
     control.save_object(only, true)?;
+    Ok(())
+}
+
+#[test]
+fn a_middleware_that_could_not_work_here_is_refused() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let control = started(&dir)?;
+    for (kind, config) in [
+        ("ratelimit", ("requests_per_minute", "many")),
+        ("ratelimit", ("storage", "redis")),
+        ("forwardauth", ("address", "http://169.254.169.254/latest")),
+        ("forwardauth", ("address", "http://127.0.0.1:8080/v1/me")),
+        ("hmac", ("secret", "$env:PATH")),
+    ] {
+        let saved = control.save_object(middleware("m", kind, &[config]), true);
+        assert!(saved.is_err_and(|e| e.code == Code::INVALID && e.message.starts_with(config.0)), "{kind} {config:?}");
+    }
+    control.save_object(middleware("m", "forwardauth", &[("address", "http://127.0.0.1:4181/verify?from=gateon")]), true)?;
     Ok(())
 }

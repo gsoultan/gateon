@@ -504,6 +504,7 @@ dependencies = [
  "pasetors",
  "qrcode",
  "regex",
+ "serde_json",
  "stormbreaker",
 ]
 

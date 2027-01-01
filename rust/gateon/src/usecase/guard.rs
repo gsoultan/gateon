@@ -18,6 +18,7 @@ use gateon_proto::v1::entry_point::Type;
 
 use super::objects::{Around, Objects};
 use crate::domain::fail::invalid;
+use crate::domain::policy::Policy;
 use crate::domain::service::usual;
 use crate::domain::target::Target;
 use crate::domain::{entrypoint as entry, withheld};
@@ -157,6 +158,12 @@ pub fn middleware(middleware: &mut v1::Middleware, around: &Around<'_>) -> Resul
     let objects = around.objects;
     let stored = middleware_of(objects, &middleware.id);
     withheld::restore(middleware, stored.as_deref())?;
+    let policy = Policy::read(middleware)?;
+    policy.check(middleware, &around.host)?;
+    for (setting, url) in policy.addresses() {
+        let checked = url.target.check(around.management.port(), around.may_be_link_local);
+        checked.map_err(|e| invalid(format!("{setting}: {}", e.message)))?;
+    }
     if around.is_admin {
         return Ok(());
     }

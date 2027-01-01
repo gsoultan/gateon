@@ -29,6 +29,10 @@ pub struct Env {
     pub link_local_targets: bool,
     /// Image repositories ClamAV may be run from, beside its own.
     pub clamav_images: Vec<String>,
+    /// The references to secrets a middleware may use.
+    pub secret_references: Vec<String>,
+    /// Whether Cloudflare's headers are believed, whatever the settings say.
+    pub trust_cloudflare: bool,
     /// The first-run setup token, instead of a random one.
     pub setup_token: Option<String>,
     /// Encrypts the secrets in `global.json`.
@@ -110,11 +114,7 @@ impl Env {
         };
         let number = |name: &str, default: usize| match text(name)? {
             None => Ok(default),
-            Some(text) => text
-                .parse()
-                .ok()
-                .filter(|n| (1..=65_535).contains(n))
-                .ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to 65535"))),
+            Some(text) => count(name, &text),
         };
         let secret = |name: &str| match text(name)? {
             Some(text) if text.len() < LEAST_SECRET => Err(invalid(format!("{name} must be at least {LEAST_SECRET} characters"))),
@@ -139,14 +139,16 @@ impl Env {
             allowed_ips: text("GATEON_MANAGEMENT_ALLOWED_IPS")?,
             origins: text("GATEON_CORS_ORIGINS")?,
         };
+        let is_on = |name: &str| text(name).map(|text| text.is_some_and(|text| is_yes(&text)));
         Ok(Self {
             files: Files::find(file),
             data_dir,
             port: port("PORT")?,
             management,
             trusted_proxies: networks(text("GATEON_TRUSTED_PROXIES")?)?,
-            link_local_targets: text("GATEON_ALLOW_LINK_LOCAL_TARGETS")?
-                .is_some_and(|t| ["1", "true", "yes"].contains(&t.to_ascii_lowercase().as_str())),
+            link_local_targets: is_on("GATEON_ALLOW_LINK_LOCAL_TARGETS")?,
+            secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
+            trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,
             clamav_images: list(text("GATEON_CLAMAV_IMAGE_REPOSITORIES")?),
             setup_token: secret("GATEON_SETUP_TOKEN")?,
             encryption_key: secret("GATEON_ENCRYPTION_KEY")?,
@@ -164,6 +166,15 @@ fn list(text: Option<String>) -> Vec<String> {
 
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
+fn is_yes(text: &str) -> bool {
+    ["1", "true", "yes"].contains(&text.to_ascii_lowercase().as_str())
+}
+
+fn count(name: &str, text: &str) -> Result<usize> {
+    let number = text.parse().ok().filter(|n| (1..=65_535).contains(n));
+    number.ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to 65535")))
 }
 
 fn networks(list: Option<String>) -> Result<Vec<Network>> {

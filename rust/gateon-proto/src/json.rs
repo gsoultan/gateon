@@ -78,6 +78,30 @@ pub fn read_list<M: Message + Default>(parser: &mut Parser<'_>) -> Result<Vec<M>
     Ok(list)
 }
 
+/// The members of an object whose values are text and numbers, as text.
+///
+/// # Errors
+/// When it is not one.
+pub fn read_members(text: &[u8]) -> Result<Vec<(String, String)>, JsonError> {
+    let mut parser = Parser::new(text);
+    let mut members = Vec::new();
+    let mut object = parser.object()?;
+    while let Some(name) = object.next_key(&mut parser)? {
+        parser.claim::<(String, String)>()?;
+        let value =
+            if parser.peek()? == b'"' { parser.parse_str()?.into_owned() } else { parser.parse_number_text()?.to_owned() };
+        members.push((name.into_owned(), value));
+    }
+    parser.finish()?;
+    Ok(members)
+}
+
+/// Whether a text is one JSON value and nothing else.
+pub fn is_json(text: &[u8]) -> bool {
+    let mut parser = Parser::new(text);
+    parser.skip_value().and_then(|()| parser.finish()).is_ok()
+}
+
 /// An array of messages, each field by the name the `.proto` files give it
 /// and only where it holds something. Numbers of 64 bits are numbers.
 ///
