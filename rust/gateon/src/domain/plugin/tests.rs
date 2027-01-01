@@ -119,6 +119,26 @@ fn nothing_of_a_module_that_breaks_off_is_done() -> Result<()> {
 }
 
 #[test]
+fn what_the_gateway_does_for_a_module_is_not_free() -> Result<()> {
+    let plugin = Plugin::new(&module(
+        r#"(func (export "handle") (local $i i32)
+          (loop (drop (call $url (i32.const 1000) (i32.const 60000)))
+            (local.set $i (i32.add (local.get $i) (i32.const 1)))
+            (br_if 0 (i32.lt_u (local.get $i) (i32.const 1000)))))"#,
+    )?)?;
+    let luck = r#"(func (export "handle") (local $i i32)
+      (loop (drop (call $random (i32.const 1000) (i32.const 60000)))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br_if 0 (i32.lt_u (local.get $i) (i32.const 50)))))"#;
+    assert_eq!(run(luck, 1_000_000)?, Err(Stopped::Tired));
+    assert_eq!(run(luck, 4_000_000)?, Ok(Wish::default()));
+    let with = |length| Arc::new(Seen { url: "a".repeat(length), ..Seen::default() });
+    assert_eq!(plugin.run(&with(1), 1_000_000), Ok(Wish::default()));
+    assert_eq!(plugin.run(&with(8000), 1_000_000), Err(Stopped::Tired));
+    Ok(())
+}
+
+#[test]
 fn a_toolchain_finds_what_it_expects() -> Result<()> {
     let set = "(call $set (i32.const 0) (i32.const 6) (i32.const 16) (i32.const 3))";
     for (first, is_ready) in [

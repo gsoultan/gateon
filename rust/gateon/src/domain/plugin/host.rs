@@ -42,8 +42,8 @@ fn text(caller: &mut Caller<'_, Guest>, at: u32, length: u32) -> Result<String, 
 /// learns how long the text is.
 fn give(caller: &mut Caller<'_, Guest>, at: u32, room: u32, text: &str) -> Result<u32, Error> {
     let length = u32::try_from(text.len()).unwrap_or(u32::MAX);
+    charge(caller, if length <= room { text.len() } else { 0 })?;
     if length <= room {
-        charge(caller, text.len())?;
         part(caller, at, length)?.copy_from_slice(text.as_bytes());
     }
     Ok(length)
