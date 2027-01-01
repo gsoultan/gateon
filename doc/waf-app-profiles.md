@@ -81,7 +81,7 @@ would silently match nothing, so it is rejected rather than accepted.
 | paths but no fields | Exempts *every* argument on those paths — broader than anything a shipped profile does. |
 | fields but no paths | Exempts that field name on every route. `body` is a common field name. |
 | `body*` | Field names are matched exactly; a wildcard reads as covering more than it does. |
-| more than 64 paths or fields | The expansion is rules × paths × fields, capped at 2000 exceptions. Latency should not be how you find out. |
+| more than 64 paths or fields | The expansion is rules × paths × fields, capped at 6500 exceptions. Latency should not be how you find out. |
 
 An invalid scope is **ignored, not applied loosely** — the failure mode of a bad
 scope is an exception broader than intended — and logged once per engine build so
@@ -97,12 +97,20 @@ Two halves, and both matter:
   same stored SQL, so the exception only half applied. A lower bar fires more
   readily on prose, which makes the Medium tier the *more* likely of the two to
   refuse a page on an application built to store attack text.
-- **gateon's own rules** — currently the internal-target SSRF rule (1150003) and
-  the advanced shell-injection rule (1151008) for `issue_tracker`. gwaf answers
-  "is this field displayed rather than executed?" for the rules it ships and
-  cannot answer it for the rules gateon adds, because it has never heard of
-  them. Without this half, selecting a profile applied gwaf's exceptions while
-  gateon's own rules kept refusing the same content.
+- **gateon's own rules** — wherever a profile exempts one of gwaf's detectors,
+  the rules that look for the same thing are exempt on the same path and
+  field: PHP (1100005, 1210003), shell (1151002, 1151008), XSS (1141000, 1141002,
+  1210002) and SQL (1140000, 1140001, 1140002). `issue_tracker` adds the
+  internal-target SSRF rule (1150003). gwaf's own Medium-tier rules (5010 to
+  5013) go with them. gwaf answers "is this field displayed
+  rather than executed?" for the rules it ships and cannot answer it for the
+  rules gateon adds, because it has never heard of them.
+
+An exemption quiets the rules it names and nothing else. Up to gwaf v0.7.0 an
+exempted match also ended evaluation, so what one field was exempted for hid an
+attack in every other. **An exception you wrote yourself** may have relied on
+that: if gateon refuses a request you had exempted, the log names the second rule,
+and that rule needs an exception of its own.
 
 Both halves are re-pointed by the same scope, so one set of paths and fields
 configures the lot.

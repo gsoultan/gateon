@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gsoultan/gwaf/rules"
+	"github.com/gsoultan/gwaf/types"
 )
 
 // An app profile says *which rules* an application's own content trips. Where
@@ -39,7 +40,12 @@ const (
 	// would otherwise build an exception set large enough to slow every request
 	// on the route, and would find out by watching latency rather than by being
 	// told.
-	maxScopedExceptions = 2000
+	//
+	// Raised from 2000 when a profile began to name gateon's own counterparts of
+	// each rule. The Drupal profile grew the most, just over threefold, and a
+	// scope that was accepted before has to stay accepted: one that is refused is
+	// dropped whole.
+	maxScopedExceptions = 6500
 
 	// maxScopeEntries caps each input list on its own, so the error names the
 	// list that is too long rather than a product nobody can attribute.
@@ -164,6 +170,8 @@ func ApplyScope(exceptions []rules.Exception, scope Scope) ([]rules.Exception, e
 	paths := normaliseScopeList(scope.Paths)
 	fields := normaliseScopeList(scope.Fields)
 
+	exceptions = uniqueOnceScoped(exceptions)
+
 	// Count before building: the failure should name the size, not manifest as
 	// an engine that takes a second to construct and a route that is slow after.
 	var keyed int
@@ -195,6 +203,29 @@ func ApplyScope(exceptions []rules.Exception, scope Scope) ([]rules.Exception, e
 		}
 	}
 	return out, nil
+}
+
+// uniqueOnceScoped drops the keyed entries that scoping makes equal. A profile
+// names a rule once per path and field it ships, and all of those become the
+// same operator's list.
+func uniqueOnceScoped(exceptions []rules.Exception) []rules.Exception {
+	type scoped struct {
+		rule   types.RuleID
+		target types.TargetKind
+	}
+	seen := make(map[scoped]bool, len(exceptions))
+	out := make([]rules.Exception, 0, len(exceptions))
+	for _, e := range exceptions {
+		if e.Key != "" {
+			k := scoped{e.RuleID, e.Target}
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // normaliseScopeList trims, drops blanks and de-duplicates while keeping order.
