@@ -198,6 +198,7 @@ fn calls(run: &mut Run<'_>, gateway: &Gateway, sessions: &Sessions, client: &mut
             let response = call(gateway, session, from_new_client(request, flag, client))?;
             let mut answer = with_code(&response);
             leave_out_host(&mut answer);
+            leave_out_reasons(&mut answer);
             if flag == Flag::Grows {
                 leave_out_counts(&mut answer);
             }
@@ -215,6 +216,13 @@ fn leave_out_host(value: &mut Value) {
         fields.retain(|name, _| !HOST.contains(&name.as_str()));
         fields.values_mut().for_each(leave_out_host);
     }
+}
+
+/// Connect leaves an empty reason out, and whether there is one depends on
+/// whether the Internet was reached, or tried yet.
+fn leave_out_reasons(value: &mut Value) {
+    let depends = value.pointer_mut("/body/dependencies").and_then(Value::as_array_mut);
+    depends.into_iter().flatten().filter_map(Value::as_object_mut).for_each(|one| drop(one.remove("error")));
 }
 
 /// What a busy gateway writes in the background is there or not yet, so its

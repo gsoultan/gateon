@@ -29,6 +29,9 @@ pub fn bind(api: &mut Api) {
     api.op("UpdateUser", WRITE).rest("PUT /v1/users", |input| Ok(v1::UpdateUserRequest { user: Some(json(input)?) })).run(save);
     api.op("DeleteUser", WRITE).rest("DELETE /v1/users/{id}", |input| Ok(v1::DeleteUserRequest { id: id(input)? })).run(
         async |at: At, request: v1::DeleteUserRequest| {
+            if request.id.is_empty() {
+                return Err(fail::invalid("a user id is required"));
+            }
             let id = request.id.clone();
             let details =
                 move |was_there: &bool| format!("Deleted user {id}{}", if *was_there { "" } else { ", which there was none of" });
