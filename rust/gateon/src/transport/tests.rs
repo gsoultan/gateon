@@ -426,3 +426,33 @@ fn only_a_token_made_for_it_or_a_session_reads_the_metrics() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn publishing_is_for_who_may_do_all_it_does() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let viewer = set_up(&dir)?;
+    let root = format!("Bearer {}", signed_in(Control::open(env(dir.path())?)?.as_ref(), "rita", "admin")?);
+    gated(move_in(&dir), |addr| {
+        let send = |caller: &str, path: &str, body: &str| {
+            ask(addr, &format!("POST {path}"), &[("authorization", caller), ("content-type", "application/json")], body)
+        };
+        let app = r#"{"request": {"host": "app.invalid-host", "upstreamUrl": "10.0.0.1:80", "skipDnsRecord": true}}"#;
+        for path in ["/v1/publish/plan", "/v1/publish", "/gateon.v1.ApiService/PlanPublish", "/gateon.v1.ApiService/Publish"] {
+            assert_eq!(send(&viewer, path, app)?.0, 403, "{path}");
+            let (status, refusal) = send(&root, path, "{}")?;
+            assert!(status == 400 && refusal.contains("nothing to publish"), "{path}: {status} {refusal}");
+        }
+        let (status, refusal) = send(&root, "/v1/publish/plan", r#"{"request": {"host": "localhost"}}"#)?;
+        assert!(status == 400 && refusal.contains("not the name of a host"), "{refusal}");
+        // A route that asks for a certificate it cannot have is not kept.
+        let asks = r#"{"id": "r", "rule": "Host(`a.example.com`)", "serviceId": "", "tls": {"certificateSource": "CERTIFICATE_SOURCE_EXISTING"}}"#;
+        let put = |headers: &[(&str, &str)], body: &str| ask(addr, "PUT /v1/routes", headers, body);
+        let (status, refusal) = put(&[("authorization", &root), ("content-type", "application/json")], asks)?;
+        assert!(status == 400 && refusal.contains("can be Automatic"), "{status} {refusal}");
+        let file = format!(r#"{{"routes": [{asks}]}}"#);
+        let (_, told) = send(&root, "/v1/config/import", &file)?;
+        assert!(told.contains("can be Automatic"), "{told}");
+        assert!(!ask(addr, "GET /v1/routes", &[("authorization", &root)], "")?.1.contains("a.example.com"));
+        Ok(())
+    })
+}

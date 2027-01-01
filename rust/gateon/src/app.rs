@@ -101,7 +101,13 @@ const RENEWAL: Duration = Duration::from_secs(60);
 /// Renews those certificates and the list of the revoked.
 fn renew(control: &Arc<Control>, log: Logger) -> Job {
     let control = control.clone();
-    let work = async move |_: Ctx| if control.is_setup_required() { Ok(()) } else { control.run(Control::tend_trust).await };
+    let work = async move |_: Ctx| {
+        if control.is_setup_required() {
+            return Ok(());
+        }
+        control.run(Control::tend_trust).await?;
+        control.renew_managed().await
+    };
     Job::new("service-trust", RENEWAL, work).logger(log)
 }
 

@@ -9,9 +9,9 @@
 use std::time::Duration;
 
 use beerus::{Code, Error, Result};
-use kinetio_http::Method;
 use kinetio_http::client::{Client, ClientError, Proxies};
 use kinetio_http::tls::ClientConfig;
+use kinetio_http::{HeaderList, Method};
 
 /// How long a server has to take a connection.
 const CONNECTING: Duration = Duration::from_secs(10);
@@ -24,7 +24,9 @@ pub struct Ask<'a> {
     pub url: &'a str,
     /// What goes with it.
     pub headers: &'a [(&'a str, &'a str)],
-    /// What is posted; without it the question is a `GET`.
+    /// What is done there.
+    pub method: Method,
+    /// What is sent.
     pub body: Option<Vec<u8>>,
     /// The largest answer that is taken.
     pub most: usize,
@@ -39,8 +41,14 @@ pub struct Answer {
     pub status: u16,
     /// Its body.
     pub body: Vec<u8>,
-    /// Where it says to ask instead.
-    location: Option<String>,
+    headers: HeaderList,
+}
+
+impl Answer {
+    /// What it says under this name.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name)
+    }
 }
 
 fn failed(why: &str) -> Error {
@@ -59,12 +67,11 @@ async fn client(most: usize, patience: Duration) -> Result<Client> {
 }
 
 async fn send(client: &Client, ask: &Ask<'_>) -> Result<Answer> {
-    let method = if ask.body.is_some() { Method::Post } else { Method::Get };
-    let request = client.request(method, ask.url).header("user-agent", "Gateon");
+    let request = client.request(ask.method, ask.url).header("user-agent", "Gateon");
     let request = ask.headers.iter().fold(request, |request, (name, value)| request.header(name, value));
     let answer = request.body(ask.body.clone().unwrap_or_default()).send().await.map_err(|e| explained(&e))?;
-    let (status, location) = (answer.status().as_u16(), answer.header("location").map(str::to_owned));
-    Ok(Answer { status, location, body: answer.into_body() })
+    let (status, headers) = (answer.status().as_u16(), answer.headers().clone());
+    Ok(Answer { status, headers, body: answer.into_body() })
 }
 
 /// Asks. A redirect is an answer: the headers are for this server alone.
@@ -83,8 +90,8 @@ pub async fn fetch(url: &str, most: usize, patience: Duration) -> Result<Vec<u8>
     let client = client(most, patience).await?;
     let mut url = url.to_owned();
     for _ in 0..=MOST_REDIRECTS {
-        let answer = send(&client, &Ask { url: &url, headers: &[], body: None, most, patience }).await?;
-        match (answer.status, answer.location) {
+        let answer = send(&client, &Ask { url: &url, headers: &[], method: Method::Get, body: None, most, patience }).await?;
+        match (answer.status, answer.header("location").map(str::to_owned)) {
             (200, _) => return Ok(answer.body),
             (301 | 302 | 303 | 307 | 308, Some(next)) => {
                 // Nobody on the way may say what the file is.

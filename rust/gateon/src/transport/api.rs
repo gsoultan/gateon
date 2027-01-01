@@ -109,6 +109,14 @@ impl At {
         self.run(move |control| work(control).inspect(|done| control.note(Note { details: details(done), ..note }))).await
     }
 
+    /// Runs `work` to its end, also when the caller hangs up.
+    ///
+    /// # Errors
+    /// Those of `work`.
+    pub async fn to_its_end<T: 'static>(&self, work: impl Future<Output = Result<T>> + 'static) -> Result<T> {
+        kinetio::spawn(work).await.map_err(|_| Error::internal_msg("the operation broke off"))?
+    }
+
     /// What the caller did, for the audit trail.
     pub fn says(&self, action: &'static str, resource: &'static str, details: String) -> Note {
         let who = self.caller.session.as_ref().map_or_else(String::new, |s| s.username.clone());
@@ -136,7 +144,9 @@ impl Api {
         let shared = vec![middleware::recover(log.clone()), middleware::timeout(PATIENCE)];
         let rest = Router::new();
         rest.layer(rest_caller(control.clone(), log));
-        let rpc = grpcx::Service::new(&shared);
+        // An operation that takes long is under no limit, and every other one
+        // is under its own.
+        let rpc = grpcx::Service::new(shared.split_last().map_or(&[], |(_, rest)| rest));
         let control_of_rpc = control.clone();
         rpc.intercept(Interceptor::new(async move |ctx: Ctx, req: &Request<'_>| {
             Ok(ctx.with_value(Caller::of(req, &control_of_rpc).await?))
@@ -218,7 +228,7 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
         self
     }
 
-    /// It takes as long as it takes over REST, such as a download.
+    /// It takes as long as it takes, such as a download.
     pub fn long(mut self) -> Self {
         self.is_long = true;
         self
@@ -254,8 +264,9 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
         Q: Message,
     {
         let (rpc, name) = (self.api.rpc.clone(), self.name);
+        let limit = if self.is_long { None } else { self.api.shared.last().cloned() };
         let endpoint = self.bind(work);
-        rpc.unary(name, endpoint);
+        rpc.unary(name, wrap(Op::new("gateon", name).on("grpc"), endpoint, limit.as_slice()));
     }
 
     /// What it does, where the API describes no such RPC, or one that

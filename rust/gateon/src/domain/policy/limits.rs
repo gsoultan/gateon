@@ -48,6 +48,10 @@ pub fn rate(f: &Fields<'_>, needs: &mut Needs) -> Result<Rate> {
     ];
     let of = f.one_of("strategy", &words)?.unwrap_or(Counted::Address);
     needs.cloudflare(f)?;
+    // The presets say so; that there is no other way is not kept quiet.
+    if !f.flag("per_ip", true)? {
+        return Err(invalid("per_ip: requests are always counted for each client; choose how by strategy"));
+    }
     Ok(Rate {
         per_minute: f.number("requests_per_minute", 1..=100_000_000)?.unwrap_or(60),
         burst: f.number("burst", 1..=100_000_000)?.unwrap_or(5),

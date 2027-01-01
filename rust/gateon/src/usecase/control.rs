@@ -61,6 +61,9 @@ pub struct Control {
     /// Whether there is a newer release.
     pub(super) updates: super::updates::Updates,
     pub(super) antivirus: super::antivirus::Antivirus,
+    /// Where others are asked; the tests have their own.
+    pub(super) services_at: Mutex<super::cloudflare::ServicesAt>,
+    pub(super) publishing: super::publish::Publishing,
     pub(super) journal: super::journal::Journal,
     pub(super) canaries: super::canary::Canaries,
     /// Who puts findings in words.
@@ -114,6 +117,8 @@ impl Control {
             geoip_tried: super::geoip_update::Tried::default(),
             updates: super::updates::Updates::default(),
             antivirus: super::antivirus::Antivirus::default(),
+            services_at: Mutex::default(),
+            publishing: super::publish::Publishing::default(),
             journal: super::journal::Journal::default(),
             canaries: super::canary::Canaries::default(),
             assistant: super::assistant::Assistant::default(),

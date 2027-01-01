@@ -7,6 +7,7 @@
 //! cores run them through [`Control::run`].
 
 mod accounts;
+mod acme;
 mod antivirus;
 mod assistant;
 mod backend_tls;
@@ -25,11 +26,14 @@ mod geoip_update;
 mod guard;
 mod journal;
 mod manage;
+mod managed;
 mod measure;
 mod objects;
 mod posture;
 mod probe;
 mod public_address;
+mod publish;
+mod route_certificate;
 mod rules;
 mod settings;
 mod setup;
@@ -43,11 +47,13 @@ mod transfer;
 mod trust;
 mod unlisted;
 mod updates;
+mod zone;
 
 pub use certificates::Stored;
 pub use control::Control;
 pub use fixes::Fixer;
 pub use geoip_update::Arriving;
+pub use managed::By;
 pub use measure::{Aim, Expiry, Measures};
 pub use objects::Kept;
 pub use posture::Report;
@@ -71,6 +77,10 @@ pub mod first_run_tests;
 mod object_tests;
 #[cfg(test)]
 mod probe_tests;
+#[cfg(test)]
+mod publish_fake;
+#[cfg(test)]
+mod publish_tests;
 #[cfg(test)]
 mod rule_tests;
 #[cfg(test)]

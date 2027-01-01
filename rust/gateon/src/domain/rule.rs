@@ -100,6 +100,11 @@ impl Rule {
     pub fn host(&self) -> Option<&str> {
         self.0.host()
     }
+
+    /// What the paths it takes start with, when it says.
+    pub fn prefix(&self) -> Option<&str> {
+        self.0.prefix()
+    }
 }
 
 impl Node {
@@ -132,6 +137,14 @@ impl Node {
                 Self::Not(node) => node.is_any(is_so),
                 _ => false,
             }
+    }
+
+    fn prefix(&self) -> Option<&str> {
+        match self {
+            Self::PathPrefix(prefix) => Some(prefix),
+            Self::All(nodes) => nodes.iter().find_map(Self::prefix),
+            _ => None,
+        }
     }
 
     fn host(&self) -> Option<&str> {

@@ -10,7 +10,7 @@ use gateon_proto::v1;
 use super::control::Control;
 use super::files::Files;
 use crate::config::seal;
-use crate::data::{InstanceCertificate, MOST_LISTED, ManagedCertificate, ServiceCa, Trust};
+use crate::data::{InstanceCertificate, MOST_LISTED, ManagedCertificate, ServiceCa, Trust, ZONES};
 use crate::domain::audit::{now, written};
 use crate::domain::fail::{NOT_READY, invalid};
 use crate::domain::secret::Seal;
@@ -22,8 +22,9 @@ const SECOND: i64 = 1_000_000;
 /// The certificate the gateway presents to services.
 const GATEWAY: &str = "gateon-service-client";
 /// Where the files are, under the data directory.
-const MANAGED: &str = "certs/managed";
+pub(super) const MANAGED: &str = "certs/managed";
 const TRUST: &str = "certs/service-trust";
+const ZONES_FILE: &str = "origin-pull-ca.crt";
 /// The list is replaced when it has this long to go: a gateway that was down
 /// for days comes back before services are refused.
 const LIST_RENEWED: i64 = 4 * 86_400;
@@ -32,7 +33,7 @@ fn time(seconds: i64) -> String {
     if seconds == 0 { String::new() } else { written(seconds.saturating_mul(SECOND)) }
 }
 
-fn seconds() -> i64 {
+pub(super) fn seconds() -> i64 {
     now() / SECOND
 }
 
@@ -109,13 +110,13 @@ fn secure(target: &mut v1::Target) {
 }
 
 impl Control {
-    fn trust(&self) -> Result<Trust> {
+    pub(super) fn trust(&self) -> Result<Trust> {
         self.database().map(Trust::new)
     }
 
     /// What keys are encrypted with. Without it there is no authority: its
     /// key would lie in the clear.
-    fn trust_seal(&self) -> Result<Seal> {
+    pub(super) fn trust_seal(&self) -> Result<Seal> {
         let key = self.env().encryption_key.as_deref();
         seal(key.ok_or_else(|| {
             Error::new(
@@ -145,15 +146,42 @@ impl Control {
             return Ok(held);
         }
         let now = seconds();
-        let (cert_pem, key) = trust::found(now)?;
+        let (cert_pem, key) = trust::found("Gateon service CA", now)?;
         let new = ServiceCa { cert_pem, key_pem: seal.close(&key)?, ..ServiceCa::default() };
         trust.found(listed(seal, &new, &[], now)?)
     }
 
-    fn keep_if_new(&self, dir: &str, name: &str, content: &str) -> Result<()> {
+    pub(super) fn keep_if_new(&self, dir: &str, name: &str, content: &str) -> Result<()> {
         let files = Files::of(self.env());
         let is_there = files.read(name, &format!("{dir}/{name}")).is_ok_and(|held| held == content.as_bytes());
         if is_there { Ok(()) } else { files.keep(dir, name, content.as_bytes()).map(drop) }
+    }
+
+    /// The authority that signs for zones.
+    ///
+    /// # Errors
+    /// When there is none.
+    pub(super) fn zone_authority(&self) -> Result<Authority> {
+        let none = || Error::new(*NOT_READY, "the gateway has no certificate authority for zones yet");
+        authority(&self.trust_seal()?, &self.trust()?.authority_for(ZONES)?.ok_or_else(none)?)
+    }
+
+    /// That one, made when there is none. Answers the file its certificate
+    /// is in.
+    ///
+    /// # Errors
+    /// Without a key to encrypt its own with.
+    pub(super) fn found_zone_authority(&self) -> Result<String> {
+        let (trust, seal) = (self.trust()?, self.trust_seal()?);
+        let held = if let Some(held) = trust.authority_for(ZONES)? {
+            held
+        } else {
+            let (cert_pem, key) = trust::found("Gateon Cloudflare origin-pull CA", seconds())?;
+            trust.found(ServiceCa { id: ZONES.into(), cert_pem, key_pem: seal.close(&key)?, ..ServiceCa::default() })?
+        };
+        authority(&seal, &held)?;
+        self.keep_if_new(TRUST, ZONES_FILE, &held.cert_pem)?;
+        Ok(format!("{TRUST}/{ZONES_FILE}"))
     }
 
     /// Writes the authority's certificate and list where connections read
@@ -343,6 +371,10 @@ impl Control {
     /// When something could not be renewed: it is tried again next time.
     pub fn tend_trust(&self) -> Result<()> {
         let trust = self.trust()?;
+        if let Some(held) = trust.authority_for(ZONES)? {
+            self.keep_if_new(TRUST, ZONES_FILE, &held.cert_pem)?;
+        }
+        self.keep_all_managed(&trust)?;
         if trust.authority()?.is_none() {
             return Ok(());
         }

@@ -25,6 +25,7 @@ mod logs;
 mod measures;
 mod objects;
 mod outward;
+mod publish;
 mod rules;
 mod settings;
 mod shield;
@@ -69,6 +70,7 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
     geoip::bind(&mut api);
     outward::bind(&mut api);
     antivirus::bind(&mut api);
+    publish::bind(&mut api);
     health::bind(&mut api, control);
     Gate::new(api, control.clone(), management.clone())
 }

@@ -13,6 +13,7 @@ use stormbreaker::{Executor, Model};
 
 use super::audit::{Floor, Line};
 use super::blocks::Block;
+use super::managed::AcmeAccount;
 use super::objects::Object;
 use super::place::Place;
 use super::rules::WafRule;
@@ -68,7 +69,7 @@ impl Db {
     /// # Errors
     /// When it cannot be reached, or is not one this gateway can use.
     pub fn open(place: &Place) -> Result<Self> {
-        let trust = [ServiceCa::TABLE, InstanceCertificate::TABLE, ManagedCertificate::TABLE];
+        let trust = [AcmeAccount::TABLE, ServiceCa::TABLE, InstanceCertificate::TABLE, ManagedCertificate::TABLE];
         Self::with(
             place,
             &[

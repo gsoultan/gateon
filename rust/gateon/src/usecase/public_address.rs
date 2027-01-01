@@ -7,6 +7,8 @@ use std::net::IpAddr;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kinetio_http::Method;
+
 use super::control::Control;
 use crate::data::remote::{Ask, ask};
 use crate::domain::target::Reach;
@@ -56,7 +58,7 @@ fn address(answer: &[u8]) -> Option<IpAddr> {
 
 async fn told(by: &[&str]) -> Option<IpAddr> {
     for url in by {
-        let answer = ask(Ask { url, headers: &[], body: None, most: 128, patience: PATIENCE }).await;
+        let answer = ask(Ask { url, headers: &[], method: Method::Get, body: None, most: 128, patience: PATIENCE }).await;
         if let Some(ip) = answer.ok().filter(|a| a.status == 200).and_then(|a| address(&a.body)) {
             return Some(ip);
         }

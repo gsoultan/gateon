@@ -49,6 +49,21 @@ fn what_the_conformance_suite_saves_is_read() {
 }
 
 #[test]
+fn every_preset_can_be_saved() {
+    let presets: serde_json::Value = serde_json::from_str(include_str!("../../transport/presets.json")).unwrap_or_default();
+    let all: Vec<_> =
+        presets.as_array().into_iter().flatten().filter_map(|p| p.get("middlewares")?.as_array()).flatten().collect();
+    assert!(all.len() > 7);
+    for one in all {
+        let kind = one.get("type").and_then(|t| t.as_str()).unwrap_or_default();
+        let config: BTreeMap<String, String> =
+            one.get("config").cloned().and_then(|c| serde_json::from_value(c).ok()).unwrap_or_default();
+        let pairs: Vec<(&str, &str)> = config.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert!(read(kind, &pairs).is_ok(), "{kind}: {}", refusal(kind, &pairs));
+    }
+}
+
+#[test]
 fn a_tarpit_is_refused_as_the_dashboard_refuses_it() {
     let shared = include_str!("../../../../../internal/middleware/security/testdata/tarpit_save.json");
     let shared: serde_json::Value = serde_json::from_str(shared).unwrap_or_default();
@@ -76,6 +91,7 @@ fn limits_that_would_not_limit_are_refused() {
     all_refused(&[
         ("ratelimit", &[("requests_per_minute", "many")], "requests_per_minute"),
         ("ratelimit", &[("requests_per_minute", "0")], "requests_per_minute"),
+        ("ratelimit", &[("per_ip", "false")], "per_ip"),
         ("ratelimit", &[("burst", "-1")], "burst"),
         ("ratelimit", &[("strategy", "user")], "strategy"),
         ("ratelimit", &[("request_per_minute", "5")], "request_per_minute"),

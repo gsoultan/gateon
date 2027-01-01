@@ -66,6 +66,9 @@ async fn save(at: At, request: v1::UpdateUserRequest) -> Result<v1::UpdateUserRe
 }
 
 async fn reset_factor(at: At, request: v1::ResetUserTwoFactorRequest) -> Result<v1::ResetUserTwoFactorResponse> {
+    if request.id.is_empty() {
+        return Err(fail::invalid("a user id is required"));
+    }
     if request.id == at.caller.signed_in()?.id {
         return Err(Error::new(
             Code::FORBIDDEN,

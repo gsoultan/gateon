@@ -44,6 +44,8 @@ pub struct Env {
     pub is_production: bool,
     /// How long an answer that goes on may, unless it may for ever.
     pub longest_stream: Option<Duration>,
+    /// How long publishing an app may take before it is given up.
+    pub publish_patience: Duration,
     /// What it says of newer releases.
     pub updates: UpdatesEnv,
     /// Whether Cloudflare's headers are believed, whatever the settings say.
@@ -134,10 +136,7 @@ impl Env {
             None => Ok(default),
             Some(text) => count(name, &text),
         };
-        let secret = |name: &str| match text(name)? {
-            Some(text) if text.len() < LEAST_SECRET => Err(invalid(format!("{name} must be at least {LEAST_SECRET} characters"))),
-            other => Ok(other),
-        };
+        let secret = |name: &str| long_enough(name, text(name)?);
         let packaged = |path: &str| PathBuf::from(if cfg!(target_os = "linux") && is_dir(path) { path } else { "." });
         let data = var("GATEON_DATA_DIR").or_else(|| var("GATEON_STATE_DIR"));
         let config_dir = var("GATEON_CONFIG_DIR").map_or_else(|| packaged("/etc/gateon"), PathBuf::from);
@@ -169,6 +168,7 @@ impl Env {
             path: var("PATH").unwrap_or_else(|| "/usr/sbin:/usr/bin:/sbin:/bin".into()),
             is_production: text("ENV")?.is_some_and(|env| env == "production"),
             longest_stream: longest(text("GATEON_STREAM_MAX_LIFETIME")?)?,
+            publish_patience: patience(text("GATEON_PUBLISH_TIMEOUT")?)?,
             updates: UpdatesEnv::from(&text, &UpdatesEnv::is_there)?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
             trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,
@@ -189,6 +189,19 @@ fn text(name: &str, value: Option<OsString>) -> Result<Option<String>> {
     let value = value.map(OsString::into_string).transpose();
     let value = value.map_err(|_| invalid(format!("{name} is not valid UTF-8")))?;
     Ok(value.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()))
+}
+
+fn long_enough(name: &str, secret: Option<String>) -> Result<Option<String>> {
+    match secret {
+        Some(text) if text.len() < LEAST_SECRET => Err(invalid(format!("{name} must be at least {LEAST_SECRET} characters"))),
+        other => Ok(other),
+    }
+}
+
+fn patience(text: Option<String>) -> Result<Duration> {
+    let Some(text) = text else { return Ok(Duration::from_secs(120)) };
+    let refused = || invalid(format!("GATEON_PUBLISH_TIMEOUT must be a time such as 2m, not {text:?}"));
+    duration(&text).filter(|patience| !patience.is_zero()).ok_or_else(refused)
 }
 
 /// How long a stream may last: `0` is without an end.
@@ -275,6 +288,7 @@ mod tests {
             ("GATEON_ENCRYPTION_KEY", "short"),
             ("GATEON_AUTH_ATTEMPTS_PER_MINUTE", "0"),
             ("GATEON_STREAM_MAX_LIFETIME", "long"),
+            ("GATEON_PUBLISH_TIMEOUT", "0s"),
         ] {
             let refusal = env(&[(name, value)], &[]).err().map(|e| e.message).unwrap_or_default();
             assert!(refusal.contains(name), "{name}={value}: {refusal}");

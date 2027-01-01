@@ -12,7 +12,7 @@ use super::api::{Access, Api, At, json, nothing, number, text};
 use crate::domain::fail;
 use crate::domain::role::{Action, Resource};
 use crate::domain::withheld;
-use crate::usecase::Kept;
+use crate::usecase::{By, Kept};
 
 /// Binds them.
 pub fn bind(api: &mut Api) {
@@ -49,17 +49,36 @@ macro_rules! list {
 macro_rules! change {
     ($api:ident, $resource:ident, $kind:ident, $field:ident, $save:literal, $delete:literal, $put:literal, $remove:literal,
      $ask:ident, $tell:ident, $ask_delete:ident, $tell_delete:ident, $shown:expr) => {
+        change!(
+            $api,
+            $resource,
+            $kind,
+            $field,
+            $save,
+            $delete,
+            $put,
+            $remove,
+            $ask,
+            $tell,
+            $ask_delete,
+            $tell_delete,
+            $shown,
+            save
+        )
+    };
+    ($api:ident, $resource:ident, $kind:ident, $field:ident, $save:literal, $delete:literal, $put:literal, $remove:literal,
+     $ask:ident, $tell:ident, $ask_delete:ident, $tell_delete:ident, $shown:expr, $keep:ident) => {
         let write = Access::Role(Action::Write, Resource::$resource);
         $api.op($save, write).run(async |at: At, asked: v1::$ask| {
             let item =
                 asked.$field.ok_or_else(|| fail::invalid(concat!("nothing to save: ", stringify!($field), " is missing")))?;
-            save(&at, item).await?;
+            $keep(&at, item).await?;
             Ok(v1::$tell { success: true })
         });
         // REST answers with what was saved, which has its id.
         $api.op(concat!("Save", stringify!($kind)), write).rest($put, json).run_rest(async |at: At, item: v1::$kind| {
             let shown: fn(v1::$kind) -> v1::$kind = $shown;
-            save(&at, item).await.map(shown)
+            $keep(&at, item).await.map(shown)
         });
         $api.op($delete, write).rest($remove, |input| Ok(v1::$ask_delete { id: id(input)? })).empty().run(
             async |at: At, asked: v1::$ask_delete| {
@@ -77,6 +96,30 @@ async fn save<T: Kept>(at: &At, item: T) -> Result<T> {
     let is_admin = at.is_admin();
     let what = ("update", T::KIND);
     at.change(what, |saved: &T| format!("Saved {} {}", T::KIND, saved.id()), move |c| c.save_object(item, is_admin)).await
+}
+
+/// Saves a route, which has the certificate it asks for by then.
+async fn save_route(at: &At, mut route: v1::Route) -> Result<v1::Route> {
+    if route.tls.as_ref().is_none_or(|t| t.certificate_source == v1::CertificateSource::Unspecified) {
+        return save(at, route).await;
+    }
+    let (this, note) = (at.clone(), at.says("certify", v1::Route::KIND, String::new()));
+    at.to_its_end(async move {
+        let by = By { is_admin: this.is_admin(), note: &note };
+        let may = may_certify(&this);
+        let certified = this.control.certify(&mut route, &by, may, this.control.publish_deadline()).await?;
+        let saved = save(&this, route).await;
+        if let Some(certified) = certified {
+            this.control.certified(certified, saved.is_ok(), &by).await;
+        }
+        saved
+    })
+    .await
+}
+
+/// Whether the caller may add the certificate a route asks for.
+pub fn may_certify(at: &At) -> bool {
+    at.may(Action::Write, Resource::Certificates) && at.may(Action::Write, Resource::Global)
 }
 
 /// What a list of routes is narrowed to; the RPC has no such fields.
@@ -118,7 +161,8 @@ fn routes(api: &mut Api) {
         UpdateRouteResponse,
         DeleteRouteRequest,
         DeleteRouteResponse,
-        |r| r
+        |r| r,
+        save_route
     );
 }
 

@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use aws_lc_rs::digest::{SHA256, digest};
 use beerus::Result;
 use gateon_proto::v1::{AIConfig, AIInsight, AnalyzeConfigResponse, AnalyzeLogsResponse, TestAIProviderResponse};
+use kinetio_http::Method;
 use kinetio_http::json::{Number, Value, from_slice, to_vec};
 
 use super::control::Control;
@@ -135,7 +136,8 @@ impl<'a> Model<'a> {
         };
         let body = to_vec(&object(body));
         let url = format!("{}{path}", self.base);
-        let asked = ask(Ask { url: &url, headers: &headers, body: Some(body), most: MOST_ANSWER, patience }).await;
+        let asked =
+            ask(Ask { url: &url, headers: &headers, method: Method::Post, body: Some(body), most: MOST_ANSWER, patience }).await;
         let answer = asked.map_err(|_| Silence::Unreachable)?;
         match answer.status {
             200..=299 => shown(&answer.body),

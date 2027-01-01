@@ -19,6 +19,7 @@ pub mod gate;
 pub mod geofence;
 pub mod lockout;
 pub mod log_lines;
+pub mod managed;
 pub mod network;
 pub mod objects;
 pub mod password;
@@ -26,6 +27,8 @@ pub mod password;
 #[expect(dead_code, reason = "the data plane comes next")]
 pub mod policy;
 pub mod posture;
+pub mod publish;
+pub mod publish_plan;
 pub mod record;
 pub mod redact;
 pub mod release;

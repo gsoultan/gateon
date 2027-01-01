@@ -6,13 +6,15 @@
 use beerus::httpx::HttpInput;
 use beerus::{Error, Result};
 use gateon_proto::json::{encode_items, indent, read_list};
+use gateon_proto::v1;
 use kinetio_http::json::{Error as JsonError, Parser, ToJson};
 use kinetio_http::protobuf::Message;
 
 use super::api::{Access, Api, At, nothing};
+use super::objects::may_certify;
 use crate::domain::fail;
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{Bundle, Control, Imported};
+use crate::usecase::{Bundle, By, Control, Imported, Kept};
 
 /// Binds them.
 pub fn bind(api: &mut Api) {
@@ -45,24 +47,66 @@ pub fn bind(api: &mut Api) {
 async fn import(at: At, (is_preview, bundle): (bool, Result<Bundle>)) -> Result<Vec<u8>> {
     let (bundle, is_admin) = (bundle?, at.is_admin());
     if !is_preview {
-        let details = |done: &Imported| {
-            format!(
-                "Imported {} routes, {} services, {} entrypoints and {} middlewares; {} refused",
-                done.routes,
-                done.services,
-                done.entry_points,
-                done.middlewares,
-                done.refused.len()
-            )
-        };
-        let work = move |c: &Control| Ok(c.import(bundle, is_admin));
-        return at.change(("import", "config"), details, work).await.map(|done| report(&done));
+        let this = at.clone();
+        return at.to_its_end(async move { import_all(&this, bundle).await }).await;
     }
     let ((created, updated), problems) =
         at.run(move |c| Ok((c.preview(bundle.clone()), c.rehearse(bundle, is_admin).refused))).await?;
     let mut diff = vec![("created", write_bundle(&created)?), ("updated", write_bundle(&updated)?)];
     diff.extend((!problems.is_empty()).then(|| ("refused", texts(&problems))));
     Ok(object(&[("success", b"true".into()), ("dry_run", b"true".into()), ("diff", object(&diff))]))
+}
+
+/// How many certificates one import has signed: a file with more has to be
+/// split, or somebody would wait for an hour.
+const MOST_CERTIFIED: usize = 16;
+
+/// Imports a file. Its routes have the certificates they ask for by then.
+async fn import_all(at: &At, mut bundle: Bundle) -> Result<Vec<u8>> {
+    let note = at.says("certify", v1::Route::KIND, String::new());
+    let (by, may, deadline) = (By { is_admin: at.is_admin(), note: &note }, may_certify(at), at.control.publish_deadline());
+    let (mut certified, mut refused) = (Vec::new(), Vec::new());
+    for mut route in std::mem::take(&mut bundle.routes) {
+        let id = route.id.clone();
+        let done = if certified.len() < MOST_CERTIFIED {
+            at.control.certify(&mut route, &by, may, deadline).await
+        } else if route.tls.as_ref().is_none_or(|t| t.certificate_source == v1::CertificateSource::Unspecified) {
+            Ok(None)
+        } else {
+            Err(fail::invalid(format!(
+                "one file can have at most {MOST_CERTIFIED} certificates signed; import it again for the rest"
+            )))
+        };
+        match done {
+            Ok(new) => {
+                certified.extend(new.map(|new| (new, id, route.tls.clone())));
+                bundle.routes.push(route);
+            }
+            Err(e) => refused.push(format!("{} {id}: {}", v1::Route::KIND, e.message)),
+        }
+    }
+    let is_admin = at.is_admin();
+    let details = |done: &Imported| {
+        format!(
+            "Imported {} routes, {} services, {} entrypoints and {} middlewares; {} refused",
+            done.routes,
+            done.services,
+            done.entry_points,
+            done.middlewares,
+            done.refused.len()
+        )
+    };
+    let work = move |c: &Control| {
+        let mut done = c.import(bundle, is_admin);
+        done.refused.extend(refused);
+        Ok(done)
+    };
+    let done = at.change(("import", "config"), details, work).await;
+    for (new, id, tls) in certified {
+        let is_saved = at.control.objects(0, 1, "", |route: &v1::Route| route.id == id && route.tls == tls).1 > 0;
+        at.control.certified(new, is_saved, &by).await;
+    }
+    done.map(|done| report(&done))
 }
 
 fn report(done: &Imported) -> Vec<u8> {

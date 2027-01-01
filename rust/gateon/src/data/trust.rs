@@ -17,14 +17,16 @@ pub const MOST_ISSUED: u32 = 512;
 pub const MOST_LISTED: u32 = 100;
 /// How many may be on the list of the revoked. None may fall off it.
 const MOST_REVOKED: u64 = 10_000;
-/// There is one.
+/// The one that signs for services.
 const ONLY: &str = "default";
+/// The one that signs for zones.
+pub const ZONES: &str = "cloudflare-origin-pull";
 
 /// The authority. Times are Unix seconds.
 #[derive(Model, Clone, Debug, Default, PartialEq)]
 #[storm(table = "service_ca")]
 pub struct ServiceCa {
-    /// Always the same.
+    /// What it signs for.
     #[storm(primary_key)]
     pub id: String,
     /// PEM.
@@ -91,6 +93,12 @@ pub struct ManagedCertificate {
     /// Why that failed.
     #[storm(default = "''")]
     pub last_error: String,
+    /// The zone its host is in, when its signer needs to know.
+    #[storm(default = "''")]
+    pub zone_id: String,
+    /// What the signer calls it, to revoke it by.
+    #[storm(default = "''")]
+    pub provider_id: String,
 }
 
 /// Signs a new list: of the authority, and what is revoked.
@@ -98,7 +106,7 @@ pub type Sign<'a> = &'a dyn Fn(&ServiceCa, &[InstanceCertificate]) -> Result<Ser
 
 /// The authority of one gateway, and what it signed.
 #[derive(Clone, Debug)]
-pub struct Trust(Db);
+pub struct Trust(pub(super) Db);
 
 fn none() -> Error {
     Error::new(Code::NOT_FOUND, "the gateway has no certificate authority yet")
@@ -126,19 +134,29 @@ impl Trust {
     /// # Errors
     /// When the database cannot be read.
     pub fn authority(&self) -> Result<Option<ServiceCa>> {
-        on!(&self.0, db => ServiceCa::query().filter(ServiceCa::ID.eq(ONLY)).first(db)).map_err(failed)
+        self.authority_for(ONLY)
     }
 
-    /// Makes `new` the authority, unless another gateway was faster: answers
-    /// the one there is.
+    /// The one that signs for `what`, when there is one.
+    ///
+    /// # Errors
+    /// When the database cannot be read.
+    pub fn authority_for(&self, what: &str) -> Result<Option<ServiceCa>> {
+        on!(&self.0, db => ServiceCa::query().filter(ServiceCa::ID.eq(what)).first(db)).map_err(failed)
+    }
+
+    /// Makes `new` the authority for what it says, unless another gateway was
+    /// faster: answers the one there is.
     ///
     /// # Errors
     /// When the database cannot be written.
     pub fn found(&self, mut new: ServiceCa) -> Result<ServiceCa> {
-        new.id = ONLY.into();
+        if new.id.is_empty() {
+            new.id = ONLY.into();
+        }
         match on!(&self.0, db => new.insert(db)) {
             Ok(()) => Ok(new),
-            Err(stormbreaker::Error::Constraint(_)) => self.authority()?.ok_or_else(none),
+            Err(stormbreaker::Error::Constraint(_)) => self.authority_for(&new.id)?.ok_or_else(none),
             Err(e) => Err(failed(e)),
         }
     }

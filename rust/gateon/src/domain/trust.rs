@@ -32,6 +32,8 @@ const AUTHORITY_LASTS: i64 = 3_650 * DAY;
 pub const CLIENT_LASTS: i64 = 30 * DAY;
 /// A year, for a person puts it in place.
 const INSTANCE_LASTS: i64 = 365 * DAY;
+/// A year: the gateway renews it.
+const ZONE_LASTS: i64 = 365 * DAY;
 /// Who checks against a list refuses everybody once it is older.
 pub const LIST_LASTS: i64 = 7 * DAY;
 /// The clocks of two hosts differ.
@@ -78,17 +80,17 @@ fn serial() -> Result<[u8; 16]> {
     Ok(serial)
 }
 
-/// Makes an authority: its certificate and its key.
+/// Makes an authority called `name`: its certificate and its key.
 ///
 /// # Errors
 /// When the system gives no randomness.
-pub fn found(now: i64) -> Result<(String, String)> {
+pub fn found(name: &str, now: i64) -> Result<(String, String)> {
     let (key, serial) = (KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).map_err(failed)?, serial()?);
     let mut params = CertificateParams::default();
     // Two gateways' authorities are told apart in an instance's log.
     let mark: String = HEXLOWER.encode(&serial).chars().take(8).collect();
     params.distinguished_name.push(DnType::OrganizationName, "Gateon");
-    params.distinguished_name.push(DnType::CommonName, format!("Gateon service CA {mark}"));
+    params.distinguished_name.push(DnType::CommonName, format!("{name} {mark}"));
     params.serial_number = Some(SerialNumber::from_slice(&serial));
     (params.not_before, params.not_after) = (time(now - SKEW)?, time(now + AUTHORITY_LASTS)?);
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
@@ -134,6 +136,19 @@ impl Authority {
         params.subject_alt_names = vec![SanType::URI(GATEWAY.try_into().map_err(failed)?)];
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
         self.sign(params, now, CLIENT_LASTS)
+    }
+
+    /// Signs the certificate that Cloudflare shows the origins of a zone.
+    ///
+    /// # Errors
+    /// When the system gives no randomness.
+    pub fn sign_zone(&self, zone: &str, now: i64) -> Result<Issued> {
+        let mut params = CertificateParams::default();
+        // A common name has at most 64 characters.
+        params.distinguished_name.push(DnType::CommonName, zone.chars().take(64).collect::<String>());
+        params.subject_alt_names = vec![SanType::DnsName(zone.try_into().map_err(failed)?)];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        self.sign(params, now, ZONE_LASTS)
     }
 
     /// Signs the certificate one instance of a service presents.
