@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gsoultan/gateon/internal/config"
+	"github.com/gsoultan/gateon/internal/managedcert"
 	"github.com/gsoultan/gateon/internal/router"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
@@ -34,7 +35,7 @@ func (s *Service) planCertificate(_ context.Context, p *plan) {
 	case srcOriginCA:
 		s.planOriginCA(p)
 	case srcDNS01:
-		p.block("Let's Encrypt over DNS-01 is not available yet; choose Automatic or HTTP-01.")
+		s.planDNS01(p)
 	case srcHTTP01:
 		p.step(kindCertificate, actionCreate, "Let's Encrypt certificate for "+p.s.host,
 			"Obtained over HTTP-01 while publishing; port 80 must reach this gateway.")
@@ -54,14 +55,39 @@ func (s *Service) autoSource(p *plan) gateonv1.CertificateSource {
 	case p.onCloudflare() && p.canAct() && p.s.proxied:
 		return srcOriginCA
 	case p.onCloudflare() && p.canAct():
-		p.warn("The record is DNS-only, so browsers connect directly and need a publicly trusted certificate: " +
-			"Let's Encrypt over HTTP-01, which needs port 80 to reach this gateway.")
+		// DNS-only: browsers connect directly and need a publicly trusted
+		// certificate, which DNS-01 obtains with no inbound port.
+		return srcDNS01
 	case p.onCloudflare():
 		p.warn("%s is on Cloudflare, but the API token cannot see the zone, so Gateon cannot issue a Cloudflare "+
 			"certificate or create the record. It will use Let's Encrypt; give the token Zone · Zone · Read, "+
 			"Zone · DNS · Edit and Zone · SSL and Certificates · Edit on this zone to do more.", p.out.GetZone().GetZoneName())
 	}
 	return srcHTTP01
+}
+
+// keyLabel names a key type in a plan.
+func keyLabel(keyType string) string {
+	if keyType == managedcert.KeyRSA2048 {
+		return "RSA 2048"
+	}
+	return "ECDSA P-256"
+}
+
+// planDNS01 plans a Let's Encrypt certificate obtained through a TXT record
+// the token writes in the zone and removes again (ADR 0115, section 2).
+func (s *Service) planDNS01(p *plan) {
+	switch {
+	case !p.canAct():
+		p.block("Let's Encrypt over DNS-01 needs an API token that can see the zone, with Zone · DNS · Edit.")
+	case s.certs() == nil:
+		p.block("Gateon has no database yet; finish setup first.")
+	default:
+		key := keyLabel(p.s.keyType)
+		p.step(kindCertificate, actionCreate, "Let's Encrypt certificate for "+p.s.host+" (DNS-01)",
+			key+", obtained while publishing through a TXT record Gateon writes in "+p.out.GetZone().GetZoneName()+
+				" and removes again; no inbound port is needed. Renewed when a third of its life is left.")
+	}
 }
 
 func (s *Service) planOriginCA(p *plan) {
@@ -75,10 +101,7 @@ func (s *Service) planOriginCA(p *plan) {
 	case s.certs() == nil:
 		p.block("Gateon has no database yet; finish setup first.")
 	default:
-		key := "ECDSA P-256"
-		if p.s.keyType == "rsa-2048" {
-			key = "RSA 2048"
-		}
+		key := keyLabel(p.s.keyType)
 		p.step(kindCertificate, actionCreate, "Cloudflare Origin CA certificate for "+p.s.host,
 			key+", valid for a year and renewed 30 days before it expires.")
 	}
@@ -187,6 +210,13 @@ func (s *Service) planTLSOption(ctx context.Context, p *plan) {
 // requires Cloudflare's origin-pull client certificate, which the zone
 // presents once origin pulls are on.
 func (s *Service) planOriginPulls(ctx context.Context, p *plan) {
+	if p.s.zonePull {
+		s.planZonePull(ctx, p)
+		s.planZoneSetting(ctx, p)
+		p.warn("Only connections through Cloudflare for %s are accepted: Cloudflare presents a certificate Gateon "+
+			"signed and uploaded to this zone, which no other Cloudflare customer's zone can present.", p.out.GetZone().GetZoneName())
+		return
+	}
 	has := slices.ContainsFunc(s.d.Globals.Get(ctx).GetTls().GetClientAuthorities(),
 		func(a *gateonv1.ClientAuthority) bool { return a.GetId() == originPullAuthorityID })
 	p.authority = !has
@@ -196,6 +226,14 @@ func (s *Service) planOriginPulls(ctx context.Context, p *plan) {
 			"Origin Pulls; or choose to accept any source.")
 		return
 	}
+	s.planZoneSetting(ctx, p)
+	p.warn("Only connections through Cloudflare are accepted. Cloudflare's shared origin-pull certificate proves " +
+		"a connection came through Cloudflare, not through your account.")
+}
+
+// planZoneSetting turns zone-level Authenticated Origin Pulls on, if it is
+// off: Cloudflare presents a client certificate only then.
+func (s *Service) planZoneSetting(ctx context.Context, p *plan) {
 	on := false
 	if cf := s.cloudflare(); cf != nil {
 		var err error
@@ -206,8 +244,6 @@ func (s *Service) planOriginPulls(ctx context.Context, p *plan) {
 	p.originPulls = !on
 	p.step(kindZoneSetting, actionOf(on), "Authenticated Origin Pulls on "+p.out.GetZone().GetZoneName(),
 		"Cloudflare presents its client certificate to origins; origins that do not ask for one ignore it.")
-	p.warn("Only connections through Cloudflare are accepted. Cloudflare's shared origin-pull certificate proves " +
-		"a connection came through Cloudflare, not through your account.")
 }
 
 func (s *Service) planRoute(ctx context.Context, p *plan) {

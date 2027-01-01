@@ -81,9 +81,16 @@ type Issued struct {
 	NotAfter    time.Time
 }
 
-// NewAuthority creates a CA. Its name carries a random suffix, so two
-// gateways' CAs are told apart in an instance's logs.
+// NewAuthority creates the service CA. Its name carries a random suffix, so
+// two gateways' CAs are told apart in an instance's logs.
 func NewAuthority(now time.Time) (certPEM, keyPEM string, err error) {
+	return NewNamedAuthority(now, "Gateon service CA")
+}
+
+// NewNamedAuthority creates a CA named name, with the same random suffix.
+// Each of the gateway's CAs signs for one purpose only, so a certificate one
+// of them issued is never accepted where another's is expected.
+func NewNamedAuthority(now time.Time, name string) (certPEM, keyPEM string, err error) {
 	// P-384 for the CA, which lives ten years and whose key cannot be rolled
 	// without reinstalling ca.crt on every instance; leaves stay P-256, which
 	// is cheaper in every handshake and is replaced within a year.
@@ -97,7 +104,7 @@ func NewAuthority(now time.Time) (certPEM, keyPEM string, err error) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "Gateon service CA " + serial.Text(16)[:8], Organization: []string{"Gateon"}},
+		Subject:               pkix.Name{CommonName: name + " " + serial.Text(16)[:8], Organization: []string{"Gateon"}},
 		NotBefore:             now.Add(-backdate),
 		NotAfter:              now.Add(CALifetime),
 		IsCA:                  true,
@@ -150,6 +157,33 @@ func (a *Authority) IssueClient(now time.Time) (Issued, error) {
 	u, _ := url.Parse(ClientURI)
 	return a.issue(now, ClientLifetime, &x509.Certificate{
 		Subject:     pkix.Name{CommonName: "gateon"},
+		URIs:        []*url.URL{u},
+		KeyUsage:    x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	})
+}
+
+// OriginPullLifetime is how long a zone's origin-pull certificate lives. The
+// gateway renews it itself, 30 days before it expires.
+const OriginPullLifetime = 365 * 24 * time.Hour
+
+// OriginPullURI prefixes the URI that names the zone an origin-pull
+// certificate was issued for.
+const OriginPullURI = "urn:gateon:cloudflare-origin-pull:"
+
+// IssueOriginPull issues the client certificate Cloudflare presents to the
+// gateway for one zone (Authenticated Origin Pulls with the zone's own
+// certificate). It is a client certificate and nothing else.
+func (a *Authority) IssueOriginPull(now time.Time, zoneID, zoneName string) (Issued, error) {
+	if zoneID == "" || !validHostName(zoneName) {
+		return Issued{}, errors.New("an origin-pull certificate needs the zone's id and name")
+	}
+	u, err := url.Parse(OriginPullURI + url.PathEscape(zoneID))
+	if err != nil {
+		return Issued{}, err
+	}
+	return a.issue(now, OriginPullLifetime, &x509.Certificate{
+		Subject:     pkix.Name{CommonName: "Cloudflare origin pull for " + zoneName},
 		URIs:        []*url.URL{u},
 		KeyUsage:    x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},

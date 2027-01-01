@@ -40,6 +40,8 @@ type plan struct {
 	mws         []choice[*gateonv1.Middleware]
 	tlsOpt      choice[*gateonv1.TLSOption]
 	authority   bool // the origin-pull client authority must be created
+	zoneCert    bool // the zone's own origin-pull certificate must be uploaded
+	migrate     []move
 	originPulls bool // zone-level origin pulls must be turned on
 	entrypoints []string
 	address     string
@@ -96,6 +98,7 @@ func (s *Service) plan(ctx context.Context, req *gateonv1.PublishRequest) (*plan
 	if !p.onCloudflare() {
 		sp.restrict = false
 	}
+	sp.zonePull = sp.restrict && s.zonePullReady(ctx, p)
 	s.planCertificate(ctx, p)
 	s.planService(ctx, p)
 	s.planPolicies(ctx, p)

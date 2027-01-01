@@ -16,7 +16,7 @@ type TokenStatus struct {
 }
 
 // Active reports whether the token can be used.
-func (s TokenStatus) Active() bool { return s.Status == "active" }
+func (s TokenStatus) Active() bool { return s.Status == statusActive }
 
 // VerifyToken asks Cloudflare whether the token is valid. A user token is
 // verified at /user/tokens/verify; an account-owned token only at

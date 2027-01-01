@@ -29,6 +29,13 @@ func (r sqliteRows) caGet(ctx context.Context, lock bool) (caRecord, bool, error
 	return caRecord(row), ok, err
 }
 
+// caGetID reads the CA row id: the service CA's, or another CA the gateway
+// keeps in the same table.
+func (r sqliteRows) caGetID(ctx context.Context, id string) (caRecord, bool, error) {
+	row, ok, err := cagen.New().Where(cagen.ID.Eq(id)).One(ctx, r.ex)
+	return caRecord(row), ok, err
+}
+
 func (r sqliteRows) caInsert(ctx context.Context, rec *caRecord) error {
 	row := cagen.Row(*rec)
 	return cagen.Insert(ctx, r.ex, &row)

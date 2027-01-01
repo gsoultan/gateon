@@ -26,7 +26,7 @@ type Zone struct {
 }
 
 // Active reports whether Cloudflare is serving the zone.
-func (z Zone) Active() bool { return z.Status == "active" }
+func (z Zone) Active() bool { return z.Status == statusActive }
 
 // FindZone returns the zone named exactly name, or ok=false when the token
 // cannot see one.

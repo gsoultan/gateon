@@ -123,3 +123,26 @@ func TestNoStoreYetDoesNothing(t *testing.T) {
 		t.Fatal("did work without a store")
 	}
 }
+
+// A zone's origin-pull certificate is presented by Cloudflare, not by the
+// gateway, so no node writes its key to disk: not on sync, not on renewal.
+// It is still renewed, and the upload it replaced is removed.
+func TestAnOriginPullCertificateIsRenewedButNeverWrittenToDisk(t *testing.T) {
+	s, _ := openStore(t, filepath.Join(t.TempDir(), "certs.db"))
+	ctx := context.Background()
+	c := sample(-time.Hour)
+	c.Issuer = IssuerGateonOriginPull
+	pull, _ := s.Add(ctx, c)
+	dir := t.TempDir()
+	ob := &fakeObtainer{}
+	r := &Renewer{Store: func() *Store { return s }, Issuer: ob, Dir: dir}
+	if n := r.Sync(ctx); n != 0 {
+		t.Fatalf("sync wrote %d", n)
+	}
+	if n := r.Pass(ctx); n != 1 || len(ob.revoked) != 1 {
+		t.Fatalf("renewed %d, revoked %v", n, ob.revoked)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("wrote %v for %s", entries, pull.ID)
+	}
+}
