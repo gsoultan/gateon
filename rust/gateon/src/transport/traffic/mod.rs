@@ -5,10 +5,12 @@
 //! it and its answer look like on the way through.
 
 use std::cell::{Cell, RefCell};
+use std::net::IpAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use beerus::Level;
 use kinetio::time::sleep;
 use kinetio_http::stream::{BodyReader, ResponseWriter};
 use kinetio_http::{HeaderList, Method, Request, Response, Service, StatusCode};
@@ -23,6 +25,7 @@ use self::screen::Screen;
 use super::caller;
 use crate::config;
 use crate::data::upstream::{Limits, Upstream};
+use crate::domain::fingerprint::ja4h;
 use crate::domain::path::{Path, Refused};
 use crate::domain::policy::Change;
 use crate::domain::rule::Asked;
@@ -139,9 +142,18 @@ impl Traffic {
         plan
     }
 
-    /// Where what is no HTTP goes.
-    pub fn stream(&self, door: &Door) -> Option<Arc<Way>> {
-        self.plan().entry(&door.id)?.stream.clone()
+    /// Where what is no HTTP and comes from there goes, if it may.
+    pub fn stream(&self, door: &Door, from: IpAddr) -> Option<Arc<Way>> {
+        let (from, plan) = (from.to_canonical(), self.plan());
+        let way = plan.entry(&door.id)?.stream.clone()?;
+        (!self.is_fenced(&plan, from, || None) && way.admits(from)).then_some(way)
+    }
+
+    /// Whether `client` is turned away, or is where nobody may come from.
+    fn is_fenced(&self, plan: &Plan, client: IpAddr, print: impl FnOnce() -> Option<[u8; 23]>) -> bool {
+        self.control.is_banned(client)
+            || self.control.is_barred(client, print)
+            || plan.fence.as_ref().is_some_and(|(list, atlas)| !guards::admits(list, atlas.as_deref(), client))
     }
 
     /// The connections to the backends.
@@ -286,10 +298,9 @@ impl<S: Service> Entrance<S> {
 
     /// Whether who sends it is turned away, or is where nobody may come from.
     fn is_fenced(&self, req: &Request<'_>) -> bool {
-        let (plan, client) = (self.traffic.plan(), caller::address(req, &self.traffic.control));
-        let fence = plan.fence.as_ref();
-        self.traffic.control.is_banned(client)
-            || fence.is_some_and(|(list, atlas)| !guards::admits(list, atlas.as_deref(), client))
+        let client = caller::address(req, &self.traffic.control);
+        let print = || draft::shown(req, self.door.is_tls).map(|shown| ja4h(&shown));
+        self.traffic.is_fenced(&self.traffic.plan(), client, print)
     }
 
     async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
@@ -406,12 +417,12 @@ impl<S: Service> Entrance<S> {
     /// Writes down what came of a request, where the route asks for that.
     fn note(&self, passage: &Passage<'_>, began: Instant, status: &Cell<u16>) {
         for (what, why) in &passage.told {
-            self.traffic.control.logger().warn(what, &[("path", &passage.req.path()), ("why", why)]);
+            self.traffic.control.log_of_request(Level::Warn, what, &[("path", &passage.req.path()), ("why", why)]);
         }
         if let Some(bits) = passage.body.is_noise() {
             let about: [(&str, &dyn std::fmt::Display); 3] =
                 [("client", &passage.draft.client), ("path", &passage.req.path()), ("bits_per_byte", &bits)];
-            self.traffic.control.logger().warn("what says to be a text is as even as noise", &about);
+            self.traffic.control.log_of_request(Level::Warn, "what says to be a text is as even as noise", &about);
         }
         let Some(name) = passage.log else { return };
         let (draft, took) = (&passage.draft, began.elapsed().as_micros() as f64 / 1000.0);
@@ -424,7 +435,7 @@ impl<S: Service> Entrance<S> {
             ("client", &draft.client),
             ("request_id", &draft.id),
         ];
-        self.traffic.control.logger().info("request", &about);
+        self.traffic.control.log_of_request(Level::Info, "request", &about);
     }
 
     fn is_secure(&self, req: &Request<'_>) -> bool {

@@ -81,6 +81,33 @@ fn somebody_is_turned_away_until_it_ends_or_is_lifted() -> Result<()> {
 }
 
 #[test]
+fn a_block_set_elsewhere_or_before_the_start_is_in_force() -> Result<()> {
+    let ip: IpAddr = Ipv4Addr::new(203, 0, 113, 7).into();
+    let is_barred = |control: &Control| control.is_barred(ip, || None);
+    on_each_database(|control| {
+        let blocks = control.blocks()?;
+        let mut block = Block { source: "203.0.113.7".into(), began_at: now(), ends_at: now() + 60, ..Block::default() };
+        blocks.put(&mut block)?;
+        assert!(!is_barred(control));
+        control.tend_blocks()?;
+        assert!(is_barred(control));
+        block.ends_at = now();
+        blocks.put(&mut block.clone())?;
+        control.tend_blocks()?;
+        assert!(!is_barred(control), "it has ended");
+        Ok(())
+    })?;
+    let dir = scratch::Dir::new()?;
+    std::fs::write(dir.path().join("global.json"), format!(r#"{{"auth": {{"paseto_secret": "{KEY}"}}}}"#))?;
+    let first = Control::open(env(dir.path())?)?;
+    assert!(block(&first, "203.0.113.7", 0)?.0 && is_barred(&first));
+    drop(first);
+    let again = Control::open(env(dir.path())?)?;
+    assert!(is_barred(&again));
+    Ok(())
+}
+
+#[test]
 fn a_build_is_blocked_for_an_hour_whatever_is_asked() -> Result<()> {
     on_each_database(|control| {
         // A build is many people, and everybody's next release is another.

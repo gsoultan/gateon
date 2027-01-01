@@ -256,3 +256,28 @@ fn a_person_says_so_themselves() -> Result<()> {
             .await
     })
 }
+
+#[test]
+fn who_is_blocked_in_the_dashboard_does_not_get_through() -> Result<()> {
+    let block = |source: &str| v1::MitigateThreatRequest { source: source.into(), ..v1::MitigateThreatRequest::default() };
+    let lift = |source: &str| v1::RemoveMitigatedThreatRequest { source: source.into(), ..<_>::default() };
+    with_all(nothing, &[], async |to, Around { origin, control }| {
+        let other = "X-Forwarded-For: 198.51.100.1";
+        // What the backend is shown is what an operator blocks.
+        assert_eq!(status(to, &format!("GET /r/a\n{CHROME}\n{}", client(1))).await?, "200");
+        let shown = origin.shown.borrow().clone();
+        let build = format!("{}|203.0.113.0/24", header(&shown, "x-gateon-ja4"));
+        for (source, hit, missed) in [
+            ("203.0.113.1", client(1), client(2)),
+            (build.as_str(), format!("{CHROME}\n{}", client(3)), format!("{CHROME}\n{other}")),
+            (build.as_str(), format!("Referer: https://a.b\n{CHROME}\n{}", client(3)), client(3)),
+        ] {
+            assert!(control.block(&block(source))?.success);
+            assert_eq!(status(to, &format!("GET /r/a\n{hit}")).await?, "403", "{source}");
+            assert_eq!(status(to, &format!("GET /r/a\n{missed}")).await?, "200", "{source}");
+            assert!(control.lift_block(&lift(source))?.success);
+            assert_eq!(status(to, &format!("GET /r/a\n{hit}")).await?, "200", "{source}");
+        }
+        Ok(())
+    })
+}

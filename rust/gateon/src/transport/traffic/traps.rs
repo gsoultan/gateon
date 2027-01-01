@@ -5,6 +5,7 @@
 
 use std::net::IpAddr;
 
+use beerus::Level;
 use kinetio::time::sleep;
 use kinetio_http::{Request, StatusCode};
 
@@ -41,7 +42,7 @@ impl Traffic {
         };
         let about: [(&str, &dyn std::fmt::Display); 4] =
             [("client", &client), ("path", &req.path()), ("trap", &what), ("client_is", &after)];
-        self.control.logger().warn("somebody fell for a trap", &about);
+        self.control.log_of_request(Level::Warn, "somebody fell for a trap", &about);
         forbidden()
     }
 

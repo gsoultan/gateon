@@ -3,6 +3,7 @@
 
 //! The operator's own modules on the way of a request.
 
+use beerus::Level;
 use kinetio_http::StatusCode;
 
 use super::chain::Passage;
@@ -27,7 +28,8 @@ impl Passage<'_> {
             self.draft.set_named(name, Change::Set(value));
         }
         for note in &wish.notes {
-            self.traffic.control.logger().info("a module of a route says", &[("path", &self.req.path()), ("text", note)]);
+            let about: [(&str, &dyn std::fmt::Display); 2] = [("path", &self.req.path()), ("text", note)];
+            self.traffic.control.log_of_request(Level::Info, "a module of a route says", &about);
         }
         let found = |one: &crate::domain::plugin::Finding| format!("{} ({}): {}", one.kind, one.score, one.details);
         self.told.extend(wish.findings.iter().map(|one| ("a module of a route found something", found(one))));

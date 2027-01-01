@@ -72,6 +72,10 @@ pub struct Control {
     pub(super) listened: super::doors::Listened,
     /// What the bodies take that are held.
     pub(super) holding: super::holding::Holding,
+    /// How much requests have had written in the log.
+    pub(super) quota: super::quota::Quota,
+    /// Who is turned away by a block.
+    pub(super) barred: super::barred::Barred,
     /// How the clients have behaved.
     pub(super) conduct: super::conduct::Conduct,
     /// How many large bodies the firewall looks through.
@@ -135,6 +139,8 @@ impl Control {
             plans: super::plan::Plans::default(),
             listened: super::doors::Listened::default(),
             holding: super::holding::Holding::default(),
+            quota: super::quota::Quota::default(),
+            barred: super::barred::Barred::default(),
             conduct: super::conduct::Conduct::default(),
             walls: <_>::default(),
             crawlers: super::crawlers::Crawlers::default(),
@@ -144,6 +150,9 @@ impl Control {
         let has_key = config.auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());
         if control.globals.is_saved() && has_key {
             control.reopen();
+            // Nobody gets in between the start and the first look. If the
+            // database is down the log says so already.
+            let _ = control.tend_blocks();
         } else {
             // The traffic does not wait for somebody to set up the dashboard.
             control.tell_left_out(&control.objects.load_files(&control.env)?);

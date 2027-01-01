@@ -97,6 +97,16 @@ impl Blocks {
         on!(&self.0, db => Ok((page.all(db).map_err(failed)?, asked().count(db).map_err(failed)?)))
     }
 
+    /// Everybody who is blocked at `now`, and until when.
+    ///
+    /// # Errors
+    /// When the database cannot be read.
+    pub fn in_force(&self, now: i64) -> Result<Vec<(String, i64)>> {
+        let held = Block::query().filter(Block::ENDS_AT.gt(now)).limit(u64::from(MOST_BLOCKS));
+        let all = on!(&self.0, db => held.all(db)).map_err(failed)?;
+        Ok(all.into_iter().map(|block: Block| (block.source, block.ends_at)).collect())
+    }
+
     /// Lifts the block of one; false when there was none at `now`.
     ///
     /// # Errors

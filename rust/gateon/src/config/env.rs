@@ -110,6 +110,8 @@ pub struct TrafficEnv {
     pub quiet_relay: Option<Duration>,
     /// The most connections one client may have at an entrypoint.
     pub most_of_one: Option<usize>,
+    /// How many lines of the access log are written in a second; 0 is all.
+    pub most_lines: Option<u32>,
     /// How many answers may be compressed with Brotli at once.
     pub most_brotli: Option<usize>,
     /// How many steps an expression of a `policy` may take for one request.
@@ -136,6 +138,7 @@ impl TrafficEnv {
             quiet_stream: bound("GATEON_STREAM_IDLE_TIMEOUT", QUIET_STREAM)?,
             quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
+            most_lines: text("GATEON_ACCESS_LOG_MAX_PER_SECOND")?.map(|most| lines(&most)).transpose()?,
             most_brotli: most("GATEON_COMPRESS_MAX_BROTLI_ENCODERS")?,
             steps: bytes("GATEON_POLICY_CEL_COST_LIMIT")?.map_or(STEPS, |steps| steps as u64),
             most_ranges: bytes("GATEON_AI_AGENT_MAX_PREFIXES")?,
@@ -314,6 +317,11 @@ fn count(name: &str, text: &str) -> Result<usize> {
 fn number(name: &str, text: &str, most: usize) -> Result<usize> {
     let number = text.parse().ok().filter(|n| (1..=most).contains(n));
     number.ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to {most}")))
+}
+
+fn lines(text: &str) -> Result<u32> {
+    let many = |_| invalid(format!("GATEON_ACCESS_LOG_MAX_PER_SECOND is {text:?}, which is not a number; 0 is for no limit"));
+    text.parse().map_err(many)
 }
 
 fn networks(name: &str, list: Option<String>) -> Result<Vec<Network>> {

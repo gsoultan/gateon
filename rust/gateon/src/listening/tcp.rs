@@ -65,7 +65,7 @@ impl<S: Service + 'static> Listening<S> {
 }
 
 async fn carry(traffic: &Rc<Traffic>, door: &Door, client: TcpStream, from: SocketAddr) {
-    let Some(way) = traffic.stream(door).filter(|way| way.admits(from.ip().to_canonical())) else { return };
+    let Some(way) = traffic.stream(door, from.ip()) else { return };
     let Some(pool) = &way.pool else { return };
     let idle = traffic.control().env().traffic.quiet_relay;
     // That a backend cannot be reached has been told where it was tried; any

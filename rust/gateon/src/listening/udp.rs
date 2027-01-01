@@ -39,7 +39,7 @@ impl<S: Service + 'static> Listening<S> {
                 sleep(BREATH).await;
                 continue;
             };
-            let way = self.traffic.stream(&self.door).filter(|way| way.admits(from.ip().to_canonical()));
+            let way = self.traffic.stream(&self.door, from.ip());
             if let Some(way) = way {
                 // One that cannot be passed on is lost, as datagrams may be.
                 data = all.pass(self.traffic.upstream(), &way, from, data).await.1;

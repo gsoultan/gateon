@@ -112,6 +112,7 @@ impl Control {
             ends_at: seconds.map_or(NEVER, |s| began_at.saturating_add(s)),
         };
         self.blocks()?.put(&mut block)?;
+        self.blocks_changed()?;
         let until =
             if block.ends_at == NEVER { "until it is lifted".into() } else { format!("until {}", written(block.ends_at)) };
         Ok(Ok(format!("Blocked {} {until}.", source.reach())))
@@ -148,6 +149,7 @@ impl Control {
                 None => blocks.lift_class(&class(name), now())?,
             };
         }
+        self.blocks_changed()?;
         let who = named.into_iter().find(|name| !name.is_empty()).unwrap_or_default();
         let message = match who {
             "" => "Say whose block to lift.".to_owned(),

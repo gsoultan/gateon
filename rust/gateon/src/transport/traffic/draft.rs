@@ -272,35 +272,33 @@ impl<'a> Draft<'a> {
         if let Some(host) = self.req.header("host") {
             put("X-Forwarded-Host", &[host.as_bytes()]);
         }
-        if let Some(shown) = self.shown() {
+        if let Some(shown) = shown(self.req, self.is_tls) {
             put("X-Gateon-Ja4", &[&ja4h(&shown)]);
         }
     }
 }
 
-impl Draft<'_> {
-    /// What the client can be told by. Over TLS and HTTP/1.1 it is not
-    /// known whether that was agreed on, and nothing is said.
-    fn shown(&self) -> Option<Shown<'_>> {
-        let has = |name: &str| self.req.headers().iter().any(|h| h.name.eq_ignore_ascii_case(name));
-        let (version, protocol) = match (self.req.version(), self.is_tls) {
-            (Version::Http2, true) => (*b"20", *b"h2"),
-            (Version::Http3, _) => (*b"30", *b"h3"),
-            (_, true) => return None,
-            (Version::Http2, false) => (*b"20", *b"00"),
-            (Version::Http10, _) => (*b"10", *b"00"),
-            _ => (*b"11", *b"00"),
-        };
-        Some(Shown {
-            method: self.req.method().as_str(),
-            version,
-            has_cookie: has("cookie"),
-            has_referer: has("referer"),
-            has_language: has("accept-language"),
-            has_agent: has("user-agent"),
-            protocol,
-        })
-    }
+/// What the client can be told by. Over TLS and HTTP/1.1 it is not
+/// known whether that was agreed on, and nothing is said.
+pub fn shown<'a>(req: &Request<'a>, is_tls: bool) -> Option<Shown<'a>> {
+    let has = |name: &str| req.headers().iter().any(|h| h.name.eq_ignore_ascii_case(name));
+    let (version, protocol) = match (req.version(), is_tls) {
+        (Version::Http2, true) => (*b"20", *b"h2"),
+        (Version::Http3, _) => (*b"30", *b"h3"),
+        (_, true) => return None,
+        (Version::Http2, false) => (*b"20", *b"00"),
+        (Version::Http10, _) => (*b"10", *b"00"),
+        _ => (*b"11", *b"00"),
+    };
+    Some(Shown {
+        method: req.method().as_str(),
+        version,
+        has_cookie: has("cookie"),
+        has_referer: has("referer"),
+        has_language: has("accept-language"),
+        has_agent: has("user-agent"),
+        protocol,
+    })
 }
 
 impl Heading for Draft<'_> {

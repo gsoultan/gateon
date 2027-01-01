@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use beerus::{App, Ctx, Error, Job, Logger, Result, Server, grpcx};
+use beerus::{App, Code, Ctx, Error, Job, Logger, Result, Server, grpcx};
 use kinetio::net::{TcpListener, TcpStream};
 use kinetio::time::timeout;
 use kinetio_http::Config;
@@ -65,6 +65,8 @@ pub fn run() -> Result<()> {
                 .server(locate(&control, log.clone()))
                 .server(guard(&control, log.clone()))
                 .server(shift(&control, log.clone()))
+                .server(bar(&control, log.clone()))
+                .server(count(&control, log.clone()))
                 .server(look(&control, &log))
         } else {
             app
@@ -178,6 +180,39 @@ fn guard(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("clamav", SOON, work).logger(log)
+}
+
+/// How soon a block set at another gateway on the database is in force here.
+const BARRED: Duration = Duration::from_secs(5);
+
+/// Learns of the blocks that others set and lift.
+fn bar(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| {
+        if control.is_setup_required() {
+            return Ok(());
+        }
+        match control.run(Control::tend_blocks).await {
+            // That the database is down has been said, and is not said again
+            // every few seconds.
+            Err(e) if e.code == Code::UNAVAILABLE => Ok(()),
+            done => done,
+        }
+    };
+    Job::new("blocks", BARRED, work).logger(log)
+}
+
+/// How often it is said how many lines were left out of the log.
+const COUNTED: Duration = Duration::from_secs(30);
+
+/// Says how many lines that requests caused were not written.
+fn count(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| {
+        control.tell_left_out_lines();
+        Ok(())
+    };
+    Job::new("left-out-lines", COUNTED, work).logger(log)
 }
 
 /// Takes the steps of canary releases that are due.
