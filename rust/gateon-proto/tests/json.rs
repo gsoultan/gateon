@@ -46,3 +46,17 @@ fixtures! {
 fn an_optional_field_that_is_not_set_is_left_out() -> Outcome {
     holds::<v1::WafCategories>(include_bytes!("../testdata/optional.bin"), include_str!("../testdata/optional.json"))
 }
+
+#[test]
+fn a_brief_list_has_only_what_is_set() -> Outcome {
+    let service = v1::Service {
+        id: "a".into(),
+        health_check_port: 0,
+        weighted_targets: vec![v1::Target { url: "http://a:1".into(), ..v1::Target::default() }],
+        ..v1::Service::default()
+    };
+    let written = String::from_utf8(json::encode_items(&[service.clone(), v1::Service::default()])?)?;
+    assert_eq!(written, r#"[{"id":"a","weighted_targets":[{"url":"http://a:1"}]},{}]"#);
+    assert_eq!(json::decode_list::<v1::Service>(written.as_bytes())?, [service, v1::Service::default()]);
+    Ok(())
+}

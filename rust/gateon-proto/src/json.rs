@@ -26,7 +26,7 @@ pub fn encode<M: Message>(message: &M) -> Result<Vec<u8>, DecodeError> {
     let kind = schema.get(M::TYPE_NAME).ok_or(DecodeError::Key)?;
     let binary = message.encode_to_vec();
     let mut out = Vec::with_capacity(binary.len() * 2 + 64);
-    object(&Style { schema, is_file: false }, kind, Reader::new(&binary), &mut out)?;
+    object(&Style { schema, shape: Shape::Rest }, kind, Reader::new(&binary), &mut out)?;
     Ok(out)
 }
 
@@ -43,7 +43,7 @@ pub fn encode_file<M: Message>(message: &M) -> Result<Vec<u8>, DecodeError> {
     let kind = schema.get(M::TYPE_NAME).ok_or(DecodeError::Key)?;
     let binary = message.encode_to_vec();
     let mut out = Vec::with_capacity(binary.len() * 2 + 64);
-    object(&Style { schema, is_file: true }, kind, Reader::new(&binary), &mut out)?;
+    object(&Style { schema, shape: Shape::File }, kind, Reader::new(&binary), &mut out)?;
     Ok(indent(&out))
 }
 
@@ -78,7 +78,10 @@ pub fn read_list<M: Message + Default>(parser: &mut Parser<'_>) -> Result<Vec<M>
     Ok(list)
 }
 
-/// Messages as the configuration files hold them, in an array on one line.
+/// An array of messages, each field by the name the `.proto` files give it
+/// and only where it holds something. Numbers of 64 bits are numbers.
+///
+/// This is how the answers that no message describes have messages in them.
 ///
 /// # Errors
 /// As [`encode`].
@@ -90,7 +93,7 @@ pub fn encode_items<M: Message>(items: &[M]) -> Result<Vec<u8>, DecodeError> {
         if at > 0 {
             out.push(b',');
         }
-        object(&Style { schema, is_file: true }, kind, Reader::new(&item.encode_to_vec()), &mut out)?;
+        object(&Style { schema, shape: Shape::Brief }, kind, Reader::new(&item.encode_to_vec()), &mut out)?;
     }
     out.push(b']');
     Ok(out)
@@ -148,7 +151,14 @@ type Schema = HashMap<String, Kind>;
 /// How to write, and of what.
 struct Style {
     schema: &'static Schema,
-    is_file: bool,
+    shape: Shape,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Rest,
+    File,
+    Brief,
 }
 
 /// One message's fields, in the order they are declared.
@@ -324,14 +334,14 @@ fn object(style: &Style, kind: &Kind, mut reader: Reader<'_>, out: &mut Vec<u8>)
     for field in &kind.fields {
         let found = values.remove(&field.number).unwrap_or_default();
         let is_unset_message = !field.repeated && matches!(field.form, Form::Message(_));
-        if found.is_empty() && (field.presence || style.is_file && is_unset_message) {
+        if found.is_empty() && (field.presence || style.shape == Shape::Brief || style.shape == Shape::File && is_unset_message) {
             continue;
         }
         if !first {
             out.push(b',');
         }
         first = false;
-        (if style.is_file { &field.name } else { &field.json_name }).put_json(out);
+        (if style.shape == Shape::Rest { &field.json_name } else { &field.name }).put_json(out);
         out.push(b':');
         member(style, field, found, out)?;
     }
@@ -453,6 +463,12 @@ fn single(style: &Style, form: &Form, value: Wire<'_>, out: &mut Vec<u8>) -> Res
         // A negative one is ten bytes on the wire; its low half is the value.
         (Form::Int32 | Form::Sfixed32, Wire::Number(n)) => (n as i32).put_json(out),
         (Form::Uint32 | Form::Fixed32, Wire::Number(n)) => (n as u32).put_json(out),
+        (Form::Int64 | Form::Sfixed64, Wire::Number(n)) if style.shape == Shape::Brief => {
+            out.extend_from_slice((n as i64).to_string().as_bytes());
+        }
+        (Form::Uint64 | Form::Fixed64, Wire::Number(n)) if style.shape == Shape::Brief => {
+            out.extend_from_slice(n.to_string().as_bytes());
+        }
         (Form::Int64 | Form::Sfixed64, Wire::Number(n)) => (n as i64).put_json(out),
         (Form::Uint64 | Form::Fixed64, Wire::Number(n)) => n.put_json(out),
         (Form::Sint32, Wire::Number(n)) => (zigzag(n) as i32).put_json(out),

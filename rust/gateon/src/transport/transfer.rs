@@ -7,6 +7,7 @@ use beerus::httpx::HttpInput;
 use beerus::{Error, Result};
 use gateon_proto::json::{encode_items, indent, read_list};
 use kinetio_http::json::{Error as JsonError, Parser, ToJson};
+use kinetio_http::protobuf::Message;
 
 use super::api::{Access, Api, At, nothing};
 use crate::domain::fail;
@@ -103,11 +104,15 @@ fn bundle(body: &[u8]) -> Result<Bundle> {
 }
 
 fn write_bundle(bundle: &Bundle) -> Result<Vec<u8>> {
+    /// None at all is `null`, as it always was.
+    fn list<M: Message>(items: &[M]) -> Result<Vec<u8>> {
+        if items.is_empty() { Ok(b"null".into()) } else { encode_items(items).map_err(Error::internal) }
+    }
     Ok(object(&[
-        ("routes", encode_items(&bundle.routes).map_err(Error::internal)?),
-        ("services", encode_items(&bundle.services).map_err(Error::internal)?),
-        ("entry_points", encode_items(&bundle.entry_points).map_err(Error::internal)?),
-        ("middlewares", encode_items(&bundle.middlewares).map_err(Error::internal)?),
+        ("routes", list(&bundle.routes)?),
+        ("services", list(&bundle.services)?),
+        ("entry_points", list(&bundle.entry_points)?),
+        ("middlewares", list(&bundle.middlewares)?),
     ]))
 }
 
