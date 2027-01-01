@@ -34,7 +34,7 @@ macro_rules! fixtures {
 
 fixtures! {
     lists_and_escapes "users" ListUsersResponse
-    nested_defaults "global" GlobalConfig
+    nested_defaults "settings" GlobalConfig
     an_empty_message "global-empty" GlobalConfig
     a_map "middleware" Middleware
     a_list_of_messages "service" Service
