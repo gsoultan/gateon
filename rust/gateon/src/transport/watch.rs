@@ -35,7 +35,7 @@ pub fn bind<S: 'static>(
     api.rest.handle_stream(path, async move |ctx: Ctx, req: &Request<'_>, _: BodyReader, response: ResponseWriter| {
         let allowed = Caller::in_ctx(&ctx).and_then(|c| may(&control, c.signed_in()?, action, resource));
         if let Err(e) = allowed {
-            return refuse(response, answer::refusal(&ctx, &e, answer::status(&e))).await;
+            return whole(response, answer::refusal(&ctx, &e, answer::status(&e))).await;
         }
         let token = caller::token(req).unwrap_or_default();
         let mut seen = begin(&control);
@@ -69,7 +69,8 @@ pub fn bind<S: 'static>(
     });
 }
 
-async fn refuse(mut response: ResponseWriter, refusal: kinetio_http::Response) {
+/// Sends an answer that is whole already.
+pub async fn whole(mut response: ResponseWriter, refusal: kinetio_http::Response) {
     let (status, headers, body) = refusal.into_parts();
     response.send_sized_head(status, headers, body.len() as u64);
     if response.write(body.as_bytes()).await.is_ok() {

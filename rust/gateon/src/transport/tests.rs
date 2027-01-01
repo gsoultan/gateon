@@ -304,3 +304,78 @@ fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn a_database_is_kept_from_those_who_may_send_one() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let viewer = set_up(&dir)?;
+    let operator = {
+        let control = Control::open(env(dir.path())?)?;
+        format!("Bearer {}", signed_in(&control, "olga", "operator")?)
+    };
+    gated(move_in(&dir), |addr| {
+        let send = |caller: &str, kind: &str, padding: usize| {
+            let database = crate::data::geoip::tests::empty(kind);
+            let mut body = b"--x\r\ncontent-disposition: form-data; name=\"file\"; filename=\"a\"\r\n\r\n".to_vec();
+            body.extend(std::iter::repeat_n(0, padding));
+            body.extend(database);
+            body.extend(b"\r\n--x--\r\n");
+            let mut stream = TcpStream::connect(addr)?;
+            stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+            let head = format!(
+                "POST /v1/geoip/upload HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\nauthorization: {caller}\r\n\
+                 content-type: multipart/form-data; boundary=x\r\ncontent-length: {}\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes())?;
+            // Whoever is refused may be told before all of it is sent.
+            let _ = stream.write_all(&body);
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            Ok::<_, Error>(answer)
+        };
+        let kept = |name: &str| dir.path().join("geoip").join(name);
+        let status = |caller: &str| ask(addr, "GET /v1/geoip/status", &[("authorization", caller)], "").map(|(_, text)| text);
+        assert!(status(&viewer)?.contains(r#""exists":false"#));
+        assert!(send(&viewer, "GeoLite2-City", 0)?.starts_with("HTTP/1.1 403") && !kept("").exists());
+        assert!(send(&operator, "GeoIP2-Domain", 0)?.starts_with("HTTP/1.1 400"));
+        // More than any other body may hold.
+        let answer = send(&operator, "GeoLite2-City", 11 * 1024 * 1024)?;
+        assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("geoip/GeoLite2-City.mmdb"), "{answer}");
+        assert!(std::fs::metadata(kept("GeoLite2-City.mmdb"))?.len() > 11 * 1024 * 1024);
+        assert!(!kept(".upload.partial").exists());
+        assert!(status(&viewer)?.contains(r#""exists":true"#));
+        Ok(())
+    })
+}
+
+#[test]
+fn only_a_token_made_for_it_or_a_session_reads_the_metrics() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let viewer = set_up(&dir)?;
+    let (made, id) = {
+        let control = Control::open(env(dir.path())?)?;
+        let make = |name: &str| v1::CreateApiTokenRequest { name: name.into(), scopes: vec!["metrics:read".into()], ttl_days: 1 };
+        let made = control.make_api_token(&make("prometheus"), "root")?;
+        (format!("Bearer {}", made.secret), made.token.map(|t| t.id).unwrap_or_default())
+    };
+    gated(move_in(&dir), |addr| {
+        let read = |caller: &str| ask(addr, "GET /metrics", &[("authorization", caller)], "");
+        assert_eq!(ask(addr, "GET /metrics", &[], "")?.0, 401);
+        assert_eq!(read(&format!("{made}x"))?.0, 401);
+        for caller in [&viewer, &made] {
+            let (status, text) = read(caller)?;
+            assert!(
+                status == 200 && text.contains("\ngateon_memory_alloc_bytes ") && text.contains("gateon_build_info{"),
+                "{text}"
+            );
+        }
+        // It opens nothing else.
+        assert_eq!(ask(addr, "GET /v1/status", &[("authorization", &made)], "")?.0, 401);
+        let (_, listed) = ask(addr, "GET /v1/status", &[("authorization", &viewer)], "")?;
+        assert!(listed.contains(r#""status":"running""#), "{listed}");
+        Control::open(env(dir.path())?)?.revoke_api_token(&id)?;
+        assert_eq!(read(&made)?.0, 401);
+        Ok(())
+    })
+}

@@ -3,7 +3,7 @@
 
 //! A file out of a `multipart/form-data` body.
 
-use beerus::Result;
+use beerus::{Error, Result};
 
 use crate::domain::fail::invalid;
 
@@ -18,6 +18,8 @@ pub struct Upload {
 
 /// The most parts a form may have.
 const PARTS: usize = 16;
+/// The most the head of a part may take.
+const HEAD: usize = 8 * 1024;
 
 fn find(text: &[u8], wanted: &[u8]) -> Option<usize> {
     text.windows(wanted.len()).position(|window| window == wanted)
@@ -65,36 +67,136 @@ fn parameter(header: &str, wanted: &str) -> Option<String> {
     }
 }
 
-/// The file the form calls `field`.
+/// Reads a form as it arrives, and gives out what is in one file of it.
+#[derive(Debug)]
+pub struct Incoming {
+    field: &'static str,
+    /// What is before each part and after the last.
+    between: Vec<u8>,
+    held: Vec<u8>,
+    state: State,
+    parts: usize,
+    /// What the browser calls the file, once its head has been read.
+    pub name: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum State {
+    Start,
+    Head,
+    /// In a part; whether it is the one that is wanted.
+    Content(bool),
+    /// The file has ended.
+    Done,
+}
+
+fn malformed() -> Error {
+    invalid("the form could not be read")
+}
+
+impl Incoming {
+    /// A form of this type, whose file called `field` is wanted.
+    ///
+    /// # Errors
+    /// [`Code::INVALID`](beerus::Code::INVALID) when it is of another type.
+    pub fn new(content_type: Option<&str>, field: &'static str) -> Result<Self> {
+        let boundary = content_type.and_then(|t| parameter(t, "boundary")).filter(|b| !b.is_empty() && b.len() <= 70);
+        let between = format!("\r\n--{}", boundary.ok_or_else(malformed)?).into_bytes();
+        // The first boundary has no line before it.
+        Ok(Self { field, between, held: b"\r\n".to_vec(), state: State::Start, parts: 0, name: None })
+    }
+
+    /// Takes more of it, and adds what belongs to the file to `out`.
+    ///
+    /// # Errors
+    /// [`Code::INVALID`](beerus::Code::INVALID) when it is no such form.
+    pub fn push(&mut self, more: &[u8], out: &mut Vec<u8>) -> Result<()> {
+        if self.state == State::Done {
+            return Ok(());
+        }
+        self.held.extend_from_slice(more);
+        while self.step(out)? {}
+        Ok(())
+    }
+
+    /// One step; false when it takes more to go on.
+    fn step(&mut self, out: &mut Vec<u8>) -> Result<bool> {
+        match self.state {
+            State::Done => return Ok(false),
+            State::Start => {
+                if self.held.len() < self.between.len() {
+                    return Ok(false);
+                }
+                self.held = self.held.strip_prefix(self.between.as_slice()).ok_or_else(malformed)?.to_vec();
+                self.state = State::Head;
+            }
+            State::Head => {
+                let Some((head, rest)) = split(&self.held, b"\r\n\r\n") else {
+                    if self.held.starts_with(b"--") || self.held.len() > HEAD {
+                        return Err(invalid(format!("the form has no file called {:?}", self.field)));
+                    }
+                    return Ok(false);
+                };
+                let (is_wanted, name) = self.about(head)?;
+                self.held = rest.to_vec();
+                self.parts += 1;
+                if self.parts > PARTS {
+                    return Err(malformed());
+                }
+                if is_wanted {
+                    self.name = Some(name);
+                }
+                self.state = State::Content(is_wanted);
+            }
+            State::Content(is_wanted) => {
+                let end = find(&self.held, &self.between);
+                // The boundary may have begun in what is held.
+                let whole = end.unwrap_or_else(|| (self.held.len() + 1).saturating_sub(self.between.len()));
+                let content = self.held.drain(..whole);
+                if is_wanted {
+                    out.extend(content);
+                } else {
+                    drop(content);
+                }
+                if end.is_none() {
+                    return Ok(false);
+                }
+                self.held.drain(..self.between.len());
+                self.state = if is_wanted { State::Done } else { State::Head };
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a part is the wanted one, and the name of its file.
+    fn about(&self, head: &[u8]) -> Result<(bool, String)> {
+        let head = std::str::from_utf8(head).map_err(|_| malformed())?;
+        let mut lines = head.lines().filter_map(|line| line.split_once(':'));
+        let about = lines.find(|(name, _)| name.trim().eq_ignore_ascii_case("content-disposition"));
+        let (_, about) = about.ok_or_else(malformed)?;
+        let name = parameter(about, "filename").unwrap_or_default();
+        let name = name.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+        Ok((parameter(about, "name").as_deref() == Some(self.field), name))
+    }
+
+    /// Whether all of the file has been given out.
+    ///
+    /// # Errors
+    /// [`Code::INVALID`](beerus::Code::INVALID) when it has not.
+    pub fn finish(self) -> Result<String> {
+        if self.state == State::Done { Ok(self.name.unwrap_or_default()) } else { Err(malformed()) }
+    }
+}
+
+/// The file the form calls `field`, when the whole form is here.
 ///
 /// # Errors
 /// [`Code::INVALID`](beerus::Code::INVALID) when the body is no such form, or
 /// has no such file.
-pub fn file(content_type: Option<&str>, body: &[u8], field: &str) -> Result<Upload> {
-    let malformed = || invalid("the form could not be read");
-    let boundary = content_type.and_then(|t| parameter(t, "boundary")).filter(|b| !b.is_empty() && b.len() <= 70);
-    let boundary = format!("--{}", boundary.ok_or_else(malformed)?);
-    let between = format!("\r\n{boundary}");
-    let mut rest = body.strip_prefix(boundary.as_bytes()).ok_or_else(malformed)?;
-    for _ in 0..PARTS {
-        if rest.starts_with(b"--") {
-            break;
-        }
-        let (head, after) = split(rest, b"\r\n\r\n").ok_or_else(malformed)?;
-        let (content, next) = split(after, between.as_bytes()).ok_or_else(malformed)?;
-        rest = next;
-        let head = std::str::from_utf8(head).map_err(|_| malformed())?;
-        let about = head.lines().filter_map(|line| line.split_once(':'));
-        let about = about.into_iter().find(|(name, _)| name.trim().eq_ignore_ascii_case("content-disposition"));
-        let Some((_, about)) = about else { return Err(malformed()) };
-        if parameter(about, "name").as_deref() != Some(field) {
-            continue;
-        }
-        let name = parameter(about, "filename").unwrap_or_default();
-        let name = name.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
-        return Ok(Upload { name, content: content.to_vec() });
-    }
-    Err(invalid(format!("the form has no file called {field:?}")))
+pub fn file(content_type: Option<&str>, body: &[u8], field: &'static str) -> Result<Upload> {
+    let (mut form, mut content) = (Incoming::new(content_type, field)?, Vec::new());
+    form.push(body, &mut content)?;
+    Ok(Upload { name: form.finish()?, content })
 }
 
 #[cfg(test)]
@@ -122,6 +224,13 @@ mod tests {
         ] {
             let found = file(Some(TYPE), form(disposition, content).as_bytes(), "file")?;
             assert_eq!(found, Upload { name: name.into(), content: content.into() }, "{disposition}");
+            // However it is cut up on its way.
+            for size in [1, 2, 3, 7, 50] {
+                let (mut form, mut content) = (Incoming::new(Some(TYPE), "file")?, Vec::new());
+                let body = self::form(disposition, "a\r\n--x\r\n\r\nb\r\n");
+                body.as_bytes().chunks(size).try_for_each(|part| form.push(part, &mut content))?;
+                assert_eq!(Upload { name: form.finish()?, content }, found, "{disposition} by {size}");
+            }
         }
         Ok(())
     }

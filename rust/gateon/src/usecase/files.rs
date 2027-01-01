@@ -34,7 +34,7 @@ impl<'a> Files<'a> {
 
     /// The file a setting names: in the data directory, where the ones sent
     /// here are, beside the configuration, or where the gateway was started.
-    fn find(&self, name: &str) -> PathBuf {
+    pub fn find(&self, name: &str) -> PathBuf {
         let found = [self.data, self.beside].into_iter().map(|dir| dir.join(name)).find(|path| path.exists());
         found.unwrap_or_else(|| PathBuf::from(name))
     }

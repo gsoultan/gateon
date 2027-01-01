@@ -16,11 +16,13 @@ mod certificates;
 mod dashboard;
 mod form;
 mod gate;
+mod geoip;
 mod health;
 mod objects;
 mod settings;
 mod shield;
 mod sign_in;
+mod system;
 mod trail;
 mod transfer;
 mod trust;
@@ -51,6 +53,8 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
     trail::bind(&mut api);
     certificates::bind(&mut api);
     trust::bind(&mut api);
+    system::bind(&mut api);
+    geoip::bind(&mut api);
     health::bind(&mut api, control);
     Gate::new(api, control.clone(), management.clone())
 }

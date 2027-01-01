@@ -79,6 +79,23 @@ impl Tokens {
         })
     }
 
+    /// The one whose secret has this hash.
+    ///
+    /// # Errors
+    /// When the database cannot be read.
+    pub fn find(&self, hash: &str) -> Result<Option<ApiToken>> {
+        on!(&self.0, db => ApiToken::query().filter(ApiToken::TOKEN_HASH.eq(hash)).first(db)).map_err(failed)
+    }
+
+    /// Writes down when it was used.
+    ///
+    /// # Errors
+    /// When the database cannot be written.
+    pub fn touch(&self, id: &str, at: i64) -> Result<()> {
+        let now = vec![ApiToken::LAST_USED_AT.set(at)];
+        on!(&self.0, db => ApiToken::query().filter(ApiToken::ID.eq(id)).update(db, now)).map(drop).map_err(failed)
+    }
+
     /// Removes one; false when there was none.
     ///
     /// # Errors

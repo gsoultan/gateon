@@ -61,8 +61,11 @@ fn is_change(method: Method) -> bool {
     !matches!(method, Method::Get | Method::Head | Method::Options | Method::Trace)
 }
 
+/// What programs that watch the gateway read.
+pub const METRICS: &str = "/metrics";
+
 fn is_api(path: &str) -> bool {
-    path.starts_with("/v1/") || path.starts_with("/gateon.v1.")
+    path == METRICS || path.starts_with("/v1/") || path.starts_with("/gateon.v1.")
 }
 
 /// A path that what is behind could read in two ways.

@@ -35,6 +35,8 @@ pub struct Env {
     pub trust_cloudflare: bool,
     /// The first-run setup token, instead of a random one.
     pub setup_token: Option<String>,
+    /// The tier that is in force whatever the settings say.
+    pub profile: Option<String>,
     /// Encrypts the secrets in `global.json`.
     pub encryption_key: Option<String>,
     /// Sign-in requests one client may send in a minute.
@@ -151,6 +153,7 @@ impl Env {
             trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,
             clamav_images: list(text("GATEON_CLAMAV_IMAGE_REPOSITORIES")?),
             setup_token: secret("GATEON_SETUP_TOKEN")?,
+            profile: text("GATEON_PROFILE")?,
             encryption_key: secret("GATEON_ENCRYPTION_KEY")?,
             sign_ins_per_minute: u32::try_from(number("GATEON_AUTH_ATTEMPTS_PER_MINUTE", 10)?).unwrap_or(10),
             password_checks: number("GATEON_AUTH_HASH_CONCURRENCY", (cores() / 2).clamp(1, 4))?,

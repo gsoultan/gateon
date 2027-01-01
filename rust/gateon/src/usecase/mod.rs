@@ -17,6 +17,7 @@ mod manage;
 mod objects;
 mod settings;
 mod setup;
+mod system;
 mod tokens;
 mod trail;
 mod transfer;
@@ -25,6 +26,8 @@ mod trust;
 pub use certificates::Stored;
 pub use control::Control;
 pub use objects::Kept;
+pub use system::{GEOIP, VERSION};
+pub use tokens::is_api_token;
 pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
 

@@ -35,8 +35,8 @@ const CLAMAV_IMAGES: [&str; 2] = ["clamav/clamav", "clamav/clamav-debian"];
 pub struct Host<'a> {
     /// The image repositories its environment adds for ClamAV.
     pub clamav_images: &'a [String],
-    /// Whether a file is a GeoIP database.
-    pub is_geoip: &'a dyn Fn(&str) -> bool,
+    /// Whether these settings find a GeoIP database.
+    pub is_geoip: &'a dyn Fn(&GeoIPConfig) -> bool,
 }
 
 /// Refuses a change an operator may not make.
@@ -210,7 +210,7 @@ fn image(stored: &GlobalConfig, proposed: &GlobalConfig, more: &[String]) -> Res
 
 /// A list of countries needs codes that exist in form, and a database that
 /// tells where an address is: without one it blocks nobody, or everybody.
-fn countries(stored: Option<&GeoIPConfig>, proposed: &GeoIPConfig, is_geoip: &dyn Fn(&str) -> bool) -> Result<()> {
+fn countries(stored: Option<&GeoIPConfig>, proposed: &GeoIPConfig, is_geoip: &dyn Fn(&GeoIPConfig) -> bool) -> Result<()> {
     let set = |list: &[String]| list.iter().map(|c| c.trim().to_ascii_uppercase()).collect::<BTreeSet<_>>();
     let of = |g: &GeoIPConfig| (g.enabled, set(&g.blocked_countries), set(&g.allowed_countries));
     let wanted = of(proposed);
@@ -222,7 +222,7 @@ fn countries(stored: Option<&GeoIPConfig>, proposed: &GeoIPConfig, is_geoip: &dy
         return Err(invalid(format!("geoip: {code:?} is not a country's two-letter code, and would match nobody")));
     }
     let has_list = !blocked.is_empty() || !allowed.is_empty();
-    if is_enabled && has_list && ![&proposed.country_db_path, &proposed.db_path].iter().any(|path| is_geoip(path.trim())) {
+    if is_enabled && has_list && !is_geoip(proposed) {
         return Err(invalid(
             "geoip: a list of countries needs a GeoIP database, and there is none: every client would be from nowhere, which a \
              list of blocked countries lets in and a list of allowed ones keeps out; upload one, or give its path",
@@ -260,7 +260,8 @@ mod tests {
 
     use super::*;
 
-    const HOST: Host<'_> = Host { clamav_images: &[], is_geoip: &|path| path == "/geo.mmdb" };
+    const HOST: Host<'_> =
+        Host { clamav_images: &[], is_geoip: &|g| g.db_path == "/geo.mmdb" || g.country_db_path == "/geo.mmdb" };
 
     fn refuses(change: impl FnOnce(&mut GlobalConfig)) -> bool {
         let stored = GlobalConfig::default();

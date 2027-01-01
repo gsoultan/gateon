@@ -12,6 +12,7 @@ pub mod certificate;
 pub mod entrypoint;
 pub mod fail;
 pub mod gate;
+pub mod geofence;
 pub mod lockout;
 pub mod network;
 pub mod objects;

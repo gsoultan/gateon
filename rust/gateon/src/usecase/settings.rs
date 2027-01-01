@@ -3,7 +3,6 @@
 
 //! Changing the settings of the gateway as a whole.
 
-use std::path::Path;
 use std::sync::PoisonError;
 
 use beerus::Result;
@@ -13,7 +12,6 @@ use gateon_proto::v1;
 use super::control::Control;
 use super::trail::Note;
 use crate::config::Management;
-use crate::data::geoip;
 use crate::domain::fail::invalid;
 use crate::domain::{boundary, secret, settings};
 
@@ -77,7 +75,7 @@ impl Control {
         if !is_admin {
             settings::authorize(stored, proposed)?;
         }
-        let is_geoip = |path: &str| geoip::is_database(Path::new(path));
+        let is_geoip = |config: &v1::GeoIPConfig| self.geoip(Some(config)).is_some();
         settings::check(stored, proposed, &settings::Host { clamav_images: &self.env.clamav_images, is_geoip: &is_geoip })?;
         if proposed.management != stored.management {
             // The next start would fail over it.

@@ -10,6 +10,7 @@ mod archive;
 mod audit;
 mod db;
 pub mod geoip;
+pub mod host;
 mod objects;
 mod place;
 mod tokens;

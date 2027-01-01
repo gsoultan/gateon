@@ -4,7 +4,9 @@
 //! The control plane: the configuration, and the accounts once there is a
 //! database to keep them in.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
@@ -16,6 +18,7 @@ use super::objects::Objects;
 use super::setup::Token;
 use super::trail::Trail;
 use crate::config::{Env, Globals};
+use crate::data::host::Meter;
 use crate::data::{Db, Place, Records};
 use crate::domain::budget::Budget;
 use crate::domain::token::Session;
@@ -40,6 +43,13 @@ pub struct Control {
     /// Held while the settings are replaced: each save starts from what the
     /// one before it stored.
     pub(super) saving: Mutex<()>,
+    pub(super) started: Instant,
+    pub(super) meter: Mutex<Meter>,
+    /// When each API token was last seen to be used.
+    pub(super) seen: Mutex<HashMap<String, i64>>,
+    /// Whether a large file is being received: one at a time, or they could
+    /// fill the disk.
+    pub receiving: AtomicBool,
 }
 
 /// Whether there are accounts to sign in to.
@@ -76,6 +86,10 @@ impl Control {
             objects: Objects::default(),
             trail: Trail::default(),
             saving: Mutex::new(()),
+            started: Instant::now(),
+            meter: Mutex::default(),
+            seen: Mutex::default(),
+            receiving: AtomicBool::new(false),
         };
         let config = control.globals.get();
         let has_key = config.auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());

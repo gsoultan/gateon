@@ -4,6 +4,8 @@
 //! The tokens programs read metrics with: made once, and good for nothing
 //! else.
 
+use std::sync::PoisonError;
+
 use aws_lc_rs::digest;
 use beerus::{Code, Error, Result};
 use data_encoding::{BASE64URL_NOPAD, HEXLOWER};
@@ -57,7 +59,7 @@ fn make(asked: &v1::CreateApiTokenRequest, by: &str) -> Result<(ApiToken, String
     let token = ApiToken {
         id: secret::identifier()?,
         name: name.to_owned(),
-        token_hash: HEXLOWER.encode(digest::digest(&digest::SHA256, secret.as_bytes()).as_ref()),
+        token_hash: hash(&secret),
         hint: format!("{}…", secret.chars().take(PREFIX.len() + 4).collect::<String>()),
         scopes: scopes.join(","),
         created_by: by.to_owned(),
@@ -66,6 +68,20 @@ fn make(asked: &v1::CreateApiTokenRequest, by: &str) -> Result<(ApiToken, String
         expires_at: if asked.ttl_days == 0 { 0 } else { created_at + i64::from(asked.ttl_days) * 86_400 },
     };
     Ok((token, secret))
+}
+
+fn hash(secret: &str) -> String {
+    HEXLOWER.encode(digest::digest(&digest::SHA256, secret.as_bytes()).as_ref())
+}
+
+/// Whether a token is in force and made for reading the metrics.
+fn is_good(held: &ApiToken, now: i64) -> bool {
+    (held.expires_at == 0 || held.expires_at > now) && held.scopes.split(',').any(|s| s == SCOPES[0])
+}
+
+/// Whether what a request brings is an API token and no session.
+pub fn is_api_token(text: &str) -> bool {
+    text.starts_with(PREFIX)
 }
 
 impl Control {
@@ -99,11 +115,59 @@ impl Control {
         Ok(v1::CreateApiTokenResponse { token: Some(shown(&token)), secret })
     }
 
+    /// Whether a program may read the metrics with this token. That it was
+    /// used is written down once a minute.
+    ///
+    /// # Errors
+    /// When the database cannot be read.
+    pub fn is_scraper(&self, secret: &str) -> Result<bool> {
+        let (tokens, now) = (self.tokens()?, now() / SECOND);
+        let Some(held) = tokens.find(&hash(secret))? else { return Ok(false) };
+        if !is_good(&held, now) {
+            return Ok(false);
+        }
+        let is_due = {
+            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            // Of tokens that are gone; there are 50 at most at a time.
+            if seen.len() > 200 {
+                seen.clear();
+            }
+            let last = seen.entry(held.id.clone()).or_insert(0);
+            let is_due = now - *last >= 60;
+            if is_due {
+                *last = now;
+            }
+            is_due
+        };
+        // It may read, whether or not this can be written.
+        let _ = is_due.then(|| tokens.touch(&held.id, now));
+        Ok(true)
+    }
+
     /// Removes a token, which ends it at once.
     ///
     /// # Errors
     /// [`Code::NOT_FOUND`].
     pub fn revoke_api_token(&self, id: &str) -> Result<()> {
         if self.tokens()?.delete(id)? { Ok(()) } else { Err(Error::new(Code::NOT_FOUND, "no such API token")) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_is_good_for_its_time_and_its_purpose() {
+        for (expires_at, scopes, good) in [
+            (0, "metrics:read", true),
+            (101, "other,metrics:read", true),
+            (100, "metrics:read", false),
+            (0, "metrics:readable", false),
+            (0, "", false),
+        ] {
+            let held = ApiToken { expires_at, scopes: scopes.into(), ..ApiToken::default() };
+            assert_eq!(is_good(&held, 100), good, "{expires_at} {scopes}");
+        }
     }
 }
