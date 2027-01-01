@@ -29,11 +29,18 @@ use crate::domain::secret;
 use crate::domain::{forward, target};
 use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Passing, Plan, Pool, Sink, Trouble, Way};
 
+mod asking;
+#[cfg(test)]
+mod asking_tests;
 mod chain;
 mod draft;
 mod encoders;
 mod filter;
+#[cfg(test)]
+mod guard_tests;
+mod guards;
 mod keep;
+mod login;
 mod outlet;
 mod reply;
 #[cfg(test)]
@@ -252,10 +259,20 @@ impl<S: Service> Entrance<S> {
         })
     }
 
+    /// Whether who sends it is somewhere nobody may come from.
+    fn is_fenced(&self, req: &Request<'_>) -> bool {
+        let plan = self.traffic.plan();
+        let fence = plan.fence.as_ref();
+        fence.is_some_and(|(list, atlas)| !guards::admits(list, atlas.as_deref(), caller::address(req, &self.traffic.control)))
+    }
+
     async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
         let (began, status) = (Instant::now(), Cell::new(0));
         let id = Id::of(req, || self.traffic.name());
         let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, &status, after);
+        if self.is_fenced(req) {
+            return outlet(Vec::new()).say(Said::text(StatusCode::FORBIDDEN, "Forbidden\n")).await;
+        }
         let path = match Self::read(req) {
             Ok(path) => path,
             Err((status, why)) => {
@@ -272,7 +289,7 @@ impl<S: Service> Entrance<S> {
         };
         let mut draft = Draft::new(req, path, &self.traffic.control);
         (draft.is_secure, draft.is_tls, draft.id) = (is_secure, self.door.is_tls, id);
-        let mut passage = Passage::new(req, draft, Incoming::new(body, MOST_BODY));
+        let mut passage = Passage::new(&self.traffic, req, draft, Incoming::new(body, MOST_BODY));
         if let Err(said) = passage.enter(&way.chain).await {
             outlet(std::mem::take(&mut passage.after)).without_service().say(said).await;
             return self.note(&passage, began, &status);
@@ -340,6 +357,9 @@ impl<S: Service> Entrance<S> {
 
     /// Writes down what came of a request, where the route asks for that.
     fn note(&self, passage: &Passage<'_>, began: Instant, status: &Cell<u16>) {
+        for (what, why) in &passage.told {
+            self.traffic.control.logger().warn(what, &[("path", &passage.req.path()), ("why", why)]);
+        }
         let Some(name) = passage.log else { return };
         let (draft, took) = (&passage.draft, began.elapsed().as_micros() as f64 / 1000.0);
         let about: [(&str, &dyn std::fmt::Display); 7] = [
@@ -366,11 +386,11 @@ impl<S: Service> Service for Entrance<S> {
     }
 
     fn is_stream(&self, req: &Request<'_>) -> bool {
-        !self.is_ours(req) || self.gate.is_stream(req)
+        !self.is_ours(req) || self.gate.is_stream(req) || self.is_fenced(req)
     }
 
     async fn call_stream(&self, req: Request<'_>, body: BodyReader, answer: ResponseWriter) {
-        if self.is_ours(&req) {
+        if self.is_ours(&req) && !self.is_fenced(&req) {
             return self.gate.call_stream(req, body, answer).await;
         }
         self.carry(&req, body, answer).await;

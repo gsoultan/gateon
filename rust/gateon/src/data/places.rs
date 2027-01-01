@@ -5,6 +5,7 @@
 //! file, which the system keeps in memory as far as it is read.
 
 use std::fs::File;
+use std::io::Read;
 use std::net::IpAddr;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -16,6 +17,9 @@ const DEPTH: usize = 12;
 /// How many values one answer may have. Values can point at others, so a
 /// small file could otherwise take for ever to read.
 const MOST: u32 = 4096;
+/// The largest file that is held, in bytes. `GeoLite2-City` has some 60
+/// million.
+const HELD: u64 = 256 << 20;
 /// The longest text.
 const LONGEST: u64 = 4096;
 
@@ -53,11 +57,44 @@ impl Value {
     }
 }
 
+/// Where the bytes of a database are.
+pub trait Source {
+    /// Those from `at` on, when there are so many.
+    fn fill(&self, bytes: &mut [u8], at: u64) -> Option<()>;
+}
+
+impl Source for File {
+    fn fill(&self, bytes: &mut [u8], at: u64) -> Option<()> {
+        self.read_exact_at(bytes, at).ok()
+    }
+}
+
+impl Source for Vec<u8> {
+    fn fill(&self, bytes: &mut [u8], at: u64) -> Option<()> {
+        let from = usize::try_from(at).ok()?;
+        bytes.copy_from_slice(self.get(from..from.checked_add(bytes.len())?)?);
+        Some(())
+    }
+}
+
 /// An open database.
 #[derive(Debug)]
-pub struct Places {
-    file: File,
+pub struct Places<S = File> {
+    file: S,
     about: Database,
+}
+
+/// One that is held, for what asks at every request.
+pub type Atlas = Places<Vec<u8>>;
+
+impl Atlas {
+    /// Reads the one at `path`, when it is one.
+    pub fn read(path: &Path) -> Option<Self> {
+        let about = read(path)?;
+        let mut held = Vec::new();
+        File::open(path).ok()?.take(HELD + 1).read_to_end(&mut held).ok()?;
+        (held.len() as u64 <= HELD).then_some(Self { file: held, about })
+    }
 }
 
 impl Places {
@@ -66,10 +103,12 @@ impl Places {
         let about = read(path)?;
         Some(Self { file: File::open(path).ok()?, about })
     }
+}
 
+impl<S: Source> Places<S> {
     fn bytes<const N: usize>(&self, at: u64) -> Option<[u8; N]> {
         let mut bytes = [0; N];
-        self.file.read_exact_at(&mut bytes, at).ok()?;
+        self.file.fill(&mut bytes, at)?;
         Some(bytes)
     }
 
@@ -111,6 +150,18 @@ impl Places {
         node.checked_sub(self.about.nodes)?.checked_sub(GAP)
     }
 
+    /// In which country an address is, in two capital letters. Nothing is
+    /// allocated for it.
+    pub fn country(&self, ip: IpAddr) -> Option<[u8; 2]> {
+        let start = self.about.nodes * (self.about.record_size / 4) + GAP;
+        let mut said = Said { places: self, start, left: MOST };
+        let country = said.under(self.find(ip)?, b"country")?;
+        let code = said.under(country, b"iso_code")?;
+        let (kind, size, at) = said.head(code)?;
+        let code: [u8; 2] = self.bytes(start + at).filter(|_| kind == 2 && size == 2)?;
+        code.is_ascii().then(|| code.map(|letter| letter.to_ascii_uppercase()))
+    }
+
     /// What is said of an address.
     pub fn of(&self, ip: IpAddr) -> Option<Place> {
         let start = self.about.nodes * (self.about.record_size / 4) + GAP;
@@ -127,13 +178,75 @@ impl Places {
 }
 
 /// What the database says of its networks.
-struct Said<'a> {
-    places: &'a Places,
+struct Said<'a, S> {
+    places: &'a Places<S>,
     start: u64,
     left: u32,
 }
 
-impl Said<'_> {
+impl<S: Source> Said<'_, S> {
+    /// What kind of value is at `at` or where that points, how large it is,
+    /// and where it begins.
+    fn head(&mut self, mut at: u64) -> Option<(u8, u64, u64)> {
+        loop {
+            self.left = self.left.checked_sub(1)?;
+            let [control, more @ ..] = self.places.bytes::<5>(self.start.checked_add(at)?)?;
+            if control >> 5 != 1 {
+                return self.sized(at, control, more);
+            }
+            at = pointer(control, more).0;
+        }
+    }
+
+    fn sized(&self, at: u64, control: u8, more: [u8; 4]) -> Option<(u8, u64, u64)> {
+        let (kind, at) = if control >> 5 == 0 { (more.first()?.saturating_add(7), at + 2) } else { (control >> 5, at + 1) };
+        let extra = u64::from(control & 31).saturating_sub(28);
+        let base = [0, 29, 285, 65_821].get(usize::try_from(extra).ok()?)?;
+        let size = if extra == 0 { u64::from(control & 31) } else { base + self.places.number(self.start + at, extra)? };
+        Some((kind, size, at + extra))
+    }
+
+    /// Where the value after the one at `at` begins.
+    fn after(&mut self, at: u64, depth: usize) -> Option<u64> {
+        let deeper = depth.checked_sub(1)?;
+        let [control, more @ ..] = self.places.bytes::<5>(self.start.checked_add(at)?)?;
+        if control >> 5 == 1 {
+            self.left = self.left.checked_sub(1)?;
+            return Some(at + 1 + pointer(control, more).1);
+        }
+        let (kind, size, mut at) = self.head(at)?;
+        let inside = match kind {
+            7 => size * 2,
+            11 => size,
+            14 => return Some(at),
+            _ => return Some(at + size),
+        };
+        for _ in 0..inside {
+            at = self.after(at, deeper)?;
+        }
+        Some(at)
+    }
+
+    /// Where what a map has under `name` begins.
+    fn under(&mut self, at: u64, name: &[u8]) -> Option<u64> {
+        let (7, pairs, mut at) = self.head(at)? else { return None };
+        for _ in 0..pairs {
+            let (kind, size, text) = self.head(at)?;
+            let mut held = [0; 16];
+            let is_it = kind == 2 && size == name.len() as u64 && {
+                let held = held.get_mut(..name.len())?;
+                self.places.file.fill(held, self.start + text)?;
+                held == name
+            };
+            let value = self.after(at, DEPTH)?;
+            if is_it {
+                return Some(value);
+            }
+            at = self.after(value, DEPTH)?;
+        }
+        None
+    }
+
     /// The value at `at`, and where the next begins.
     fn value(&mut self, at: u64, depth: usize) -> Option<(Value, u64)> {
         self.left = self.left.checked_sub(1)?;
@@ -144,11 +257,7 @@ impl Said<'_> {
             let (to, length) = pointer(control, more);
             return Some((self.value(to, deeper)?.0, at + 1 + length));
         }
-        let (kind, mut at) = if control >> 5 == 0 { (more.first()?.saturating_add(7), at + 2) } else { (control >> 5, at + 1) };
-        let extra = u64::from(control & 31).saturating_sub(28);
-        let base = [0, 29, 285, 65_821].get(usize::try_from(extra).ok()?)?;
-        let size = if extra == 0 { u64::from(control & 31) } else { base + self.places.number(self.start + at, extra)? };
-        at += extra;
+        let (kind, size, mut at) = self.sized(at, control, more)?;
         Some(match kind {
             2 => (Value::Text(self.text(at, size)?), at + size),
             3 => (Value::Real(f64::from_be_bytes(self.places.bytes(self.start + at)?)), at + 8),
@@ -176,7 +285,7 @@ impl Said<'_> {
 
     fn text(&self, at: u64, size: u64) -> Option<String> {
         let mut text = vec![0; usize::try_from(size).ok().filter(|_| size <= LONGEST)?];
-        self.places.file.read_exact_at(&mut text, self.start + at).ok()?;
+        self.places.file.fill(&mut text, self.start + at)?;
         String::from_utf8(text).ok()
     }
 }
@@ -246,6 +355,9 @@ pub mod tests {
             assert_eq!(of("200.1.2.3"), Some(jakarta.clone()), "{size}");
             assert_eq!(of("::ffff:200.1.2.3"), Some(jakarta), "{size}");
             assert_eq!((of("1.2.3.4"), of("2001:db8::1")), (None, None), "{size}");
+            let atlas = Atlas::read(&path);
+            let country = |ip: &str| atlas.as_ref().and_then(|a| a.country(ip.parse().ok()?));
+            assert_eq!((country("200.1.2.3"), country("1.2.3.4"), country("::1")), (Some(*b"ID"), None, None), "{size}");
         }
         Ok(())
     }
@@ -272,6 +384,7 @@ pub mod tests {
                 bad.iter_mut().skip(at).take(1).for_each(|b| *b = byte);
                 fs::write(&path, bad)?;
                 let _ = Places::open(&path).and_then(|p| p.of([200, 1, 2, 3].into()));
+                let _ = Atlas::read(&path).and_then(|a| a.country([200, 1, 2, 3].into()));
             }
         }
         // Maps whose every value is the next map: few bytes, and very many
@@ -286,6 +399,7 @@ pub mod tests {
         fs::write(&path, [&[0, 0, 1, 0, 0, here][..], &[0; 16], &said, &described_as("City", 24, 4)].concat())?;
         let places = Places::open(&path);
         assert!(places.is_some() && places.and_then(|p| p.of([200, 1, 2, 3].into())).is_none());
+        assert!(Atlas::read(&path).is_some_and(|a| a.country([200, 1, 2, 3].into()).is_none()));
         Ok(())
     }
 }

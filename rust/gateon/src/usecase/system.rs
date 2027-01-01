@@ -140,6 +140,8 @@ impl Control {
         let (_, name) =
             edition.ok_or_else(|| invalid(format!("the gateway has no use for a database of the kind {:?}", found.kind)))?;
         std::fs::rename(sent, self.env().data_dir.join(GEOIP).join(name))?;
+        // The traffic is served by what it says.
+        self.objects.touch();
         Ok(format!("{GEOIP}/{name}"))
     }
 

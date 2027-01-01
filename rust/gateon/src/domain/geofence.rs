@@ -8,8 +8,33 @@ use std::collections::BTreeSet;
 use gateon_proto::v1::GeoIPConfig;
 
 /// The country of an address no database knows.
-const NOWHERE: &str = "XX";
+pub const NOWHERE: &str = "XX";
 const HINT: &str = "upload a MaxMind GeoLite2 City or Country database under Settings > GeoIP, or give its path there";
+
+/// Countries that may come in, and some that may not.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Countries {
+    /// Only these, when there are any.
+    pub allow: Vec<String>,
+    /// Never these.
+    pub deny: Vec<String>,
+}
+
+impl Countries {
+    /// Whether who is in `country` may come in.
+    pub fn admits(&self, country: &str) -> bool {
+        let is_in = |list: &[String]| list.iter().any(|of| of == country);
+        !is_in(&self.deny) && (self.allow.is_empty() || is_in(&self.allow))
+    }
+
+    /// The gateway's own lists, when they are in force.
+    pub fn of(config: Option<&GeoIPConfig>) -> Option<Self> {
+        let config = config.filter(|config| config.enabled)?;
+        let codes = |list: &[String]| list.iter().map(|c| c.trim().to_ascii_uppercase()).filter(|c| !c.is_empty()).collect();
+        let found = Self { allow: codes(&config.allowed_countries), deny: codes(&config.blocked_countries) };
+        (found != Self::default()).then_some(found)
+    }
+}
 
 /// What they do, and why.
 #[derive(Clone, Debug, PartialEq)]

@@ -10,19 +10,28 @@
 
 mod breaker;
 mod cache;
+mod caller;
 mod in_flight;
+mod issuer;
+mod login;
 mod rate;
 
 use std::net::IpAddr;
 use std::sync::Arc;
 
+use aws_lc_rs::{digest, hmac};
 use beerus::Result;
 use gateon_proto::v1;
 
 pub use self::breaker::{Breaker, Ticket};
 pub use self::cache::{Cache, CachedAnswer};
+pub use self::caller::{Caller, reveal};
 pub use self::in_flight::{Busy, InFlight};
+pub use self::login::Login;
 pub use self::rate::Rate;
+use super::asked::Asked;
+use super::files::Files;
+pub use crate::data::places::Atlas;
 use crate::domain::policy::{Policy, Work};
 
 /// Who requests are counted for.
@@ -36,6 +45,13 @@ impl Who {
             IpAddr::V4(ip) => Self(ip.to_ipv6_mapped().to_bits()),
             IpAddr::V6(ip) => Self(ip.to_bits() >> 64 << 64 | 1),
         }
+    }
+
+    /// Somebody who has shown who they are. Nobody can choose a name that is
+    /// counted as another's.
+    pub fn known_by(name: &str) -> Self {
+        let hash = digest::digest(&digest::SHA256, name.as_bytes());
+        Self(hash.as_ref().first_chunk().map_or(0, |half| u128::from_be_bytes(*half)))
     }
 
     /// Which of `n` parts of a table it is in.
@@ -58,6 +74,32 @@ pub enum Memory {
     Breaker(Breaker),
     /// What they were answered.
     Cache(Cache),
+    /// What its callers are checked with.
+    Caller(Caller),
+    /// What its requests are signed with.
+    Key(hmac::Key),
+    /// Where addresses are, when there is a database that says it.
+    Atlas(Option<Arc<Atlas>>),
+    /// How many steps each of its expressions may take.
+    Steps(u64),
+    /// Who decides about them.
+    Asked(Box<Asked>),
+    /// Where its browsers sign in.
+    Login(Box<Login>),
+}
+
+/// What a middleware is given of the gateway.
+pub struct Around<'a> {
+    /// The database a middleware names, or the gateway's own.
+    pub atlas: &'a mut dyn FnMut(Option<&str>) -> Option<Arc<Atlas>>,
+    /// As of [`Memory::Steps`].
+    pub steps: u64,
+    /// Where files are that settings name.
+    pub files: &'a Files<'a>,
+    /// The port of the management listener.
+    pub management: u16,
+    /// The route it is for.
+    pub route: &'a str,
 }
 
 /// A middleware of a route.
@@ -77,8 +119,10 @@ impl Link {
     ///
     /// # Errors
     /// As [`Policy::read`].
-    pub fn read(from: &Arc<v1::Middleware>, before: Option<&Arc<Self>>) -> Result<Arc<Self>> {
-        if let Some(before) = before.filter(|before| Arc::ptr_eq(&before.from, from)) {
+    pub fn read(from: &Arc<v1::Middleware>, before: Option<&Arc<Self>>, around: &mut Around<'_>) -> Result<Arc<Self>> {
+        // A database can be another one in the same place.
+        let is_kept = |before: &&Arc<Self>| Arc::ptr_eq(&before.from, from) && !matches!(before.memory, Memory::Atlas(_));
+        if let Some(before) = before.filter(is_kept) {
             return Ok(before.clone());
         }
         let policy = Policy::read(from)?;
@@ -87,6 +131,14 @@ impl Link {
             Work::InFlight(most) => Memory::InFlight(InFlight::new(most)),
             Work::Breaker(breaker) => Memory::Breaker(Breaker::new(breaker.clone())),
             Work::Cache(cache) => Memory::Cache(Cache::new(cache)),
+            Work::Auth(auth) => Caller::new(auth, around)?.map_or(Memory::None, Memory::Caller),
+            Work::Signature(how) => Memory::Key(hmac::Key::new(hmac::HMAC_SHA256, reveal(&how.secret)?.as_bytes())),
+            Work::Countries(countries) => Memory::Atlas((around.atlas)(countries.database.as_deref())),
+            Work::Forward(forward) => Memory::Asked(Box::new(Asked::new(&forward.at, forward.is_unverified, around.files)?)),
+            Work::Login(login) => {
+                Login::new(login, around.route, around.management)?.map_or(Memory::None, |login| Memory::Login(Box::new(login)))
+            }
+            Work::Rules(_) => Memory::Steps(around.steps),
             _ => Memory::None,
         };
         Ok(Arc::new(Self { policy, memory, from: from.clone() }))

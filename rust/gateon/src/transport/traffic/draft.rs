@@ -28,7 +28,7 @@ pub struct Draft<'a> {
     pub(super) is_tls: bool,
     pub(super) id: Id<'a>,
     /// Whether the bearer it brings is the gateway's own.
-    has_credential: bool,
+    pub(super) has_credential: bool,
     pub(super) client: std::net::IpAddr,
     /// The query, if it is not the one that was sent.
     query: Option<String>,
@@ -37,6 +37,8 @@ pub struct Draft<'a> {
     /// Whether what comes after the body is asked for.
     has_trailers: bool,
     changes: Vec<(Cow<'a, str>, Cow<'a, Change>)>,
+    /// Headers that only the gateway sends.
+    claimed: Vec<&'a str>,
 }
 
 impl<'a> Draft<'a> {
@@ -68,6 +70,7 @@ impl<'a> Draft<'a> {
             length: req.header("content-length").and_then(|length| length.trim().parse().ok()).filter(|_| body != Body::Chunked),
             has_trailers: req.header("te").is_some_and(|te| te.split(',').any(|one| one.trim().eq_ignore_ascii_case("trailers"))),
             changes: Vec::new(),
+            claimed: Vec::new(),
         }
     }
 
@@ -84,6 +87,31 @@ impl<'a> Draft<'a> {
     /// Changes one of its headers.
     pub fn set(&mut self, name: &'a str, change: Change) {
         self.changes.push((Cow::Borrowed(name), Cow::Owned(change)));
+    }
+
+    /// Changes one of its headers, and lets the client send none of that name
+    /// or of one that some backends take for it.
+    pub fn set_named(&mut self, name: &'a str, change: Change) {
+        self.claimed.push(name);
+        self.set(name, change);
+    }
+
+    /// Its headers as the middlewares have left them so far, and what the
+    /// gateway says of the client instead of the client itself.
+    pub fn headers(&self) -> Vec<(String, String)> {
+        let mut all = Vec::new();
+        let mut put = |name: &str, parts: &[&[u8]]| {
+            all.push((name.to_owned(), String::from_utf8_lossy(&parts.concat()).into_owned()));
+        };
+        for header in self.req.headers().iter() {
+            let is_kept = !header.name.eq_ignore_ascii_case("host") && !forward::is_vouched(header.name);
+            if is_kept && !self.is_claimed(header.name) && !self.is_replaced(header.name, 0) {
+                put(header.name, &[header.value]);
+            }
+        }
+        self.vouch(&mut put, self.hops());
+        self.changed(&mut put);
+        all
     }
 
     /// A header as the backend will see it, if it has one value.
@@ -148,7 +176,29 @@ impl<'a> Draft<'a> {
             || forward::is_hop(name, connection)
             || forward::is_vouched(name)
             || (self.has_credential && name.eq_ignore_ascii_case("authorization"))
+            || self.is_claimed(name)
             || self.is_replaced(name, 0))
+    }
+
+    fn is_claimed(&self, name: &str) -> bool {
+        self.claimed.iter().any(|claimed| forward::is_alike(claimed, name))
+    }
+
+    /// Who the client says it has come through.
+    fn hops(&self) -> Vec<&[u8]> {
+        let said = self.req.headers().iter().filter(|header| header.name.eq_ignore_ascii_case("x-forwarded-for"));
+        said.flat_map(|header| [header.value, b", "]).collect()
+    }
+
+    /// What the middlewares send.
+    fn changed(&self, put: &mut dyn FnMut(&str, &[&[u8]])) {
+        for (at, (name, change)) in self.changes.iter().enumerate() {
+            if let Change::Add(value) | Change::Set(value) = &**change
+                && !self.is_replaced(name, at + 1)
+            {
+                put(name, &[value.as_bytes()]);
+            }
+        }
     }
 
     /// Whether what a header is before the change `from` is gone after all.
@@ -167,11 +217,7 @@ impl<'a> Draft<'a> {
     /// parts. Where the body ends is for each protocol to say.
     fn each(&self, put: &mut dyn FnMut(&str, &[&[u8]])) {
         let connection = self.req.header("connection");
-        let mut hops = Vec::new();
         for header in self.req.headers().iter() {
-            if header.name.eq_ignore_ascii_case("x-forwarded-for") {
-                hops.extend([header.value, b", "]);
-            }
             if !self.is_kept(&header, connection) {
                 continue;
             }
@@ -193,15 +239,9 @@ impl<'a> Draft<'a> {
                     put(name, parts)
                 }
             },
-            hops,
+            self.hops(),
         );
-        for (at, (name, change)) in self.changes.iter().enumerate() {
-            if let Change::Add(value) | Change::Set(value) = &**change
-                && !self.is_replaced(name, at + 1)
-            {
-                put(name, &[value.as_bytes()]);
-            }
-        }
+        self.changed(put);
     }
 
     /// What the gateway knows of the client and the backend cannot.

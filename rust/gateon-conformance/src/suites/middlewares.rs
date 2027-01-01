@@ -118,8 +118,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A token with its claims in the order of their names, as it was recorded.
 fn jwt(claims: &Value) -> String {
-    let signed = format!("{}.{}", base64url(br#"{"alg":"HS256","typ":"JWT"}"#), base64url(claims.to_string().as_bytes()));
+    let claims: std::collections::BTreeMap<_, _> = claims.as_object().into_iter().flatten().collect();
+    let claims = serde_json::to_string(&claims).unwrap_or_default();
+    let signed = format!("{}.{}", base64url(br#"{"alg":"HS256","typ":"JWT"}"#), base64url(claims.as_bytes()));
     let signature = base64url(&sign(JWT_SECRET, signed.as_bytes()));
     format!("{signed}.{signature}")
 }

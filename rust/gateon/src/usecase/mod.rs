@@ -9,6 +9,7 @@
 mod accounts;
 mod acme;
 mod antivirus;
+mod asked;
 mod assistant;
 mod backend_tls;
 mod bindings;
@@ -58,6 +59,7 @@ mod unlisted;
 mod updates;
 mod zone;
 
+pub use asked::Asked;
 pub use certificates::Stored;
 pub use control::Control;
 pub use doors::{Door, Kind};
@@ -66,7 +68,7 @@ pub use forward::{Body, Forwarder, Gone, Heading, Passing, Sink, Trouble, add};
 pub use geoip_update::Arriving;
 pub use health::Health;
 pub use incoming::Incoming;
-pub use link::{Busy, Cache, CachedAnswer, Link, Memory, Ticket, Who};
+pub use link::{Atlas, Busy, Cache, CachedAnswer, Caller, Link, Login, Memory, Ticket, Who};
 pub use managed::By;
 pub use measure::{Aim, Expiry, Measures};
 pub use objects::Kept;

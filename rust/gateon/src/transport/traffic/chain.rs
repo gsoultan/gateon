@@ -8,10 +8,13 @@ use std::time::Duration;
 
 use kinetio_http::{Request, StatusCode};
 
+use super::Traffic;
 use super::draft::Draft;
 use super::encoders::Reads;
+use super::guards::admits;
 use super::outlet::After;
 use super::reply::Said;
+use crate::domain::claims::Claims;
 use crate::domain::policy::{
     Change, Coding, Compress, Cors, Counted, Headers, Proto, Rate, Reroute, Transform, Work, for_anybody,
 };
@@ -25,6 +28,8 @@ const CHANGED: u64 = 10 * 1024 * 1024;
 
 /// A request, and what it has passed.
 pub struct Passage<'a> {
+    /// What carries it.
+    pub traffic: &'a Traffic,
     /// The request as it came.
     pub req: &'a Request<'a>,
     /// As the backend will get it.
@@ -41,6 +46,17 @@ pub struct Passage<'a> {
     pub cache: Option<&'a Cache>,
     /// Whether only those get through who show who they are.
     pub is_guarded: bool,
+    /// What is known of who sent it.
+    pub claims: Option<Claims>,
+    /// Who it is counted for, if not its address.
+    pub tenant: Option<Who>,
+    /// Whether it is a browser's question, for which it has no credentials
+    /// yet, and a middleware of the route answers those.
+    pub is_asking: bool,
+    /// What is answered when none did after all.
+    pub owed: Option<Said>,
+    /// What the operator has to know of it, and why.
+    pub told: Vec<(&'static str, String)>,
     /// Whether it is written down, and under which name.
     pub log: Option<Option<&'a str>>,
 }
@@ -60,9 +76,25 @@ pub fn no_body(trouble: &Trouble, draft: &Draft<'_>) -> Said {
 
 impl<'a> Passage<'a> {
     /// A request that has passed nothing yet.
-    pub fn new(req: &'a Request<'a>, draft: Draft<'a>, body: Incoming) -> Self {
+    pub fn new(traffic: &'a Traffic, req: &'a Request<'a>, draft: Draft<'a>, body: Incoming) -> Self {
         let (after, busy) = (Vec::new(), Vec::new());
-        Self { req, draft, body, after, busy, attempts: 1, cache: None, is_guarded: false, log: None }
+        Self {
+            traffic,
+            req,
+            draft,
+            body,
+            after,
+            busy,
+            attempts: 1,
+            cache: None,
+            is_guarded: false,
+            claims: None,
+            tenant: None,
+            is_asking: false,
+            owed: None,
+            told: Vec::new(),
+            log: None,
+        }
     }
 
     /// Passes all of a route's middlewares.
@@ -76,10 +108,16 @@ impl<'a> Passage<'a> {
             let ruling = header("origin").and_then(|origin| for_anybody(&origin.to_ascii_lowercase()).judge(&asked));
             self.after.push(After::Anybody(ruling));
         }
+        let answers = |link: &Arc<Link>| matches!(link.policy.work, Work::Cors(Some(_)) | Work::GrpcWeb(_));
+        let has = |name: &str| super::first(self.req, name).is_some();
+        self.is_asking = self.draft.method() == "OPTIONS"
+            && has("origin")
+            && has("access-control-request-method")
+            && chain.iter().any(answers);
         for link in chain {
             self.pass(link).await?;
         }
-        Ok(())
+        self.owed.take().map_or(Ok(()), Err)
     }
 
     /// Passes a middleware.
@@ -121,8 +159,34 @@ impl<'a> Passage<'a> {
             Work::Compress(compress) => self.compress(compress),
             Work::Body(most) => self.limit(*most)?,
             Work::Retry(attempts) => self.attempts = self.attempts.max(*attempts),
+            _ => return self.guarded(link).await,
+        }
+        Ok(())
+    }
+
+    /// Passes one that asks who sends the request, or from where.
+    async fn guarded(&mut self, link: &'a Link) -> Result<(), Said> {
+        match (&link.policy.work, &link.memory) {
+            (Work::Auth(auth), Memory::Caller(caller)) => self.sign_in(auth, caller).await?,
+            (Work::Forward(how), Memory::Asked(asked)) => self.forwarded(how, asked).await?,
+            (Work::Login(_), Memory::Login(login)) => self.signed_in(login).await?,
+            (Work::Signature(how), Memory::Key(key)) => self.signed(how, key).await?,
+            (Work::Binding(how), _) => self.bound(how)?,
+            (Work::Countries(countries), Memory::Atlas(atlas)) => {
+                if !admits(&countries.list, atlas.as_deref(), self.draft.client) {
+                    return Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n"));
+                }
+                return Ok(());
+            }
+            (Work::Rules(rules), Memory::Steps(steps)) => self.ruled(rules, *steps)?,
+            // No client shows a certificate here, and none may say it did.
+            (Work::Certificate(_), _) => {
+                self.draft.set_named("X-Forwarded-Client-Cert", Change::Remove);
+                return Ok(());
+            }
             _ => return self.remembered(link),
         }
+        self.is_guarded = true;
         Ok(())
     }
 
@@ -132,8 +196,9 @@ impl<'a> Passage<'a> {
         match (&link.policy.work, &link.memory) {
             (Work::Addresses(addresses), _) if addresses.admits(self.draft.client) => {}
             (Work::Addresses(_), _) => return Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n")),
-            (Work::Rate(Rate { is_shared: false, of: Counted::Address | Counted::Tenant, .. }), Memory::Rate(rate)) => {
-                rate.take(client).map_err(|wait| {
+            (Work::Rate(Rate { is_shared: false, of: of @ (Counted::Address | Counted::Tenant), .. }), Memory::Rate(rate)) => {
+                let who = self.tenant.filter(|_| *of == Counted::Tenant).unwrap_or(client);
+                rate.take(who).map_err(|wait| {
                     let said = Said::json(StatusCode::TOO_MANY_REQUESTS, self.draft.id, "too many requests");
                     said.with("Retry-After", seconds(wait))
                 })?;

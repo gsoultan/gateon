@@ -3,7 +3,6 @@
 
 //! Newer GeoIP databases, from MaxMind.
 
-use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -18,6 +17,7 @@ use super::control::Control;
 use super::system::GEOIP;
 use crate::data::remote::fetch;
 use crate::domain::fail::{self, invalid};
+use crate::domain::form::encoded;
 use crate::domain::withheld::PLACEHOLDER;
 
 const MAXMIND: &str = "https://download.maxmind.com/app/geoip_download";
@@ -102,17 +102,6 @@ fn unpack(archive: &[u8], path: &Path) -> Result<()> {
         io::copy(&mut archive.by_ref().take(size.next_multiple_of(BLOCK)), &mut io::sink()).map_err(no_archive)?;
     }
     Err(no_archive("there is none among its files"))
-}
-
-fn encoded(text: &str) -> String {
-    text.bytes().fold(String::new(), |mut out, b| {
-        if b.is_ascii_alphanumeric() || b"-_.".contains(&b) {
-            out.push(b.into());
-        } else {
-            let _ = write!(out, "%{b:02X}");
-        }
-        out
-    })
 }
 
 /// When it was last tried by itself.

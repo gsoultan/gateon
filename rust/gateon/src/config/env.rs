@@ -110,6 +110,8 @@ pub struct TrafficEnv {
     pub most_of_one: Option<usize>,
     /// How many answers may be compressed with Brotli at once.
     pub most_brotli: Option<usize>,
+    /// How many steps an expression of a `policy` may take for one request.
+    pub steps: u64,
 }
 
 impl TrafficEnv {
@@ -122,6 +124,7 @@ impl TrafficEnv {
             quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
             most_brotli: most("GATEON_COMPRESS_MAX_BROTLI_ENCODERS")?,
+            steps: most("GATEON_POLICY_CEL_COST_LIMIT")?.map_or(STEPS, |steps| steps as u64),
         })
     }
 }
@@ -151,6 +154,8 @@ const LEAST_SECRET: usize = 16;
 const LONGEST_STREAM: Duration = Duration::from_secs(4 * 60 * 60);
 /// How long a connection that is no HTTP is kept when nobody says anything.
 const QUIET_RELAY: Duration = Duration::from_secs(60 * 60);
+/// How many steps an expression may take.
+const STEPS: u64 = 1_000_000;
 const QUIET_STREAM: Duration = Duration::from_secs(5 * 60);
 
 impl Env {

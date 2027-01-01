@@ -98,9 +98,13 @@ pub fn is_vouched(name: &str) -> bool {
     if name.eq_ignore_ascii_case("forwarded") {
         return true;
     }
+    matches!(name.as_bytes().first(), Some(b'x' | b'X')) && VOUCHED.iter().any(|vouched| is_alike(vouched, name))
+}
+
+/// Whether a backend could take one header's name for the other's.
+pub fn is_alike(a: &str, b: &str) -> bool {
     let folded = |byte: u8| if matches!(byte, b'_' | b'.') { b'-' } else { byte.to_ascii_lowercase() };
-    let is_same = |vouched: &str| vouched.len() == name.len() && vouched.bytes().zip(name.bytes()).all(|(v, n)| v == folded(n));
-    matches!(name.as_bytes().first(), Some(b'x' | b'X')) && VOUCHED.iter().any(|v| is_same(v))
+    a.len() == b.len() && a.bytes().map(folded).eq(b.bytes().map(folded))
 }
 
 /// What `Cookie` holds besides the dashboard's own session, which is nobody

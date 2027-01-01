@@ -12,7 +12,8 @@ use super::forward::{Gone, Trouble};
 /// A request's body.
 #[derive(Debug)]
 pub struct Incoming {
-    reader: BodyReader,
+    /// Where the rest of it comes from, if there is any.
+    reader: Option<BodyReader>,
     /// The most it may hold.
     most: u64,
     /// How much has come.
@@ -28,7 +29,12 @@ pub struct Incoming {
 impl Incoming {
     /// One that may have `most` bytes.
     pub fn new(reader: BodyReader, most: u64) -> Self {
-        Self { reader, most, seen: 0, held: None, sent: 0, text: None }
+        Self { reader: Some(reader), most, seen: 0, held: None, sent: 0, text: None }
+    }
+
+    /// One with nothing in it.
+    pub fn nothing() -> Self {
+        Self { reader: None, most: 0, seen: 0, held: None, sent: 0, text: None }
     }
 
     /// Sets the most it may hold.
@@ -65,9 +71,10 @@ impl Incoming {
     async fn more(&mut self, to: &mut Vec<u8>) -> Result<usize, Trouble> {
         loop {
             let before = to.len();
+            let Some(reader) = &mut self.reader else { return Ok(0) };
             let read = match &mut self.text {
-                Some(text) => self.reader.read(text).await,
-                None => self.reader.read(to).await,
+                Some(text) => reader.read(text).await,
+                None => reader.read(to).await,
             };
             let read = read.map_err(|_| Trouble::Left)?;
             self.seen = self.seen.saturating_add(read as u64);
@@ -103,7 +110,10 @@ impl Incoming {
     /// # Errors
     /// When it has gone.
     pub async fn read_on(&mut self, to: &mut Vec<u8>) -> Result<usize, Gone> {
-        self.reader.read(to).await.map_err(|_| Gone)
+        match &mut self.reader {
+            Some(reader) => reader.read(to).await.map_err(|_| Gone),
+            None => Ok(0),
+        }
     }
 }
 

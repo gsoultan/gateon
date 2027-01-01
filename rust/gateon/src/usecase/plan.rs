@@ -5,8 +5,10 @@
 //! and not once for each request.
 
 use std::collections::{BTreeMap, HashMap};
+use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use beerus::{Level, Result};
 use gateon_proto::v1::entry_point::Type;
@@ -17,19 +19,23 @@ use super::backend_tls;
 use super::control::Control;
 use super::files::Files;
 use super::health::Check;
-use super::link::Link;
-use super::objects::Objects;
+use super::link::{Around, Atlas, Link};
 use super::secure::Secured;
+use crate::config::Management;
 use crate::domain::balance::{Backend, Balance};
 use crate::domain::fail::invalid;
+use crate::domain::geofence::Countries;
 use crate::domain::policy::Work;
 use crate::domain::rule::{Asked, Rule};
 use crate::domain::target::{Scheme, Target};
-use crate::domain::{routing, service};
+use crate::domain::{self, routing, service};
 
 /// How long an entrypoint waits for a request or an answer when it does not
 /// say.
 const USUAL: Duration = Duration::from_secs(15);
+
+/// When a file was written, how long it is, and which it is.
+type Stamp = (Option<SystemTime>, u64, u64);
 
 /// A setting that says nothing when it is zero.
 fn wait(value: i32) -> Option<u64> {
@@ -68,7 +74,7 @@ impl Pool {
         self.balance.choose(&self.backends)
     }
 
-    fn read(from: &Arc<v1::Service>, before: Option<&Self>, files: &Files<'_>, changes: u64) -> Result<Self> {
+    pub(super) fn read(from: &Arc<v1::Service>, before: Option<&Self>, files: &Files<'_>, changes: u64) -> Result<Self> {
         let usual = service::usual(from)?;
         let policy = service::Policy::parse(&from.load_balancer_policy);
         let policy = policy.ok_or_else(|| invalid("there is no such load balancer policy"))?;
@@ -150,6 +156,10 @@ pub struct Plan {
     pools: HashMap<String, Arc<Pool>>,
     /// The middlewares where they are, by route and by their own id.
     links: HashMap<(String, String), Arc<Link>>,
+    /// Which countries may reach this gateway at all, by which database.
+    pub fence: Option<(Countries, Option<Arc<Atlas>>)>,
+    /// The databases that are read, each with what its file was like.
+    atlases: HashMap<PathBuf, (Stamp, Arc<Atlas>)>,
     /// What is presented over TLS.
     pub secured: Secured,
     /// What could not be put in force, and why.
@@ -172,8 +182,29 @@ impl Plan {
         self.pools.values()
     }
 
-    fn read(changes: u64, objects: &Objects, config: &GlobalConfig, files: &Files<'_>, before: &Self) -> Self {
+    /// The database at `path`. One that has not changed is not read again.
+    fn atlas(&mut self, path: PathBuf, before: &Self) -> Option<Arc<Atlas>> {
+        let about = std::fs::metadata(&path).ok()?;
+        let stamp = (about.modified().ok(), about.len(), about.ino());
+        let known = self.atlases.get(&path).or_else(|| before.atlases.get(&path)).filter(|(of, _)| *of == stamp);
+        let atlas = known.map(|(_, atlas)| atlas.clone()).or_else(|| Atlas::read(&path).map(Arc::new))?;
+        self.atlases.insert(path, (stamp, atlas.clone()));
+        Some(atlas)
+    }
+
+    fn fence(&mut self, control: &Control, config: &GlobalConfig, before: &Self) {
+        let Some(list) = Countries::of(config.geoip.as_ref()) else { return };
+        let atlas = control.geoip(config.geoip.as_ref()).and_then(|(path, _)| self.atlas(path, before));
+        if atlas.is_none() {
+            self.troubles.push(domain::geofence::fence(config.geoip.as_ref(), false).reason);
+        }
+        self.fence = Some((list, atlas));
+    }
+
+    fn read(changes: u64, control: &Control, before: &Self) -> Self {
+        let (objects, config, files) = (&control.objects, &*control.config(), &Files::of(&control.env));
         let mut plan = Self { changes, ..Self::default() };
+        plan.fence(control, config, before);
         for (id, service) in objects.all::<v1::Service>().iter() {
             match Pool::read(service, before.pools.get(id).map(AsRef::as_ref), files, changes) {
                 Ok(pool) => {
@@ -189,7 +220,7 @@ impl Plan {
         let mut ways = Vec::new();
         for route in routing::in_order(routes.values().map(AsRef::as_ref)) {
             match Rule::parse(&route.rule) {
-                Ok(rule) => ways.push((route, Arc::new(plan.way(route, rule, &middlewares, before)))),
+                Ok(rule) => ways.push((route, Arc::new(plan.way((route, rule), &middlewares, control, before)))),
                 Err(e) => plan.troubles.push(format!("route {:?} takes no requests: {}", route.id, e.message)),
             }
         }
@@ -215,13 +246,51 @@ impl Plan {
         plan
     }
 
-    fn way(&mut self, route: &v1::Route, rule: Rule, middlewares: &BTreeMap<String, Arc<v1::Middleware>>, before: &Self) -> Way {
+    fn link(
+        &mut self,
+        from: &Arc<v1::Middleware>,
+        place: &(String, String),
+        control: &Control,
+        before: &Self,
+    ) -> Result<Arc<Link>> {
+        let (mut missing, config) = (false, control.config());
+        let mut atlas = |named: Option<&str>| {
+            let path = match named {
+                Some(named) => Some(Files::of(&control.env).find(named)),
+                None => control.geoip(config.geoip.as_ref()).map(|(path, _)| path),
+            };
+            let found = path.and_then(|path| self.atlas(path, before));
+            missing = found.is_none();
+            found
+        };
+        let mut around = Around {
+            atlas: &mut atlas,
+            steps: control.env.traffic.steps,
+            files: &Files::of(&control.env),
+            management: Management::of(&control.env, config.management.as_ref()).map_or(0, |own| own.addr.port()),
+            route: &place.0,
+        };
+        let link = Link::read(from, before.links.get(place), &mut around);
+        if missing {
+            let id = &place.1;
+            self.troubles.push(format!("middleware {id:?} has no GeoIP database, so for it every client is in the country XX"));
+        }
+        link
+    }
+
+    fn way(
+        &mut self,
+        (route, rule): (&v1::Route, Rule),
+        middlewares: &BTreeMap<String, Arc<v1::Middleware>>,
+        control: &Control,
+        before: &Self,
+    ) -> Way {
         let (is_stream, mut broken) = (matches!(routing::protocol(route).as_str(), "tcp" | "udp"), None);
         let mut chain = Vec::with_capacity(route.middlewares.len());
         for id in &route.middlewares {
             let place = (route.id.clone(), id.clone());
             let read = middlewares.get(id).ok_or_else(|| invalid("there is none of that id"));
-            let read = read.and_then(|m| Link::read(m, before.links.get(&place)));
+            let read = read.and_then(|m| self.link(m, &place, control, before));
             match read {
                 Ok(link) if is_stream && !matches!(link.policy.work, Work::Addresses(_)) => {
                     broken =
@@ -274,7 +343,7 @@ impl Control {
             return before;
         }
         let changes = self.changes();
-        let plan = Arc::new(Plan::read(changes, &self.objects, &self.config(), &Files::of(&self.env), &before));
+        let plan = Arc::new(Plan::read(changes, self, &before));
         for trouble in plan.troubles.iter().filter(|t| !before.troubles.contains(t)) {
             self.log(Level::Warn, "the configuration is not in force as a whole", &[("why", trouble)]);
         }

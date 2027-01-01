@@ -21,8 +21,10 @@ use crate::usecase::object_tests::{entrypoint, middleware, route, service, start
 
 /// A backend that keeps what it is asked, and does what the path says.
 #[derive(Clone, Default)]
-struct Origin {
+pub(super) struct Origin {
     asked: Rc<RefCell<Vec<String>>>,
+    /// The headers of the last request, a line for each.
+    pub(super) shown: Rc<RefCell<String>>,
     /// How many requests it fails before it does what it should.
     failing: Rc<Cell<u32>>,
 }
@@ -41,6 +43,11 @@ impl Service for Origin {
         while let Ok(1..) = body.read(&mut sent).await {}
         let sent = String::from_utf8_lossy(&sent).into_owned();
         self.asked.borrow_mut().push(format!("{} {} {sent}", req.method().as_str(), req.path()));
+        *self.shown.borrow_mut() = req
+            .headers()
+            .iter()
+            .map(|h| format!("{}: {}\n", h.name, String::from_utf8_lossy(h.value)).to_ascii_lowercase())
+            .collect();
         let mut headers = HeaderList::new();
         if self.failing.get() > 0 {
             self.failing.set(self.failing.get() - 1);
@@ -76,10 +83,10 @@ impl Service for NoGate {
 }
 
 /// What a middleware is called, its kind and its settings.
-type Set<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+pub(super) type Set<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
 
 /// Runs `test` against a gateway with a route `/r` that has all of these.
-fn with(middlewares: &[Set<'_>], test: impl AsyncFnOnce(SocketAddr, Origin) -> Result<()>) -> Result<()> {
+pub(super) fn with(middlewares: &[Set<'_>], test: impl AsyncFnOnce(SocketAddr, Origin) -> Result<()>) -> Result<()> {
     let dir = scratch::Dir::new()?;
     let control = started(&dir)?;
     kinetio::block_on(async {
@@ -105,8 +112,13 @@ fn with(middlewares: &[Set<'_>], test: impl AsyncFnOnce(SocketAddr, Origin) -> R
     })
 }
 
-/// The head of an answer, and what comes after it.
-async fn ask(to: SocketAddr, head: &str, body: &str) -> Result<(String, Vec<u8>)> {
+/// The head of an answer in small letters, and what comes after it.
+pub(super) async fn ask(to: SocketAddr, head: &str, body: &str) -> Result<(String, Vec<u8>)> {
+    ask_exactly(to, head, body).await.map(|(head, rest)| (head.to_ascii_lowercase(), rest))
+}
+
+/// The same with the head as it came, but for the names in it.
+pub(super) async fn ask_exactly(to: SocketAddr, head: &str, body: &str) -> Result<(String, Vec<u8>)> {
     let stream = TcpStream::connect(to).await?;
     let length = if body.is_empty() { String::new() } else { format!("Content-Length: {}\r\n", body.len()) };
     let (line, headers) = head.split_once('\n').unwrap_or((head, ""));
@@ -123,7 +135,11 @@ async fn ask(to: SocketAddr, head: &str, body: &str) -> Result<(String, Vec<u8>)
     }
     let end = all.windows(4).position(|four| four == b"\r\n\r\n").ok_or_else(|| invalid("there is no head"))?;
     let rest = all.split_off(end + 4);
-    Ok((String::from_utf8_lossy(&all).to_ascii_lowercase(), rest))
+    let small = |line: &str| match line.split_once(':') {
+        Some((name, value)) => format!("{}:{value}", name.to_ascii_lowercase()),
+        None => line.to_owned(),
+    };
+    Ok((String::from_utf8_lossy(&all).split("\r\n").map(small).collect::<Vec<_>>().join("\r\n"), rest))
 }
 
 #[test]

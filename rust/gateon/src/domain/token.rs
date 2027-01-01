@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use beerus::{Error, Result};
+use kinetio_http::json::{Value, from_slice};
 use pasetors::Local;
 use pasetors::claims::{Claims, ClaimsValidationRules};
 use pasetors::keys::SymmetricKey;
@@ -86,6 +87,11 @@ impl Signer {
         let claims = Claims::from_string(token.payload()).ok()?;
         ClaimsValidationRules::new().validate_claims(&claims).ok()?;
         Some(claims)
+    }
+
+    /// What a token says that anybody with the key has issued.
+    pub fn claims(&self, token: &str) -> Option<Value> {
+        from_slice(self.read(token, b"")?.to_string().ok()?.as_bytes()).ok()
     }
 
     /// A session's token.

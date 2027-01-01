@@ -7,7 +7,9 @@ use std::net::IpAddr;
 
 use beerus::Result;
 
+use super::super::expression::Expression;
 use super::super::fail::invalid;
+use super::super::geofence;
 use super::super::network::Network;
 use super::super::withheld::is_reference;
 use super::Needs;
@@ -237,7 +239,11 @@ fn basic(f: &Fields<'_>) -> Result<Shows> {
     Ok(Shows::Basic { users, realm: realm.to_owned() })
 }
 
-fn listed(text: &str) -> Result<Vec<(String, Secret)>> {
+/// The users in a list of them.
+///
+/// # Errors
+/// Which entry is none.
+pub fn listed(text: &str) -> Result<Vec<(String, Secret)>> {
     let mut users: Vec<(String, Secret)> = Vec::new();
     for (at, entry) in text.split(',').map(str::trim).filter(|entry| !entry.is_empty()).enumerate() {
         let at = at + 1;
@@ -446,10 +452,8 @@ pub fn addresses(f: &Fields<'_>, needs: &mut Needs) -> Result<Addresses> {
 pub struct Countries {
     /// Its own database, if not the gateway's.
     pub database: Option<String>,
-    /// Only these, when there are any.
-    pub allow: Vec<String>,
-    /// Never these.
-    pub deny: Vec<String>,
+    /// Who may come in.
+    pub list: geofence::Countries,
 }
 
 pub fn countries(f: &Fields<'_>, needs: &mut Needs) -> Result<Countries> {
@@ -463,8 +467,7 @@ pub fn countries(f: &Fields<'_>, needs: &mut Needs) -> Result<Countries> {
     };
     Ok(Countries {
         database: Some(f.text("db_path").to_owned()).filter(|p| !p.is_empty()),
-        allow: codes("allow_countries")?,
-        deny: codes("deny_countries")?,
+        list: geofence::Countries { allow: codes("allow_countries")?, deny: codes("deny_countries")? },
     })
 }
 
@@ -473,7 +476,7 @@ pub fn countries(f: &Fields<'_>, needs: &mut Needs) -> Result<Countries> {
 #[derive(Clone, Debug)]
 pub struct Rule {
     /// The expression.
-    pub expression: String,
+    pub expression: Expression,
     /// The refusal.
     pub message: Option<String>,
 }
@@ -489,5 +492,9 @@ pub fn rules(f: &Fields<'_>) -> Result<Vec<Rule>> {
     }
     let message =
         |name: &str| messages.iter().find(|(of, text)| *of == name && !text.is_empty()).map(|(_, text)| (*text).to_owned());
-    Ok(rules.into_iter().map(|(name, text)| Rule { expression: text.to_owned(), message: message(name) }).collect())
+    let read = |(name, text): (&str, &str)| {
+        let expression = Expression::read(text).map_err(|why| invalid(format!("rule_{name}: {why}")))?;
+        Ok(Rule { expression, message: message(name) })
+    };
+    rules.into_iter().map(read).collect()
 }
