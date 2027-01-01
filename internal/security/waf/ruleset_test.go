@@ -377,6 +377,8 @@ var attackCorpus = []attack{
 	{rule: 1140000, name: "time-based sqli", target: "/?id=1+and+sleep(5)"},
 	{rule: 1140002, name: "schema enumeration", target: "/?id=information_schema.tables"},
 	{rule: 1140003, name: "moveit header", header: [2]string{"X-siis-session-id", "anything"}},
+	{rule: 1140004, name: "moveit session variable", header: [2]string{"X-siLock-SessVar0", "MyPkgID: 0"}},
+	{rule: 1151010, name: "geoserver prefixed service", target: "/geoserver/ows?service=x/WFS&request=CreateStoredQuery"},
 	{rule: 1141000, name: "xss script tag", target: "/?q=%3Cscript%3Ealert(1)%3C/script%3E"},
 	{rule: 1141002, name: "xss obfuscation", target: "/?q=eval%28x.atob%28y%29%29"},
 	{rule: 1170000, name: "prototype pollution", target: "/?__proto__[x]=1"},
