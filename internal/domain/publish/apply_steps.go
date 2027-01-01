@@ -26,33 +26,51 @@ func (s *Service) applyCertificate(ctx context.Context, r *run) error {
 	switch r.p.out.GetCertificateSource() {
 	case srcExisting:
 		r.certID = r.p.certificate.GetId()
-	case srcOriginCA:
-		return s.issueOriginCA(ctx, r)
+	case srcOriginCA, srcDNS01:
+		return s.issueManaged(ctx, r)
 	}
 	return nil
 }
 
-func (s *Service) issueOriginCA(ctx context.Context, r *run) error {
-	id, undo, err := s.installOriginCA(ctx, r.p.s.host, r.p.s.keyType, r.p.out.GetZone().GetZoneId())
+func (s *Service) issueManaged(ctx context.Context, r *run) error {
+	issuer := issuerOf(r.p.out.GetCertificateSource())
+	id, undo, err := s.installManaged(ctx, issuer, r.p.s.host, r.p.s.keyType, r.p.out.GetZone().GetZoneId())
 	if err != nil {
 		return err
 	}
 	r.certID = id
-	r.done(kindCertificate, "Cloudflare Origin CA certificate for "+r.p.s.host, id, undo)
+	r.done(kindCertificate, certName(issuer, r.p.s.host), id, undo)
 	return nil
 }
 
-// installOriginCA issues a Cloudflare Origin CA certificate for host, stores
-// it, writes its files and adds it to the global certificates. It returns
-// the certificate entry's id and how to take all of that back.
-func (s *Service) installOriginCA(ctx context.Context, host, keyType, zoneID string) (string, func(context.Context) error, error) {
+// issuerOf is who signs a managed certificate from src.
+func issuerOf(src gateonv1.CertificateSource) managedcert.Issuer {
+	if src == srcDNS01 {
+		return managedcert.IssuerACMEDNS01
+	}
+	return managedcert.IssuerCloudflareOriginCA
+}
+
+// certName is how a managed certificate is named in a plan and a result.
+func certName(issuer managedcert.Issuer, host string) string {
+	if issuer == managedcert.IssuerACMEDNS01 {
+		return "Let's Encrypt certificate for " + host + " (DNS-01)"
+	}
+	return "Cloudflare Origin CA certificate for " + host
+}
+
+// installManaged obtains a certificate for host from issuer (Cloudflare
+// Origin CA, or Let's Encrypt over DNS-01 through Cloudflare), stores it,
+// writes its files and adds it to the global certificates. It returns the
+// certificate entry's id and how to take all of that back.
+func (s *Service) installManaged(ctx context.Context, issuer managedcert.Issuer, host, keyType, zoneID string) (string, func(context.Context) error, error) {
 	store := s.certs()
 	if store == nil {
 		return "", nil, errNoStore
 	}
-	issued, err := s.d.Issuer.Issue(ctx, managedcert.Certificate{Hosts: []string{host}, KeyType: keyType, ZoneID: zoneID})
+	issued, err := s.d.Issuer.Issue(ctx, managedcert.Certificate{Hosts: []string{host}, Issuer: issuer, KeyType: keyType, ZoneID: zoneID})
 	if err != nil {
-		return "", nil, stepError("issuing the Cloudflare Origin CA certificate", err)
+		return "", nil, stepError("obtaining the "+certName(issuer, host), err)
 	}
 	revoke := func(ctx context.Context) error { return s.d.Issuer.Revoke(ctx, issued) }
 	stored, err := store.Add(ctx, issued)
@@ -63,7 +81,7 @@ func (s *Service) installOriginCA(ctx context.Context, host, keyType, zoneID str
 	id := managedCertPrefix + stored.ID
 	files, err := managedcert.WriteFiles(s.d.CertDir, stored)
 	if err == nil {
-		err = s.addCertificateEntry(ctx, &gateonv1.Certificate{Id: id, Name: host + " (Cloudflare Origin CA)",
+		err = s.addCertificateEntry(ctx, &gateonv1.Certificate{Id: id, Name: host + entrySuffix(issuer),
 			CertFile: files.CertPath, KeyFile: files.KeyPath})
 	}
 	if err != nil {
@@ -74,6 +92,13 @@ func (s *Service) installOriginCA(ctx context.Context, host, keyType, zoneID str
 	return id, func(ctx context.Context) error {
 		return errorsJoin(s.removeCertificateEntry(ctx, id), store.Delete(ctx, stored.ID), revoke(ctx))
 	}, nil
+}
+
+func entrySuffix(issuer managedcert.Issuer) string {
+	if issuer == managedcert.IssuerACMEDNS01 {
+		return " (Let's Encrypt)"
+	}
+	return " (Cloudflare Origin CA)"
 }
 
 func (s *Service) addCertificateEntry(ctx context.Context, c *gateonv1.Certificate) error {
@@ -151,10 +176,14 @@ func (s *Service) applyMiddlewares(ctx context.Context, r *run) error {
 
 func (s *Service) applyTLSOption(ctx context.Context, r *run) error {
 	if r.p.authority {
-		if err := s.addAuthority(ctx); err != nil {
+		a, err := s.authorityFor(ctx, r.p.s)
+		if err != nil {
+			return stepError("installing the gateway's origin-pull CA", err)
+		}
+		if err := s.addAuthority(ctx, a); err != nil {
 			return stepError("adding the Cloudflare origin-pull authority", err)
 		}
-		r.done(kindAuthority, "Cloudflare origin pull", originPullAuthorityID, s.removeAuthority)
+		r.done(kindAuthority, a.GetName(), a.GetId(), func(ctx context.Context) error { return s.removeAuthority(ctx, a.GetId()) })
 	}
 	if r.p.tlsOpt.ok {
 		return nil
@@ -170,20 +199,32 @@ func (s *Service) applyTLSOption(ctx context.Context, r *run) error {
 	return nil
 }
 
-func (s *Service) addAuthority(ctx context.Context) error {
+// authorityFor is the client authority s's TLS option names: the gateway's
+// origin-pull CA, installed now, or Cloudflare's shared one.
+func (s *Service) authorityFor(ctx context.Context, sp *spec) (*gateonv1.ClientAuthority, error) {
+	if !sp.zonePull {
+		return &gateonv1.ClientAuthority{Id: originPullAuthorityID, Name: "Cloudflare origin pull", CaFile: originPullCA}, nil
+	}
+	path, err := s.d.OriginPull.Install(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &gateonv1.ClientAuthority{Id: zoneAuthorityID, Name: "Cloudflare origin pull (this gateway's zones)", CaFile: path}, nil
+}
+
+func (s *Service) addAuthority(ctx context.Context, a *gateonv1.ClientAuthority) error {
 	conf := proto.Clone(s.d.Globals.Get(ctx)).(*gateonv1.GlobalConfig)
 	if conf.Tls == nil {
 		conf.Tls = &gateonv1.TlsConfig{}
 	}
-	conf.Tls.ClientAuthorities = append(conf.Tls.ClientAuthorities,
-		&gateonv1.ClientAuthority{Id: originPullAuthorityID, Name: "Cloudflare origin pull", CaFile: originPullCA})
+	conf.Tls.ClientAuthorities = append(conf.Tls.ClientAuthorities, a)
 	return s.updateGlobals(ctx, conf)
 }
 
-func (s *Service) removeAuthority(ctx context.Context) error {
+func (s *Service) removeAuthority(ctx context.Context, id string) error {
 	conf := proto.Clone(s.d.Globals.Get(ctx)).(*gateonv1.GlobalConfig)
 	conf.GetTls().ClientAuthorities = slices.DeleteFunc(conf.GetTls().GetClientAuthorities(),
-		func(a *gateonv1.ClientAuthority) bool { return a.GetId() == originPullAuthorityID })
+		func(a *gateonv1.ClientAuthority) bool { return a.GetId() == id })
 	return s.updateGlobals(ctx, conf)
 }
 

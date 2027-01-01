@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Alert, Badge, Button, Group, Modal, Pagination, Skeleton, Stack, Switch, Table, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconDownload, IconShieldLock } from "@tabler/icons-react";
+import { IconAlertTriangle, IconDownload, IconShieldLock } from "@tabler/icons-react";
 import type { Service } from "../../types/gateon";
 import type { IssueServiceInstanceCertificateResponse } from "../../services/gen/gateon/v1/service_pb";
 import {
@@ -17,7 +17,15 @@ import {
 import { getApiErrorMessage } from "../../hooks/apiError";
 import { QueryError } from "../QueryError";
 import { IssuedCertificate } from "./IssuedCertificate";
-import { instanceRows, saveText, shortFingerprint, type InstanceRow } from "./serviceMtls";
+import { CERT_WARN_DAYS } from "../Overview/attention";
+import { expiryOf, expiryText, instanceRows, saveText, shortFingerprint, type InstanceRow } from "./serviceMtls";
+
+// The alert names a few instances; the table below shows each one.
+const NAMED_IN_ALERT = 3;
+const namesOf = (hosts: string[]) =>
+  hosts.length <= NAMED_IN_ALERT ? hosts.join(", ") : `${hosts.slice(0, NAMED_IN_ALERT).join(", ")} and ${hosts.length - NAMED_IN_ALERT} more`;
+
+const EXPIRY_COLOR = { ok: "dimmed", soon: "orange.6", expired: "red" } as const;
 
 const failed = (title: string) => (err: unknown) =>
   notifications.show({ title, message: getApiErrorMessage(err), color: "red" });
@@ -39,6 +47,9 @@ export function ServiceMutualTLS({ service, canWrite }: { service: Service; canW
   const on = data?.mutualTls ?? false;
   const rows = instanceRows((service.weightedTargets || []).map((t) => t.url), data?.certificates ?? []);
   const total = data?.totalCount ?? 0;
+  const now = Date.now();
+  const expiries = new Map(rows.map((r) => [r.host, r.current ? expiryOf(r.current.notAfter, now, CERT_WARN_DAYS) : null]));
+  const dueSoon = rows.filter((r) => expiries.get(r.host)?.state === "soon" || expiries.get(r.host)?.state === "expired");
 
   const toggle = (enabled: boolean) =>
     setMTLS.mutate(enabled, {
@@ -73,6 +84,14 @@ export function ServiceMutualTLS({ service, canWrite }: { service: Service; canW
 
       <Stack gap="xs">
         <Text fw={600}>Instances</Text>
+        {dueSoon.length > 0 && (
+          <Alert color="orange" variant="light" icon={<IconAlertTriangle size={16} />} title="Certificates to replace">
+            <Text size="sm">
+              {namesOf(dueSoon.map((r) => r.host))}: the certificate expires within {CERT_WARN_DAYS} days, or has expired.
+              Nothing renews these. Issue a new certificate, install it on the instance, then revoke the old one.
+            </Text>
+          </Alert>
+        )}
         {rows.length === 0 ? (
           <Text size="sm" c="dimmed">
             This service has no instances with an address yet. Add them in Edit.
@@ -96,7 +115,9 @@ export function ServiceMutualTLS({ service, canWrite }: { service: Service; canW
                     {row.current ? (
                       <Stack gap={0}>
                         <Text size="xs" ff="monospace">{shortFingerprint(row.current.fingerprint)}</Text>
-                        <Text size="xs" c="dimmed">Expires {row.current.notAfter.slice(0, 10)}</Text>
+                        <Text size="xs" c={EXPIRY_COLOR[expiries.get(row.host)?.state ?? "ok"]}>
+                          {expiryText(row.current.notAfter, expiries.get(row.host) ?? null)}
+                        </Text>
                       </Stack>
                     ) : (
                       <Badge color="gray" variant="light">None</Badge>

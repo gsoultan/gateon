@@ -57,7 +57,7 @@ export function DomainStep({ form, set }: StepProps) {
         label="Certificate"
         description={
           form.certificate === "auto"
-            ? "On Cloudflare and proxied: a Cloudflare Origin CA certificate. Otherwise: Let's Encrypt."
+            ? "On Cloudflare: Cloudflare Origin CA when proxied, Let's Encrypt over DNS-01 when DNS only. Elsewhere: Let's Encrypt over HTTP-01."
             : "Let's Encrypt over HTTP-01; port 80 must reach this gateway."
         }
       >
@@ -104,7 +104,7 @@ export function DomainStep({ form, set }: StepProps) {
               />
               <Switch
                 label="Accept only Cloudflare"
-                description="Requires Cloudflare's origin pull certificate, so nobody can reach the app around Cloudflare."
+                description="Requires the origin-pull certificate Gateon uploads to this zone, so nobody can reach the app around Cloudflare or through another Cloudflare account."
                 checked={!form.allowAnySource && !form.dnsOnly}
                 disabled={form.dnsOnly}
                 onChange={(e) => set({ allowAnySource: !e.currentTarget.checked })}
