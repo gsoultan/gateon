@@ -27,11 +27,16 @@ bcrypt = { version = "0.19", default-features = false, features = ["std"] }
 pasetors = { version = "0.9", default-features = false, features = ["v4", "std"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 
+# Certificates. TLS itself is the same rustls inside kinetio-http.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+x509-parser = { version = "0.18", default-features = false }
+
 # Routing.
 # Rules are the operator's own expressions; this matches in linear time.
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde_json = "1"
 
 [lints]

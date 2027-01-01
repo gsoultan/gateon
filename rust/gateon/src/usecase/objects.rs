@@ -15,6 +15,7 @@ use gateon_proto::{json, v1};
 use kinetio_http::protobuf::Message;
 
 use super::control::Control;
+use super::files::Files;
 use super::guard;
 use crate::config::{Env, Management};
 use crate::data::Records;
@@ -81,6 +82,8 @@ pub struct Around<'a> {
     pub may_be_link_local: bool,
     /// What the gateway has that a middleware may need.
     pub host: Host<'a>,
+    /// The certificate files.
+    pub files: Files<'a>,
 }
 
 /// What is the same for every kind.
@@ -323,7 +326,14 @@ impl Control {
             audit: &env.data_dir.join("audit").join("waf"),
         };
         // First what it takes its stored secrets from, then the whole.
-        item.admit(&Around { objects, is_admin, management, may_be_link_local: env.link_local_targets, host })?;
+        item.admit(&Around {
+            objects,
+            is_admin,
+            management,
+            may_be_link_local: env.link_local_targets,
+            host,
+            files: Files::of(env),
+        })?;
         item.check()?;
         if item.id().is_empty() {
             item.set_id(secret::identifier()?);

@@ -243,9 +243,12 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
         }
         for (pattern, decode) in self.routes {
             let endpoint = wrap(Op::new("gateon", self.name).on("http"), endpoint.clone(), &self.api.shared);
-            let (status, is_empty, file) = (self.status, self.is_empty, self.file);
+            let (status, is_empty, file, control) = (self.status, self.is_empty, self.file, self.api.control.clone());
             self.api.rest.handle_fn(pattern, async move |ctx: Ctx, req: &Request<'_>| {
                 let answered = async {
+                    // First of all: who may not do this learns nothing of
+                    // what is wrong with the body, and has none of it read.
+                    access.check(&control, Caller::in_ctx(&ctx)?)?;
                     let request = decode(&HttpInput::new(req))?;
                     encode(endpoint.call(ctx.clone(), request).await?)
                 };

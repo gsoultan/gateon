@@ -86,6 +86,12 @@ impl Control {
         if let Some(audit) = proposed.audit.as_mut().filter(|a| a.sign_entries && a.signature_key.is_empty()) {
             audit.signature_key = HEXLOWER.encode(&secret::random::<32>()?);
         }
+        let held = stored.tls.as_ref().map_or(&[][..], |t| &t.certificates);
+        for one in proposed.tls.iter().flat_map(|t| &t.certificates).filter(|one| !held.contains(one)) {
+            // One that is there already may have lost its files: that must not
+            // keep anybody from changing something else.
+            self.try_certificate(one).map_err(|e| invalid(format!("the certificate {:?}: {}", one.name, e.message)))?;
+        }
         if proposed.audit != stored.audit {
             self.try_trail(proposed)?;
         }

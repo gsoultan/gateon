@@ -251,6 +251,24 @@ fn who_watches_the_trail_sees_it_until_they_are_signed_out() -> Result<()> {
 }
 
 #[test]
+fn who_may_not_send_a_certificate_is_told_so_and_nothing_else() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let caller = set_up(&dir)?;
+    gated(move_in(&dir), |addr| {
+        let form = ("content-type", "multipart/form-data; boundary=x");
+        for (line, kind, body) in [
+            ("POST /v1/certs/upload", form, "no form at all"),
+            ("POST /v1/certs/paste", JSON, "no JSON at all"),
+            ("PUT /v1/services", JSON, "no JSON at all"),
+        ] {
+            let (told, text) = ask(addr, line, &[kind, ("authorization", &caller)], body)?;
+            assert_eq!(told, 403, "{line}: {text}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
     let dir = scratch::Dir::new()?;
     let caller = set_up(&dir)?;

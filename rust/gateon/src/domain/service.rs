@@ -4,8 +4,6 @@
 //! Which services can be carried out as they are written. One that cannot is
 //! refused when it is saved: kept, it would say one thing and do another.
 
-use std::path::Path;
-
 use beerus::Result;
 use gateon_proto::v1::{HealthCheckType, Service, TlsClientCertSelectionStrategy as Strategy, TlsClientConfig};
 
@@ -123,14 +121,11 @@ fn discovery(url: &str) -> Result<()> {
     Err(invalid(format!("discovery URL {url:?} is not kind:name, with a kind of {}", KNOWN.join(", "))))
 }
 
-/// The certificates a backend is shown and checked against.
+/// The certificates a backend is shown and checked against. Whether the
+/// files will do is for whoever can read them.
 fn backend_tls(tls: &TlsClientConfig) -> Result<()> {
     if tls.cert_file.is_empty() != tls.key_file.is_empty() {
         return Err(invalid("backend TLS needs both a client certificate and its key, or neither"));
-    }
-    let given = [&tls.cert_file, &tls.key_file, &tls.ca_file, &tls.crl_file];
-    for file in given.into_iter().filter(|f| !f.is_empty()) {
-        readable(file)?;
     }
     let is_static = tls.cert_selection_strategy == Strategy::Static;
     if is_static && !tls.cert_identities.is_empty() {
@@ -148,17 +143,8 @@ fn backend_tls(tls: &TlsClientConfig) -> Result<()> {
         if (is_by_host && identity.match_hosts.is_empty()) || (!is_by_host && identity.match_header.is_empty()) {
             return Err(refused("matches nothing, so it is never presented"));
         }
-        readable(&identity.cert_file)?;
-        readable(&identity.key_file)?;
     }
     Ok(())
-}
-
-fn readable(file: &str) -> Result<()> {
-    match std::fs::File::open(Path::new(file)) {
-        Ok(_) => Ok(()),
-        Err(e) => Err(invalid(format!("backend TLS: {file}: {e}"))),
-    }
 }
 
 #[cfg(test)]
@@ -196,7 +182,7 @@ mod tests {
         for (name, change) in allowed {
             assert_eq!(check(&app(change)).map_err(|e| e.message), Ok(()), "{name}");
         }
-        let refused: [(&str, Change); 15] = [
+        let refused: [(&str, Change); 14] = [
             ("policy", |s| s.load_balancer_policy = "random".into()),
             ("kind", |s| s.backend_type = "ftp".into()),
             ("targets of another kind", |s| s.backend_type = "tcp".into()),
@@ -218,9 +204,6 @@ mod tests {
             ("discovery", |s| s.discovery_url = "app.local".into()),
             ("half a certificate", |s| {
                 s.tls_client_config = Some(TlsClientConfig { enabled: true, cert_file: "x".into(), ..Default::default() });
-            }),
-            ("no such file", |s| {
-                s.tls_client_config = Some(TlsClientConfig { enabled: true, ca_file: "/no/such".into(), ..Default::default() });
             }),
         ];
         for (name, change) in refused {

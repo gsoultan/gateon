@@ -126,7 +126,15 @@ pub fn service(service: &mut v1::Service, around: &Around<'_>) -> Result<()> {
         Target::parse(&target.url, kind)?.check(around.management.port(), around.may_be_link_local)?;
     }
     let objects = around.objects;
-    let Some(stored) = objects.all::<v1::Service>().get(&service.id).cloned().filter(|_| !around.is_admin) else {
+    let stored = objects.all::<v1::Service>().get(&service.id).cloned();
+    // Files that have gone since it was saved keep nobody from changing
+    // something else of it.
+    if let Some(tls) = service.tls_client_config.as_ref()
+        && stored.as_ref().and_then(|s| s.tls_client_config.as_ref()) != Some(tls)
+    {
+        around.files.try_backend_tls(tls)?;
+    }
+    let Some(stored) = stored.filter(|_| !around.is_admin) else {
         return Ok(());
     };
     let places = |s: &v1::Service| {

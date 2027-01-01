@@ -8,6 +8,7 @@ pub mod audit;
 pub mod boundary;
 pub mod bounded;
 pub mod budget;
+pub mod certificate;
 pub mod entrypoint;
 pub mod fail;
 pub mod gate;

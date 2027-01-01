@@ -14,10 +14,10 @@ use crate::domain::role::{Action, Resource};
 pub fn bind(api: &mut Api) {
     let (read, write) = (Access::Role(Action::Read, Resource::Global), Access::Role(Action::Write, Resource::Global));
     api.op("GetGlobalConfig", read)
-        .run(async |at: At, _: v1::GetGlobalConfigRequest| Ok(v1::GetGlobalConfigResponse { config: Some(show(&at)) }));
+        .run(async |at: At, _: v1::GetGlobalConfigRequest| Ok(v1::GetGlobalConfigResponse { config: Some(show(&at).await?) }));
     api.op("ReadSettings", read)
         .rest("GET /v1/global", nothing)
-        .run_rest(async |at: At, _: v1::GetGlobalConfigRequest| Ok(show(&at)));
+        .run_rest(async |at: At, _: v1::GetGlobalConfigRequest| show(&at).await);
     api.op("UpdateGlobalConfig", write).run(async |at: At, asked: v1::UpdateGlobalConfigRequest| {
         save(&at, asked.config.ok_or_else(|| fail::invalid("nothing to save: config is missing"))?).await
     });
@@ -28,8 +28,13 @@ pub fn bind(api: &mut Api) {
         .run_rest(async |at: At, config: v1::GlobalConfig| save(&at, config).await);
 }
 
-fn show(at: &At) -> v1::GlobalConfig {
-    at.control.show_settings(at.may(Action::Write, Resource::Global))
+async fn show(at: &At) -> Result<v1::GlobalConfig> {
+    let mut shown = at.control.show_settings(at.may(Action::Write, Resource::Global));
+    if let Some(tls) = shown.tls.as_mut().filter(|t| !t.certificates.is_empty()) {
+        let held = std::mem::take(&mut tls.certificates);
+        tls.certificates = at.run(move |c| Ok(c.validated(held))).await?;
+    }
+    Ok(shown)
 }
 
 async fn save(at: &At, config: v1::GlobalConfig) -> Result<v1::UpdateGlobalConfigResponse> {

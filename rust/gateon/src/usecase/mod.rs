@@ -8,8 +8,10 @@
 
 mod accounts;
 mod bindings;
+mod certificates;
 mod control;
 mod factor;
+mod files;
 mod guard;
 mod manage;
 mod objects;
@@ -19,11 +21,14 @@ mod tokens;
 mod trail;
 mod transfer;
 
+pub use certificates::Stored;
 pub use control::Control;
 pub use objects::Kept;
 pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
 
+#[cfg(test)]
+mod certificate_tests;
 #[cfg(test)]
 pub mod first_run_tests;
 #[cfg(test)]

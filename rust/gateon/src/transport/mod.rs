@@ -12,7 +12,9 @@ mod accounts;
 mod answer;
 mod api;
 mod caller;
+mod certificates;
 mod dashboard;
+mod form;
 mod gate;
 mod health;
 mod objects;
@@ -46,6 +48,7 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
     settings::bind(&mut api);
     transfer::bind(&mut api);
     trail::bind(&mut api);
+    certificates::bind(&mut api);
     health::bind(&mut api, control);
     Gate::new(api, control.clone(), management.clone())
 }
