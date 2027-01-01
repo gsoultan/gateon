@@ -14,13 +14,13 @@ use super::first_run_tests::env;
 use crate::domain::withheld::{PLACEHOLDER, mask};
 use crate::scratch;
 
-fn started(dir: &scratch::Dir) -> Result<Arc<Control>> {
+pub(super) fn started(dir: &scratch::Dir) -> Result<Arc<Control>> {
     let key = "0123456789abcdef0123456789abcdef";
     fs::write(dir.path().join("global.json"), format!(r#"{{"auth": {{"paseto_secret": "{key}"}}}}"#))?;
     Control::open(env(dir.path())?)
 }
 
-fn route(id: &str, service: &str, middlewares: &[&str]) -> v1::Route {
+pub(super) fn route(id: &str, service: &str, middlewares: &[&str]) -> v1::Route {
     let middlewares = middlewares.iter().map(|m| (*m).to_owned()).collect();
     v1::Route {
         id: id.into(),
@@ -31,22 +31,22 @@ fn route(id: &str, service: &str, middlewares: &[&str]) -> v1::Route {
     }
 }
 
-fn service(id: &str, url: &str) -> v1::Service {
+pub(super) fn service(id: &str, url: &str) -> v1::Service {
     let target = v1::Target { url: url.into(), weight: 1, ..v1::Target::default() };
     v1::Service { id: id.into(), weighted_targets: vec![target], ..v1::Service::default() }
 }
 
-fn middleware(id: &str, kind: &str, config: &[(&str, &str)]) -> v1::Middleware {
+pub(super) fn middleware(id: &str, kind: &str, config: &[(&str, &str)]) -> v1::Middleware {
     let config = config.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
     v1::Middleware { id: id.into(), r#type: kind.into(), config, ..v1::Middleware::default() }
 }
 
-fn entrypoint(id: &str, address: &str) -> v1::EntryPoint {
+pub(super) fn entrypoint(id: &str, address: &str) -> v1::EntryPoint {
     v1::EntryPoint { id: id.into(), address: address.into(), ..v1::EntryPoint::default() }
 }
 
 /// A gateway with a route that gives its backend a credential.
-fn furnished(dir: &scratch::Dir) -> Result<Arc<Control>> {
+pub(super) fn furnished(dir: &scratch::Dir) -> Result<Arc<Control>> {
     let control = started(dir)?;
     for (id, url) in [("app", "http://app:80"), ("other", "http://other:80")] {
         control.save_object(service(id, url), true)?;

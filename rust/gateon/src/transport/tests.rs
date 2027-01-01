@@ -16,7 +16,7 @@ use crate::config::{Env, Files, Management};
 use crate::domain::network::Network;
 use crate::scratch;
 use crate::usecase::Control;
-use crate::usecase::first_run_tests::env;
+use crate::usecase::first_run_tests::{env, signed_in};
 
 const LOGIN: &str = "/gateon.v1.ApiService/Login";
 
@@ -195,7 +195,6 @@ fn only_those_who_may_connect_are_answered() -> Result<()> {
 
 #[test]
 fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
-    use crate::domain::totp;
     let dir = scratch::Dir::new()?;
     let control = Control::open(env(dir.path())?)?;
     let setup = v1::SetupRequest {
@@ -206,17 +205,9 @@ fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
         ..v1::SetupRequest::default()
     };
     control.setup(&setup)?;
-    let accounts = control.accounts()?;
-    let home = [127, 0, 0, 1].into();
-    let viewer =
-        v1::User { username: "vic".into(), password: setup.admin_password.clone(), role: "viewer".into(), ..v1::User::default() };
-    accounts.save(&viewer)?;
-    let made = accounts.enrol("vic", &setup.admin_password, home)?;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let code = totp::code(&made.secret, i64::try_from(now).unwrap_or(0));
-    let (token, _) = accounts.verify(&made.challenge, &made.id, &code)?;
+    let token = signed_in(&control, "vic", "viewer")?;
     let caller = format!("Bearer {token}");
-    drop((accounts, control));
+    drop(control);
     let home = dir.path().to_owned();
     let move_in = |env: &mut Env| (env.data_dir, env.files) = (home.clone(), Files::find(|_, name| home.join(name)));
     gated(move_in, |addr| {
@@ -226,6 +217,14 @@ fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
             ("GET /v1/users", 403),
             ("POST /gateon.v1.ApiService/ListUsers", 403),
             ("PUT /v1/tls-options", 403),
+            ("GET /v1/global", 200),
+            ("PUT /v1/global", 403),
+            ("PUT /v1/config", 403),
+            ("POST /gateon.v1.ApiService/UpdateGlobalConfig", 403),
+            ("GET /v1/config/export", 403),
+            ("POST /v1/config/import", 403),
+            ("POST /v1/config/import?dry_run=true", 403),
+            ("POST /v1/config/validate", 403),
             ("POST /gateon.v1.ApiService/UpdateTLSOption", 403),
             ("POST /gateon.v1.ApiService/DeleteTLSOption", 403),
             ("GET /v1/nothing-here", 404),

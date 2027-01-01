@@ -53,20 +53,51 @@ pub fn encode_file<M: Message>(message: &M) -> Result<Vec<u8>, DecodeError> {
 /// When it is not one, or a message in it is malformed.
 pub fn decode_list<M: Message + Default>(text: &[u8]) -> Result<Vec<M>, JsonError> {
     let mut parser = Parser::new(text);
-    let mut array = parser.array()?;
-    let mut list = Vec::new();
-    while array.next(&mut parser)? {
-        parser.claim::<M>()?;
-        let mut message = M::default();
-        message.merge_json(&mut parser)?;
-        list.push(message);
-    }
+    let list = read_list(&mut parser)?;
     parser.finish()?;
     Ok(list)
 }
 
+/// Reads an array of messages that is part of something; `null` is an empty
+/// one.
+///
+/// # Errors
+/// As [`decode_list`].
+pub fn read_list<M: Message + Default>(parser: &mut Parser<'_>) -> Result<Vec<M>, JsonError> {
+    let mut list = Vec::new();
+    if parser.parse_null()? {
+        return Ok(list);
+    }
+    let mut array = parser.array()?;
+    while array.next(parser)? {
+        parser.claim::<M>()?;
+        let mut message = M::default();
+        message.merge_json(parser)?;
+        list.push(message);
+    }
+    Ok(list)
+}
+
+/// Messages as the configuration files hold them, in an array on one line.
+///
+/// # Errors
+/// As [`encode`].
+pub fn encode_items<M: Message>(items: &[M]) -> Result<Vec<u8>, DecodeError> {
+    let schema = schema()?;
+    let kind = schema.get(M::TYPE_NAME).ok_or(DecodeError::Key)?;
+    let mut out = vec![b'['];
+    for (at, item) in items.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        object(&Style { schema, is_file: true }, kind, Reader::new(&item.encode_to_vec()), &mut out)?;
+    }
+    out.push(b']');
+    Ok(out)
+}
+
 /// Puts each member and item on a line of its own.
-fn indent(json: &[u8]) -> Vec<u8> {
+pub fn indent(json: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(json.len() * 2);
     let (mut depth, mut in_text, mut is_escaped) = (0_usize, false, false);
     let line = |out: &mut Vec<u8>, depth: usize| {

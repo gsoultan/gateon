@@ -130,7 +130,7 @@ impl Target {
     pub fn check(&self, management: u16, may_be_link_local: bool) -> Result<()> {
         let at: Option<IpAddr> = self.host.parse().ok();
         let name = self.host.trim_end_matches('.');
-        if at.map_or_else(|| METADATA_NAMES.contains(&name), |ip| is_metadata(ip, may_be_link_local)) {
+        if at.map_or_else(|| is_metadata_host(name), |ip| is_metadata(ip, may_be_link_local)) {
             return Err(invalid(format!(
                 "target {} is a cloud's metadata service: behind a route it would hand this machine's credentials to whoever asks",
                 self.host
@@ -174,6 +174,12 @@ pub fn split(authority: &str) -> Option<(&str, Option<u16>)> {
     let is_address = host.parse::<IpAddr>().is_ok();
     let is_name = || host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) && !is_number;
     (is_address || is_name()).then_some((host, port))
+}
+
+/// Whether a name or an address is a cloud's metadata service.
+pub fn is_metadata_host(host: &str) -> bool {
+    let name = host.trim_end_matches('.').to_ascii_lowercase();
+    host.parse().map_or_else(|_| METADATA_NAMES.contains(&name.as_str()), |ip| is_metadata(ip, false))
 }
 
 /// Whether an address is a cloud's metadata service. All that is link-local

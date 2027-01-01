@@ -105,7 +105,7 @@ async fn verify(at: At, request: v1::Verify2FARequest) -> Result<v1::Verify2FARe
 
 async fn enrol_again(at: At, request: v1::Setup2FARequest) -> Result<v1::Setup2FAResponse> {
     let own = at.caller.signed_in()?.id.clone();
-    if !request.id.is_empty() && request.id != own {
+    if request.id != own {
         return Err(Error::new(Code::FORBIDDEN, "2FA can only be set up for your own account"));
     }
     if request.password.is_empty() {

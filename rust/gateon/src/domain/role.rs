@@ -41,6 +41,10 @@ pub enum Resource {
     Middlewares,
     /// TLS options.
     TlsOptions,
+    /// The settings of the gateway as a whole.
+    Global,
+    /// Everything at once: export and import.
+    Config,
 }
 
 impl Resource {
@@ -53,6 +57,8 @@ impl Resource {
             Self::Entrypoints => "entrypoints",
             Self::Middlewares => "middlewares",
             Self::TlsOptions => "tls_options",
+            Self::Global => "global",
+            Self::Config => "config",
         }
     }
 }
@@ -74,7 +80,8 @@ pub fn is_allowed(policies: Option<&RBACConfig>, role: &str, action: Action, res
             .any(|p| holds(&p.resource, resource.name()) && holds(&p.action, action));
     }
     match (role, action) {
-        (OPERATOR, _) | (VIEWER, Action::Read) => resource != Resource::Users,
+        (OPERATOR, _) => resource != Resource::Users,
+        (VIEWER, Action::Read) => !matches!(resource, Resource::Users | Resource::Config),
         _ => false,
     }
 }

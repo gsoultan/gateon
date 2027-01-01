@@ -153,3 +153,14 @@ fn files_begin_a_database_and_then_it_leads() -> Result<()> {
     assert!(started(broken.path())?.why_degraded().is_some_and(|why| why.contains("routes.json")));
     Ok(())
 }
+
+/// The session of a new account with a second factor.
+pub fn signed_in(control: &Control, name: &str, role: &str) -> Result<String> {
+    let password = "Conform-Passw0rd!";
+    let accounts = control.accounts()?;
+    accounts.save(&v1::User { username: name.into(), password: password.into(), role: role.into(), ..v1::User::default() })?;
+    let made = accounts.enrol(name, password, [127, 0, 0, 1].into())?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let code = crate::domain::totp::code(&made.secret, i64::try_from(now).unwrap_or(0));
+    Ok(accounts.verify(&made.challenge, &made.id, &code)?.0)
+}

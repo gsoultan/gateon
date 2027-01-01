@@ -16,8 +16,10 @@ mod dashboard;
 mod gate;
 mod health;
 mod objects;
+mod settings;
 mod shield;
 mod sign_in;
+mod transfer;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -39,6 +41,8 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
     sign_in::bind(&mut api);
     accounts::bind(&mut api);
     objects::bind(&mut api);
+    settings::bind(&mut api);
+    transfer::bind(&mut api);
     health::bind(&mut api, control);
     Gate::new(api, control.clone(), management.clone())
 }

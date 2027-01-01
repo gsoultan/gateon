@@ -14,7 +14,7 @@ use gateon_proto::v1;
 use kinetio_http::json::Parser;
 use kinetio_http::protobuf::Message;
 
-use super::sealed::{References, Vault};
+use super::sealed::{self, References, Vault};
 use crate::domain::fail::invalid;
 use crate::domain::secret;
 
@@ -95,13 +95,79 @@ impl Globals {
         let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
         let mut config = v1::GlobalConfig::clone(&state.config);
         let out = change(&mut config)?;
+        let references = state.references.clone();
+        self.write(&mut state, config, references)?;
+        Ok(out)
+    }
+
+    fn write(&self, state: &mut State, config: v1::GlobalConfig, references: References) -> Result<()> {
         let mut written = config.clone();
-        self.vault.close(&mut written, &state.references)?;
+        self.vault.close(&mut written, &references)?;
         let text = gateon_proto::json::encode_file(&written).map_err(Error::internal)?;
         write_whole(&self.path, &text)?;
-        state.config = Arc::new(config);
-        state.is_saved = true;
-        Ok(out)
+        *state = State { config: Arc::new(config), references, is_saved: true };
+        Ok(())
+    }
+
+    /// The settings as somebody who may change them sees them, or somebody
+    /// who may only read.
+    pub fn show(&self, can_write: bool) -> v1::GlobalConfig {
+        let state = self.read();
+        let mut config = v1::GlobalConfig::clone(&state.config);
+        sealed::show(&mut config, &state.references, can_write);
+        config
+    }
+
+    /// Reads what somebody sends to replace the settings: a section that was
+    /// left out stays, and so does a secret that was sent back as shown.
+    ///
+    /// # Errors
+    /// Which secret cannot be kept.
+    pub fn receive(&self, mut update: v1::GlobalConfig, is_admin: bool) -> Result<Received> {
+        let state = self.read();
+        let mut stored = v1::GlobalConfig::clone(&state.config);
+        keep_sections(&mut update, &stored);
+        let references = sealed::keep(&mut update, &mut stored, &state.references, &var, is_admin)?;
+        Ok(Received { config: update, references })
+    }
+
+    /// Puts received settings in force, in the file first.
+    ///
+    /// # Errors
+    /// When the file cannot be written.
+    pub fn replace(&self, received: Received) -> Result<()> {
+        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
+        self.write(&mut state, received.config, received.references)
+    }
+}
+
+/// Settings that could be stored, with their secrets in place.
+#[derive(Debug)]
+pub struct Received {
+    /// The settings.
+    pub config: v1::GlobalConfig,
+    references: References,
+}
+
+/// Gives each section `update` leaves out, and each part of one, what is
+/// stored. Otherwise saving the firewall's settings would delete those of
+/// sign-in.
+fn keep_sections(update: &mut v1::GlobalConfig, stored: &v1::GlobalConfig) {
+    macro_rules! keep {
+        ($update:expr, $stored:expr, [$($section:ident)*]) => {
+            $(if $update.$section.is_none() { $update.$section.clone_from(&$stored.$section); })*
+        };
+    }
+    keep!(update, stored, [tls redis otel log auth transport waf ha anomaly_detection ebpf management geoip debugger
+        security_advanced alerting audit rbac ai update cloudflare]);
+    if update.profile.is_empty() {
+        update.profile.clone_from(&stored.profile);
+    }
+    if let (Some(waf), Some(stored)) = (&mut update.waf, &stored.waf) {
+        keep!(waf, stored, [clamav bot_management]);
+    }
+    if let (Some(advanced), Some(stored)) = (&mut update.security_advanced, &stored.security_advanced) {
+        keep!(advanced, stored, [deception tarpit entropy behavioral pow ip_reputation tls_binding]);
     }
 }
 
@@ -283,6 +349,29 @@ mod tests {
         assert!(globals.update(change).is_err());
         assert!(globals.update(|_| Err::<(), _>(invalid("no"))).is_err());
         assert_eq!(globals.get(), before);
+        Ok(())
+    }
+
+    #[test]
+    fn what_is_left_out_stays() -> Result<()> {
+        let dir = scratch::Dir::new()?;
+        let globals = Globals::load(&dir.path().join("global.json"), None)?;
+        globals.update(|config| {
+            config.management.get_or_insert_default().allowed_ips = vec!["10.0.0.0/8".into()];
+            Ok(())
+        })?;
+        let before = globals.get();
+        let waf = v1::WafConfig { enabled: true, ..v1::WafConfig::default() };
+        let update = v1::GlobalConfig { waf: Some(waf.clone()), ..v1::GlobalConfig::default() };
+        globals.replace(globals.receive(update, true)?)?;
+        let clamav = before.waf.as_ref().and_then(|w| w.clamav.clone());
+        assert!(clamav.is_some());
+        let expected = v1::GlobalConfig { waf: Some(v1::WafConfig { clamav, ..waf }), ..v1::GlobalConfig::clone(&before) };
+        assert_eq!(*globals.get(), expected);
+        assert_eq!(*Globals::load(globals.path.as_path(), None)?.get(), expected);
+        // Every section there is, by leaving out all of them.
+        globals.replace(globals.receive(v1::GlobalConfig::default(), true)?)?;
+        assert_eq!(*globals.get(), expected);
         Ok(())
     }
 }

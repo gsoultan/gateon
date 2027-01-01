@@ -27,6 +27,8 @@ pub struct Env {
     /// Whether a backend may have a link-local address. All but the clouds'
     /// metadata services, which none may.
     pub link_local_targets: bool,
+    /// Image repositories ClamAV may be run from, beside its own.
+    pub clamav_images: Vec<String>,
     /// The first-run setup token, instead of a random one.
     pub setup_token: Option<String>,
     /// Encrypts the secrets in `global.json`.
@@ -145,6 +147,7 @@ impl Env {
             trusted_proxies: networks(text("GATEON_TRUSTED_PROXIES")?)?,
             link_local_targets: text("GATEON_ALLOW_LINK_LOCAL_TARGETS")?
                 .is_some_and(|t| ["1", "true", "yes"].contains(&t.to_ascii_lowercase().as_str())),
+            clamav_images: list(text("GATEON_CLAMAV_IMAGE_REPOSITORIES")?),
             setup_token: secret("GATEON_SETUP_TOKEN")?,
             encryption_key: secret("GATEON_ENCRYPTION_KEY")?,
             sign_ins_per_minute: u32::try_from(number("GATEON_AUTH_ATTEMPTS_PER_MINUTE", 10)?).unwrap_or(10),
@@ -153,6 +156,10 @@ impl Env {
             workers: number("GATEON_MANAGEMENT_WORKERS", cores().min(2))?,
         })
     }
+}
+
+fn list(text: Option<String>) -> Vec<String> {
+    text.unwrap_or_default().split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).collect()
 }
 
 fn cores() -> usize {

@@ -1,0 +1,352 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! Which settings of the gateway as a whole could be carried out.
+
+use std::collections::BTreeSet;
+use std::net::IpAddr;
+
+use beerus::{Code, Error, Result};
+use gateon_proto::v1::{AIConfig, GeoIPConfig, GlobalConfig, UpdateConfig};
+
+use super::fail::invalid;
+use super::{boundary, target};
+
+/// The crawlers of AI companies that can be told from their addresses.
+pub const AI_AGENTS: [&str; 12] = [
+    "GPTBot",
+    "OAI-SearchBot",
+    "ChatGPT-User",
+    "ClaudeBot",
+    "Claude-SearchBot",
+    "Claude-User",
+    "PerplexityBot",
+    "Perplexity-User",
+    "CCBot",
+    "Bytespider",
+    "Amazonbot",
+    "meta-externalagent",
+];
+const MOST_AGENT_LISTS: usize = 32;
+/// Where the ClamAV project publishes its images.
+const CLAMAV_IMAGES: [&str; 2] = ["clamav/clamav", "clamav/clamav-debian"];
+
+/// What a check has to know of the host.
+pub struct Host<'a> {
+    /// The image repositories its environment adds for ClamAV.
+    pub clamav_images: &'a [String],
+    /// Whether a file is a GeoIP database.
+    pub is_geoip: &'a dyn Fn(&str) -> bool,
+}
+
+/// Refuses a change an operator may not make.
+///
+/// # Errors
+/// What it is, by name.
+pub fn authorize(stored: &GlobalConfig, proposed: &GlobalConfig) -> Result<()> {
+    let changes = boundary::changes(stored, proposed);
+    if changes.is_empty() {
+        return Ok(());
+    }
+    Err(Error::new(Code::FORBIDDEN, format!("only an administrator may change {}", changes.join(", "))))
+}
+
+/// Refuses settings that could not be carried out. What is stored is not
+/// judged again: it would keep every other setting from being saved.
+///
+/// # Errors
+/// Which one, and why.
+pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) -> Result<()> {
+    if proposed.ai != stored.ai {
+        proposed.ai.as_ref().map_or(Ok(()), assistant)?;
+    }
+    if proposed.update != stored.update {
+        proposed.update.as_ref().map_or(Ok(()), updates)?;
+    }
+    image(stored, proposed, host.clamav_images)?;
+    if let Some(geoip) = &proposed.geoip {
+        countries(stored.geoip.as_ref(), geoip, host.is_geoip)?;
+    }
+    let advanced = |c: &GlobalConfig| c.security_advanced.clone().unwrap_or_default();
+    let binds = |c: &GlobalConfig| advanced(c).tls_binding.is_some_and(|b| b.enabled);
+    if binds(proposed) && !binds(stored) {
+        return Err(invalid(
+            "security_advanced.tls_binding: sessions are bound to a certificate by a tls_binding middleware on the routes \
+             that need it; this switch binds none",
+        ));
+    }
+    let feeds = |c: &GlobalConfig| advanced(c).ip_reputation.map(|r| r.feed_urls).unwrap_or_default();
+    let known = feeds(stored);
+    for feed in feeds(proposed).iter().filter(|f| !known.contains(f)) {
+        fetched("an IP reputation feed", feed, Near::Loopback)?;
+    }
+    agents(stored, proposed)
+}
+
+/// Which addresses may be spoken to without TLS: nobody is on the way to
+/// change what comes back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Near {
+    Loopback,
+    Private,
+}
+
+/// Checks an address the gateway fetches from on its own account. Whoever
+/// can change what it gets decides what the gateway does with it.
+fn fetched(what: &str, url: &str, near: Near) -> Result<()> {
+    let refused = |why: &str| Err(invalid(format!("{what} {url:?} {why}")));
+    let url = url.trim();
+    let Some((scheme, rest)) = url.split_once("://") else { return refused("is not a whole URL, such as https://example.com") };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let Some((host, _)) = target::split(authority).filter(|(host, _)| !host.is_empty()) else {
+        return refused("names no host, or has a name and a password in it");
+    };
+    let ip: Option<IpAddr> = host.parse().ok().map(|ip: IpAddr| ip.to_canonical());
+    if target::is_metadata_host(host) {
+        return refused("is a cloud's metadata service");
+    }
+    let is_loopback = host.eq_ignore_ascii_case("localhost") || ip.is_some_and(|ip| ip.is_loopback());
+    let is_private = ip.is_some_and(|ip| match ip {
+        IpAddr::V4(ip) => ip.is_private(),
+        IpAddr::V6(ip) => ip.is_unique_local(),
+    });
+    match scheme.to_ascii_lowercase().as_str() {
+        "https" => Ok(()),
+        "http" if is_loopback || (near == Near::Private && is_private) => Ok(()),
+        _ if near == Near::Private => refused("has to be https://, or http:// at a loopback or private address"),
+        _ => refused("has to be https://, or http:// at a loopback address"),
+    }
+}
+
+/// An address that is a base for others.
+fn base(what: &str, url: &str, near: Near) -> Result<()> {
+    if url.len() > 2048 || url.contains(['?', '#']) || url.contains(char::is_whitespace) {
+        return Err(invalid(format!("{what} {url:?} is too long, or has a query or a space in it")));
+    }
+    fetched(what, url, near)
+}
+
+fn assistant(ai: &AIConfig) -> Result<()> {
+    if !ai.enabled {
+        return Ok(());
+    }
+    let is_own_server = ai.provider == "openai_compatible";
+    if !is_own_server && !["anthropic", "openai"].contains(&ai.provider.as_str()) {
+        return Err(invalid(format!("ai.provider is {:?}; it is anthropic, openai or openai_compatible", ai.provider)));
+    }
+    let (model, url) = (ai.model.trim(), ai.base_url.trim());
+    if model.len() > 128 || model.contains(char::is_whitespace) || (model.is_empty() && is_own_server) {
+        return Err(invalid("ai.model is the name of a model, without spaces, and an own server needs one"));
+    }
+    if url.is_empty() && is_own_server {
+        return Err(invalid("ai.base_url says where the own server is, and is missing"));
+    }
+    if !url.is_empty() {
+        base("ai.base_url", url, Near::Private)?;
+    }
+    if (ai.api_key.trim().is_empty() && !is_own_server) || ai.api_key.len() > 4096 || ai.api_key.contains(['\r', '\n']) {
+        return Err(invalid(format!("ai.api_key is missing, or is not a key {} could take", ai.provider)));
+    }
+    if ai.timeout_seconds < 0 || ai.max_output_tokens < 0 {
+        return Err(invalid("ai.timeout_seconds and ai.max_output_tokens are 0, for the usual, or more"));
+    }
+    Ok(())
+}
+
+/// A time of day, in minutes.
+fn clock(text: &str) -> Option<u32> {
+    let (hours, minutes) = text.split_once(':')?;
+    let number = |t: &str, most: u32| {
+        let is_two = t.len() == 2 && t.bytes().all(|b| b.is_ascii_digit());
+        t.parse::<u32>().ok().filter(|n| is_two && *n <= most)
+    };
+    Some(number(hours, 23)? * 60 + number(minutes, 59)?)
+}
+
+fn updates(update: &UpdateConfig) -> Result<()> {
+    if !update.source_url.trim().is_empty() {
+        base("update.source_url", update.source_url.trim(), Near::Loopback)?;
+    }
+    let window = (update.auto_install_window_start.trim(), update.auto_install_window_end.trim());
+    if window != ("", "") && (clock(window.0).is_none() || clock(window.1).is_none()) {
+        return Err(invalid(format!(
+            "the update window {:?} to {:?} is not two times such as 02:00 and 04:00",
+            window.0, window.1
+        )));
+    }
+    Ok(())
+}
+
+/// An image's repository, as docker finds it.
+fn repository(image: &str) -> &str {
+    let image = image.split('@').next().unwrap_or_default();
+    let tag = image.rfind(':').filter(|at| image.rfind('/').is_none_or(|slash| slash < *at));
+    let image = tag.and_then(|at| image.get(..at)).unwrap_or(image);
+    image.strip_prefix("docker.io/").or_else(|| image.strip_prefix("index.docker.io/")).unwrap_or(image)
+}
+
+/// The image is an argument to docker on this host, so it is one and from
+/// where ClamAV is published.
+fn image(stored: &GlobalConfig, proposed: &GlobalConfig, more: &[String]) -> Result<()> {
+    let of =
+        |c: &GlobalConfig| c.waf.as_ref().and_then(|w| w.clamav.as_ref()).map(|c| c.docker_image.clone()).unwrap_or_default();
+    let image = of(proposed);
+    if image.is_empty() || image == of(stored) {
+        return Ok(());
+    }
+    let is_image = image.len() <= 255
+        && image.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && image.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-/:@".contains(&b));
+    let found = repository(&image);
+    if is_image && (CLAMAV_IMAGES.contains(&found) || more.iter().any(|m| repository(m) == found)) {
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "waf.clamav.docker_image {image:?} is not an image from {}; a mirror has to be in \
+         GATEON_CLAMAV_IMAGE_REPOSITORIES in the gateway's environment",
+        CLAMAV_IMAGES.join(" or ")
+    )))
+}
+
+/// A list of countries needs codes that exist in form, and a database that
+/// tells where an address is: without one it blocks nobody, or everybody.
+fn countries(stored: Option<&GeoIPConfig>, proposed: &GeoIPConfig, is_geoip: &dyn Fn(&str) -> bool) -> Result<()> {
+    let set = |list: &[String]| list.iter().map(|c| c.trim().to_ascii_uppercase()).collect::<BTreeSet<_>>();
+    let of = |g: &GeoIPConfig| (g.enabled, set(&g.blocked_countries), set(&g.allowed_countries));
+    let wanted = of(proposed);
+    if stored.map(of).unwrap_or_default() == wanted {
+        return Ok(());
+    }
+    let (is_enabled, blocked, allowed) = wanted;
+    if let Some(code) = blocked.iter().chain(&allowed).find(|c| c.len() != 2 || !c.bytes().all(|b| b.is_ascii_uppercase())) {
+        return Err(invalid(format!("geoip: {code:?} is not a country's two-letter code, and would match nobody")));
+    }
+    let has_list = !blocked.is_empty() || !allowed.is_empty();
+    if is_enabled && has_list && ![&proposed.country_db_path, &proposed.db_path].iter().any(|path| is_geoip(path.trim())) {
+        return Err(invalid(
+            "geoip: a list of countries needs a GeoIP database, and there is none: every client would be from nowhere, which a \
+             list of blocked countries lets in and a list of allowed ones keeps out; upload one, or give its path",
+        ));
+    }
+    Ok(())
+}
+
+fn agents(stored: &GlobalConfig, proposed: &GlobalConfig) -> Result<()> {
+    let of = |c: &GlobalConfig| {
+        c.waf.as_ref().and_then(|w| w.bot_management.as_ref()).map(|b| b.ai_agent_ranges.clone()).unwrap_or_default()
+    };
+    let (known, lists) = (of(stored), of(proposed));
+    if lists.len() > MOST_AGENT_LISTS {
+        return Err(invalid(format!(
+            "waf.bot_management.ai_agent_ranges has {} lists; {MOST_AGENT_LISTS} is the most",
+            lists.len()
+        )));
+    }
+    for list in lists.iter().filter(|l| !known.contains(l)) {
+        if !AI_AGENTS.contains(&list.agent.trim()) {
+            return Err(invalid(format!(
+                "the address list {:?} is for {:?}, which is no agent the gateway knows",
+                list.url, list.agent
+            )));
+        }
+        fetched(&format!("the address list of {}", list.agent.trim()), &list.url, Near::Loopback)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use gateon_proto::v1::{AIAgentRangeSource, TlsBindingConfig};
+
+    use super::*;
+
+    const HOST: Host<'_> = Host { clamav_images: &[], is_geoip: &|path| path == "/geo.mmdb" };
+
+    fn refuses(change: impl FnOnce(&mut GlobalConfig)) -> bool {
+        let stored = GlobalConfig::default();
+        let mut proposed = stored.clone();
+        change(&mut proposed);
+        // What is stored is not judged again.
+        assert!(check(&proposed, &proposed, &HOST).is_ok());
+        check(&stored, &proposed, &HOST).is_err()
+    }
+
+    #[test]
+    fn the_gateway_fetches_only_what_nobody_can_change_on_the_way() {
+        for (url, loopback, private) in [
+            ("https://example.com/list.txt?key=1", true, true),
+            ("http://example.com/", false, false),
+            ("http://127.0.0.1:9000/x", true, true),
+            ("http://[::1]/x", true, true),
+            ("http://localhost/x", true, true),
+            ("http://10.0.0.1/v1", false, true),
+            ("http://localhost.example.com/", false, false),
+            ("https://169.254.169.254/latest", false, false),
+            ("https://metadata.google.internal/", false, false),
+            ("https://user:pass@example.com/", false, false),
+            ("ftp://example.com/", false, false),
+            ("https:///x", false, false),
+            ("example.com", false, false),
+        ] {
+            assert_eq!(fetched("x", url, Near::Loopback).is_ok(), loopback, "{url}");
+            assert_eq!(fetched("x", url, Near::Private).is_ok(), private, "{url}");
+        }
+    }
+
+    #[test]
+    fn what_could_not_be_carried_out_is_refused() {
+        let ai = |provider: &str, model: &str, url: &str, key: &str| {
+            let (provider, model, base_url, api_key) = (provider.into(), model.into(), url.into(), key.into());
+            refuses(|c| c.ai = Some(AIConfig { enabled: true, provider, model, base_url, api_key, ..AIConfig::default() }))
+        };
+        assert!(!ai("anthropic", "", "", "key") && !ai("openai_compatible", "m", "http://10.0.0.1/v1", ""));
+        assert!(ai("other", "", "", "key") && ai("openai", "", "", "") && ai("openai", "a b", "", "key"));
+        assert!(ai("openai_compatible", "", "http://10.0.0.1/v1", "") && ai("openai_compatible", "m", "", ""));
+        assert!(ai("openai", "", "https://x.example/v1?a=b", "key") && ai("openai", "", "", "k\ney"));
+
+        let window = |from: &str, to: &str| {
+            let (from, to) = (from.to_owned(), to.to_owned());
+            refuses(|c| {
+                let update = c.update.get_or_insert_default();
+                (update.auto_install_window_start, update.auto_install_window_end) = (from, to);
+            })
+        };
+        assert!(!window("", "") && !window("23:30", "04:00"));
+        assert!(window("2:00", "04:00") && window("02:00", "") && window("24:00", "04:00") && window("02:60", "04:00"));
+        assert!(refuses(|c| c.update.get_or_insert_default().source_url = "http://mirror.example".into()));
+
+        let image = |name: &str| {
+            let name = name.to_owned();
+            refuses(|c| c.waf.get_or_insert_default().clamav.get_or_insert_default().docker_image = name)
+        };
+        assert!(!image("clamav/clamav:1.4") && !image("docker.io/clamav/clamav-debian@sha256:ab"));
+        assert!(
+            image("--privileged") && image("evil/clamav") && image("registry:5000/clamav/clamav") && image("clamav/clamav x")
+        );
+
+        let agent = |agent: &str, url: &str| {
+            let list = AIAgentRangeSource { agent: agent.into(), url: url.into() };
+            refuses(|c| c.waf.get_or_insert_default().bot_management.get_or_insert_default().ai_agent_ranges = vec![list])
+        };
+        assert!(!agent("GPTBot", "https://openai.com/gptbot.json"));
+        assert!(agent("Nobody", "https://openai.com/gptbot.json") && agent("GPTBot", "http://openai.com/gptbot.json"));
+        assert!(refuses(|c| {
+            c.security_advanced.get_or_insert_default().ip_reputation.get_or_insert_default().feed_urls =
+                vec!["http://a.b/c".into()];
+        }));
+        assert!(refuses(|c| {
+            let binding = TlsBindingConfig { enabled: true, ..TlsBindingConfig::default() };
+            c.security_advanced.get_or_insert_default().tls_binding = Some(binding);
+        }));
+    }
+
+    #[test]
+    fn a_list_of_countries_needs_to_know_where_clients_are() {
+        let geo = |code: &str, path: &str, enabled: bool| {
+            let (blocked_countries, db_path) = (vec![code.to_owned()], path.to_owned());
+            refuses(|c| c.geoip = Some(GeoIPConfig { enabled, blocked_countries, db_path, ..GeoIPConfig::default() }))
+        };
+        assert!(!geo("de", "/geo.mmdb", true) && !geo("DE", "", false));
+        assert!(geo("DE", "", true) && geo("DE", "/other", true) && geo("Germany", "/geo.mmdb", true));
+    }
+}

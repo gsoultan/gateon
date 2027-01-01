@@ -118,7 +118,7 @@ impl Api {
 
     /// Begins an operation, which every protocol gets under this one rule.
     pub fn op<Q>(&mut self, name: &'static str, access: Access) -> Operation<'_, Q> {
-        Operation { api: self, name, access, routes: Vec::new(), status: answer::status, is_empty: false }
+        Operation { api: self, name, access, routes: Vec::new(), status: answer::status, is_empty: false, file: None }
     }
 }
 
@@ -144,6 +144,7 @@ pub struct Operation<'a, Q> {
     routes: Vec<(&'static str, Decode<Q>)>,
     status: fn(&Error) -> u16,
     is_empty: bool,
+    file: Option<&'static str>,
 }
 
 impl<Q: Clone + 'static> Operation<'_, Q> {
@@ -162,6 +163,12 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
     /// Over REST it answers 204 and nothing else.
     pub fn empty(mut self) -> Self {
         self.is_empty = true;
+        self
+    }
+
+    /// A browser saves its REST answer under this name.
+    pub fn download(mut self, file: &'static str) -> Self {
+        self.file = Some(file);
         self
     }
 
@@ -208,7 +215,7 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
         }
         for (pattern, decode) in self.routes {
             let endpoint = wrap(Op::new("gateon", self.name).on("http"), endpoint.clone(), &self.api.shared);
-            let (status, is_empty) = (self.status, self.is_empty);
+            let (status, is_empty, file) = (self.status, self.is_empty, self.file);
             self.api.rest.handle_fn(pattern, async move |ctx: Ctx, req: &Request<'_>| {
                 let answered = async {
                     let request = decode(&HttpInput::new(req))?;
@@ -216,7 +223,12 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
                 };
                 match answered.await {
                     Ok(_) if is_empty => Response::new(StatusCode::NO_CONTENT),
-                    Ok(body) => answer::json(200, body),
+                    Ok(body) => match file {
+                        Some(file) => {
+                            answer::json(200, body).header("content-disposition", format!("attachment; filename={file}"))
+                        }
+                        None => answer::json(200, body),
+                    },
                     Err(e) => answer::refusal(&ctx, &e, status(&e)),
                 }
             });

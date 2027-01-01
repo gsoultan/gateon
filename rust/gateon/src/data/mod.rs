@@ -7,6 +7,7 @@
 //! [`kinetio::spawn_blocking`].
 
 mod db;
+pub mod geoip;
 mod objects;
 mod place;
 mod users;

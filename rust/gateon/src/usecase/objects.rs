@@ -248,6 +248,26 @@ impl Objects {
         self.all::<v1::Route>().values().filter(|route| is_so(route)).map(|route| v1::Route::clone(route)).collect()
     }
 
+    /// The same objects, to try a change on that nobody else sees.
+    pub(super) fn scratch(&self) -> Self {
+        fn same<T: Kept>(of: &Objects) -> Shelf<T> {
+            RwLock::new(of.all::<T>())
+        }
+        Self {
+            routes: same(self),
+            services: same(self),
+            entrypoints: same(self),
+            middlewares: same(self),
+            tls_options: same(self),
+            changing: Mutex::default(),
+        }
+    }
+
+    /// Puts one in memory only.
+    pub(super) fn hold<T: Kept>(&self, item: T) {
+        self.change(|shelf| drop(shelf.insert(item.id().to_owned(), Arc::new(item))));
+    }
+
     fn change<T: Kept>(&self, change: impl FnOnce(&mut BTreeMap<String, Arc<T>>)) {
         let mut shelf = T::shelf(self).write().unwrap_or_else(PoisonError::into_inner);
         change(Arc::make_mut(&mut shelf));
@@ -274,12 +294,23 @@ impl Control {
     /// # Errors
     /// When it cannot be put in force, is not theirs to save, or not be
     /// written.
-    pub fn save_object<T: Kept>(&self, mut item: T, is_admin: bool) -> Result<T> {
+    pub fn save_object<T: Kept>(&self, item: T, is_admin: bool) -> Result<T> {
         let _one_at_a_time = self.objects.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let item = self.judged(&self.objects, item, is_admin)?;
+        self.records()?.put(T::KIND, item.id(), &written(&item)?)?;
+        self.objects.hold(item.clone());
+        Ok(item)
+    }
+
+    /// The object as it would be kept among these.
+    ///
+    /// # Errors
+    /// When it would not be.
+    pub(super) fn judged<T: Kept>(&self, objects: &Objects, mut item: T, is_admin: bool) -> Result<T> {
         let management = Management::of(self.env(), self.config().management.as_ref())?.addr;
         let may_be_link_local = self.env().link_local_targets;
         // First what it takes its stored secrets from, then the whole.
-        item.admit(&Around { objects: &self.objects, is_admin, management, may_be_link_local })?;
+        item.admit(&Around { objects, is_admin, management, may_be_link_local })?;
         item.check()?;
         if item.id().is_empty() {
             item.set_id(secret::identifier()?);
@@ -287,10 +318,7 @@ impl Control {
         if item.id().len() > 255 || item.id().contains(|c: char| c == '/' || c.is_control()) {
             return Err(fail::invalid("an id has at most 255 bytes, with no slash and no control character"));
         }
-        self.records()?.put(T::KIND, item.id(), &written(&item)?)?;
-        let kept = item.clone();
-        self.objects.change(|shelf| drop(shelf.insert(item.id().to_owned(), Arc::new(item))));
-        Ok(kept)
+        Ok(item)
     }
 
     /// Removes an object, and takes its name off the routes that have it;

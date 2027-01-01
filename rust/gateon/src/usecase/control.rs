@@ -35,6 +35,9 @@ pub struct Control {
     pub(super) token: Mutex<Option<Token>>,
     budget: Budget,
     pub(super) objects: Objects,
+    /// Held while the settings are replaced: each save starts from what the
+    /// one before it stored.
+    pub(super) saving: Mutex<()>,
 }
 
 /// Whether there are accounts to sign in to.
@@ -69,6 +72,7 @@ impl Control {
             tried: Mutex::new(None),
             token: Mutex::new(None),
             objects: Objects::default(),
+            saving: Mutex::new(()),
         };
         let config = control.globals.get();
         let has_key = config.auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());

@@ -13,14 +13,19 @@ mod factor;
 mod guard;
 mod manage;
 mod objects;
+mod settings;
 mod setup;
+mod transfer;
 
 pub use control::Control;
 pub use objects::Kept;
+pub use transfer::{Bundle, Imported};
 
 #[cfg(test)]
 pub mod first_run_tests;
 #[cfg(test)]
 mod object_tests;
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;

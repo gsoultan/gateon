@@ -4,6 +4,7 @@
 //! The rules of the gateway's accounts and its bounds on sign-in, free of
 //! storage and transport.
 
+pub mod boundary;
 pub mod bounded;
 pub mod budget;
 pub mod entrypoint;
@@ -18,6 +19,7 @@ pub mod role;
 pub mod rule;
 pub mod secret;
 pub mod service;
+pub mod settings;
 pub mod target;
 pub mod token;
 pub mod totp;
