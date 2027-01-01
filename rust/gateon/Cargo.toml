@@ -36,8 +36,11 @@ x509-parser = { version = "0.18", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 time = { version = "0.3", default-features = false }
 
-# Downloaded archives, in Rust all the way down.
+# Downloaded archives and answers, in Rust all the way down.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+# What browsers are sent.
+brotli = { version = "9", default-features = false, features = ["std"] }
 
 # The machine, and the time where it is.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }

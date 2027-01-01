@@ -108,17 +108,20 @@ pub struct TrafficEnv {
     pub quiet_relay: Option<Duration>,
     /// The most connections one client may have at an entrypoint.
     pub most_of_one: Option<usize>,
+    /// How many answers may be compressed with Brotli at once.
+    pub most_brotli: Option<usize>,
 }
 
 impl TrafficEnv {
     fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
         let bound = |name: &str, usual: Duration| bound(name, text(name)?, usual);
-        let each = "GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR";
+        let most = |name: &str| text(name)?.map(|most| count(name, &most)).transpose();
         Ok(Self {
             longest_stream: bound("GATEON_STREAM_MAX_LIFETIME", LONGEST_STREAM)?,
             quiet_stream: bound("GATEON_STREAM_IDLE_TIMEOUT", QUIET_STREAM)?,
             quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
-            most_of_one: text(each)?.map(|most| count(each, &most)).transpose()?,
+            most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
+            most_brotli: most("GATEON_COMPRESS_MAX_BROTLI_ENCODERS")?,
         })
     }
 }

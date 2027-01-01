@@ -34,7 +34,7 @@ impl Way {
             Work::Addresses(addresses) => addresses.admits(client),
             _ => false,
         };
-        self.broken.is_none() && self.chain.iter().all(|policy| is_admitted(&policy.work))
+        self.broken.is_none() && self.chain.iter().all(|link| is_admitted(&link.policy.work))
     }
 }
 

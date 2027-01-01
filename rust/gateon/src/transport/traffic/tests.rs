@@ -1,0 +1,250 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! Requests all the way from a client to a backend and back, through what
+//! their route has set up for them.
+
+use std::cell::{Cell, RefCell};
+use std::net::SocketAddr;
+use std::rc::Rc;
+use std::time::Duration;
+
+use beerus::Result;
+use kinetio::net::{TcpListener, TcpStream};
+use kinetio_http::stream::{BodyReader, ResponseWriter};
+use kinetio_http::{Config, CoreServer, HeaderList, Request, Response, Service, StatusCode};
+
+use super::Traffic;
+use crate::domain::fail::invalid;
+use crate::scratch;
+use crate::usecase::object_tests::{entrypoint, middleware, route, service, started};
+
+/// A backend that keeps what it is asked, and does what the path says.
+#[derive(Clone, Default)]
+struct Origin {
+    asked: Rc<RefCell<Vec<String>>>,
+    /// How many requests it fails before it does what it should.
+    failing: Rc<Cell<u32>>,
+}
+
+impl Service for Origin {
+    async fn call(&self, _: Request<'_>) -> Response {
+        Response::new(StatusCode::NOT_FOUND)
+    }
+
+    fn is_stream(&self, _: &Request<'_>) -> bool {
+        true
+    }
+
+    async fn call_stream(&self, req: Request<'_>, mut body: BodyReader, mut answer: ResponseWriter) {
+        let mut sent = Vec::new();
+        while let Ok(1..) = body.read(&mut sent).await {}
+        let sent = String::from_utf8_lossy(&sent).into_owned();
+        self.asked.borrow_mut().push(format!("{} {} {sent}", req.method().as_str(), req.path()));
+        let mut headers = HeaderList::new();
+        if self.failing.get() > 0 {
+            self.failing.set(self.failing.get() - 1);
+            return answer.respond(StatusCode::SERVICE_UNAVAILABLE, headers);
+        }
+        let _ = headers.insert("content-type", "text/plain");
+        let _ = headers.insert("etag", "\"1\"");
+        if req.path().contains("private") {
+            let _ = headers.insert("cache-control", "private");
+        }
+        if req.path().contains("open") {
+            let _ = headers.insert("access-control-allow-origin", "https://its.own");
+        }
+        let text = format!("one secret of {} times", self.asked.borrow().len());
+        if req.path().contains("cut") {
+            answer.send_sized_head(StatusCode::OK, headers, 1000);
+            let _ = answer.write(text.as_bytes()).await;
+            return answer.abort();
+        }
+        answer.send_sized_head(StatusCode::OK, headers, text.len() as u64);
+        let _ = answer.write(text.as_bytes()).await;
+        answer.finish(None);
+    }
+}
+
+/// Nothing is the management API's here.
+struct NoGate;
+
+impl Service for NoGate {
+    async fn call(&self, _: Request<'_>) -> Response {
+        Response::new(StatusCode::NOT_FOUND)
+    }
+}
+
+/// What a middleware is called, its kind and its settings.
+type Set<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+
+/// Runs `test` against a gateway with a route `/r` that has all of these.
+fn with(middlewares: &[Set<'_>], test: impl AsyncFnOnce(SocketAddr, Origin) -> Result<()>) -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let control = started(&dir)?;
+    kinetio::block_on(async {
+        let (origin, backend, web) = (Origin::default(), TcpListener::bind("127.0.0.1:0")?, TcpListener::bind("127.0.0.1:0")?);
+        let address = web.local_addr()?;
+        control.save_object(service("app", &format!("http://{}", backend.local_addr()?)), true)?;
+        control.save_object(entrypoint("web", &address.to_string()), true)?;
+        for (id, kind, config) in middlewares {
+            control.save_object(middleware(id, kind, config), true)?;
+        }
+        let names: Vec<_> = middlewares.iter().map(|(id, ..)| *id).collect();
+        control.save_object(route("r", "app", &names), true)?;
+        let door = control.doors().into_iter().next().ok_or_else(|| invalid("there is no entrypoint"))?;
+        let gateway = Rc::new(Traffic::new(control.clone())).serve(door, NoGate);
+        let of = origin.clone();
+        let served = [
+            kinetio::spawn(async move { drop(CoreServer::new(of, Config::default()).listen(backend).serve().await) }),
+            kinetio::spawn(async move { drop(CoreServer::new(gateway, Config::default()).listen(web).serve().await) }),
+        ];
+        let done = test(address, origin).await;
+        served.iter().for_each(kinetio::JoinHandle::abort);
+        done
+    })
+}
+
+/// The head of an answer, and what comes after it.
+async fn ask(to: SocketAddr, head: &str, body: &str) -> Result<(String, Vec<u8>)> {
+    let stream = TcpStream::connect(to).await?;
+    let length = if body.is_empty() { String::new() } else { format!("Content-Length: {}\r\n", body.len()) };
+    let (line, headers) = head.split_once('\n').unwrap_or((head, ""));
+    let headers: String = headers.lines().map(|header| format!("{}\r\n", header.trim())).collect();
+    let text = format!("{line} HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n{headers}{length}\r\n{body}");
+    stream.write_all(text.into_bytes()).await.0?;
+    let mut all = Vec::new();
+    loop {
+        let (read, piece) = stream.read(Vec::with_capacity(4096)).await;
+        if read? == 0 {
+            break;
+        }
+        all.extend_from_slice(&piece);
+    }
+    let end = all.windows(4).position(|four| four == b"\r\n\r\n").ok_or_else(|| invalid("there is no head"))?;
+    let rest = all.split_off(end + 4);
+    Ok((String::from_utf8_lossy(&all).to_ascii_lowercase(), rest))
+}
+
+#[test]
+fn an_answer_is_kept_and_everything_else_still_happens_to_it() -> Result<()> {
+    let hide: Set<'_> = ("hide", "transform", &[("response_search", "secret"), ("response_replace", "word")]);
+    let all = [("keep", "cache", &[("ttl_seconds", "60")][..]), hide, ("door", "ipfilter", &[("deny_list", "192.0.2.0/24")])];
+    with(&all, async |to, origin| {
+        let (head, body) = ask(to, "GET /r/a", "").await?;
+        assert!(head.starts_with("http/1.1 200") && !head.contains("\r\nage:") && !head.contains("etag"), "{head}");
+        assert_eq!(String::from_utf8_lossy(&body), "one word of 1 times");
+        let (head, body) = ask(to, "GET /r/a", "").await?;
+        assert!(head.contains("\r\nage: 0\r\n") && head.contains("\r\ncontent-length: 19\r\n"), "{head}");
+        assert_eq!(String::from_utf8_lossy(&body), "one word of 1 times");
+        let (head, body) = ask(to, "HEAD /r/a", "").await?;
+        assert!(head.contains("\r\nage: 0\r\n") && body.is_empty(), "{head}");
+        // What is one client's, is cut off, or is asked for otherwise, is
+        // not given to another.
+        for path in ["GET /r/a?b", "GET /r/private", "GET /r/private", "GET /r/cut", "GET /r/cut", "GET /r/a\nCookie: a=1"] {
+            let before = origin.asked.borrow().len();
+            let _ = ask(to, path, "").await?;
+            assert_eq!(origin.asked.borrow().len(), before + 1, "{path}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_request_is_sent_again_only_when_that_does_no_harm() -> Result<()> {
+    with(&[("again", "retry", &[("attempts", "3")])], async |to, origin| {
+        origin.failing.set(2);
+        let (head, _) = ask(to, "PUT /r/a", "body").await?;
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert_eq!(*origin.asked.borrow(), ["PUT /r/a body"; 3]);
+        origin.failing.set(9);
+        let (head, _) = ask(to, "PUT /r/a", "body").await?;
+        assert!(head.starts_with("http/1.1 503"), "{head}");
+        assert_eq!(origin.asked.borrow().len(), 6);
+        let (head, _) = ask(to, "POST /r/a", "body").await?;
+        assert!(head.starts_with("http/1.1 503") && origin.asked.borrow().len() == 7, "{head}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_service_that_fails_is_left_alone_for_a_while() -> Result<()> {
+    let config = [("min_requests", "2"), ("error_threshold", "0.5"), ("sleep_window", "60s")];
+    with(
+        &[("open", "circuit_breaker", &config), ("small", "buffering", &[("max_request_body_bytes", "3")])],
+        async |to, origin| {
+            // What the gateway refuses itself says nothing of the service.
+            for _ in 0..4 {
+                let (head, _) = ask(to, "POST /r/a", "much").await?;
+                assert!(head.starts_with("http/1.1 413"), "{head}");
+            }
+            origin.failing.set(9);
+            for _ in 0..3 {
+                let _ = ask(to, "GET /r/a", "").await?;
+            }
+            let (head, body) = ask(to, "GET /r/a", "").await?;
+            assert!(head.starts_with("http/1.1 503") && head.contains("\r\nretry-after: 60\r\n"), "{head}");
+            assert!(String::from_utf8_lossy(&body).contains("circuit open"));
+            assert_eq!(origin.asked.borrow().len(), 2);
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn a_page_of_another_site_reads_what_anybody_may() -> Result<()> {
+    with(&[("one", "ratelimit", &[("requests_per_minute", "1"), ("burst", "4")])], async |to, origin| {
+        let allowed = "\r\naccess-control-allow-origin: https://a.b\r\n";
+        let (head, _) = ask(to, "GET /r/a\nOrigin: https://a.b", "").await?;
+        assert!(head.contains(allowed) && !head.contains("credentials"), "{head}");
+        let (head, _) = ask(to, "GET /r/a", "").await?;
+        assert!(head.contains("\r\nvary: origin\r\n") && !head.contains("access-control"), "{head}");
+        // The backend's own word counts.
+        let (head, _) = ask(to, "GET /r/open\nOrigin: https://a.b", "").await?;
+        assert!(head.contains("\r\naccess-control-allow-origin: https://its.own\r\n") && !head.contains(allowed), "{head}");
+        let asks = "OPTIONS /r/a\nOrigin: https://a.b\nAccess-Control-Request-Method: PUT";
+        for (reached, kept) in [(4, "max-age: 86400"), (4, "retry-after")] {
+            let (head, body) = ask(to, asks, "").await?;
+            assert!(head.starts_with("http/1.1 204") && head.contains(allowed) && head.contains(kept), "{head}");
+            assert!(body.is_empty() && !head.contains("content-length"), "{head}");
+            // The second is over the limit, and its answer is no way around
+            // that.
+            assert_eq!(origin.asked.borrow().len(), reached);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_call_from_a_page_is_one_to_a_grpc_service() -> Result<()> {
+    with(&[("web", "grpcweb", &[])], async |to, origin| {
+        let (head, _) = ask(to, "POST /r/a\nContent-Type: application/grpc-web-text+proto", "aGVsbG8=").await?;
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert_eq!(*origin.asked.borrow(), ["POST /r/a hello"]);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_large_answer_is_smaller_on_the_wire() -> Result<()> {
+    with(&[("small", "compress", &[("min_response_body_bytes", "1")])], async |to, _| {
+        let (head, body) = ask(to, "GET /r/a\nAccept-Encoding: gzip", "").await?;
+        assert!(head.contains("\r\ncontent-encoding: gzip\r\n") && head.contains("\r\netag: w/\"1\"\r\n"), "{head}");
+        assert!(head.contains(&format!("\r\ncontent-length: {}\r\n", body.len())) && body.starts_with(&[0x1f, 0x8b]), "{head}");
+        let (head, body) = ask(to, "HEAD /r/a\nAccept-Encoding: gzip", "").await?;
+        assert!(head.contains("\r\ncontent-encoding: gzip\r\n") && !head.contains("content-length") && body.is_empty(), "{head}");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_request_in_flight_has_its_place_until_it_is_over() -> Result<()> {
+    with(&[("few", "inflightreq", &[("amount", "1")])], async |to, _| {
+        for _ in 0..3 {
+            let (head, _) = ask(to, "GET /r/a", "").await?;
+            assert!(head.starts_with("http/1.1 200"), "{head}");
+            kinetio::time::sleep(Duration::from_millis(1)).await;
+        }
+        Ok(())
+    })
+}

@@ -20,6 +20,7 @@ use rcgen::{CertificateParams, KeyPair};
 
 use super::forward::{Body, Forwarder, Gone, Heading, Passing, Sink, Trouble};
 use super::health::Health;
+use super::incoming::Incoming;
 use super::object_tests::{route, service, started};
 use super::plan::Pool;
 use crate::data::upstream::Limits;
@@ -103,10 +104,6 @@ struct Got {
 }
 
 impl Sink for Got {
-    fn keeps(&self, _: &str) -> bool {
-        true
-    }
-
     fn begin(&mut self, status: StatusCode, headers: HeaderList, _: Option<u64>) {
         (self.status, self.headers) = (status.as_u16(), headers);
     }
@@ -136,13 +133,13 @@ async fn ask(
     path: &'static str,
     body: &[u8],
 ) -> (Got, std::result::Result<Option<HeaderList>, Trouble>) {
-    let (mut reader, _answer, client) = exchange();
+    let (reader, _answer, client) = exchange();
+    let mut reader = Incoming::new(reader, 1 << 20);
     client.deliver(|to| to.extend_from_slice(body));
     client.end();
     let passing = Passing {
         method: if body.is_empty() { "GET" } else { "POST" },
         body: if body.is_empty() { Body::None } else { Body::Chunked },
-        most: 1 << 20,
         is_upgrade: false,
         head: &Ask(path),
         answering: Duration::from_millis(500),

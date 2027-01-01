@@ -17,9 +17,9 @@ use kinetio::time::timeout;
 use kinetio_http::codec::h1::{
     ChunkDecoder, ResponseFraming, ResponseHead, encode_chunk, encode_last_chunk, parse_response_head,
 };
-use kinetio_http::stream::BodyReader;
 use kinetio_http::{HeaderList, StatusCode};
 
+use super::incoming::Incoming;
 use super::plan::Pool;
 use crate::data::upstream::{Aim, Limits, Upstream, Wire};
 use crate::domain::balance::{Backend, Open};
@@ -66,8 +66,6 @@ pub struct Passing<'a> {
     pub method: &'a str,
     /// How its body is delimited.
     pub body: Body,
-    /// The most it may hold.
-    pub most: u64,
     /// Whether the client asks for another protocol.
     pub is_upgrade: bool,
     /// Its head.
@@ -86,8 +84,6 @@ pub trait Heading {
 
 /// What takes an answer on to the client.
 pub trait Sink {
-    /// Whether a header of the backend's is passed on.
-    fn keeps(&self, name: &str) -> bool;
     /// The answer begins. It has this length, if the backend said so.
     fn begin(&mut self, status: StatusCode, headers: HeaderList, length: Option<u64>);
     /// More of its body, which is left empty. The error is that the client
@@ -156,7 +152,7 @@ impl Forwarder {
         &self,
         pool: &Pool,
         passing: &Passing<'_>,
-        body: &mut BodyReader,
+        body: &mut Incoming,
         answer: &mut impl Sink,
     ) -> Result<Option<HeaderList>, Trouble> {
         // Those that cannot be reached stay counted as busy meanwhile, so
@@ -186,7 +182,7 @@ impl Forwarder {
         &self,
         pool: &Pool,
         one: &Exchange<'_>,
-        body: &mut BodyReader,
+        body: &mut Incoming,
         answer: &mut impl Sink,
     ) -> Result<Option<HeaderList>, Trouble> {
         let (passing, backend) = (one.passing, one.backend);
@@ -235,7 +231,7 @@ impl Forwarder {
         &self,
         wire: &Wire,
         one: &Exchange<'_>,
-        body: &mut BodyReader,
+        body: &mut Incoming,
         answer: &mut impl Sink,
         got: &mut Vec<u8>,
     ) -> Result<bool, Trouble> {
@@ -280,7 +276,7 @@ impl Forwarder {
         let passing = one.passing;
         let wait = async {
             loop {
-                match read_head(got, passing.method == "HEAD", answer)? {
+                match read_head(got, passing.method == "HEAD")? {
                     Some(read) => {
                         got.drain(..read.0.head_len.min(got.len()));
                         if read.0.status.as_u16() >= 200 || read.0.status == StatusCode::SWITCHING_PROTOCOLS {
@@ -391,7 +387,7 @@ impl Forwarder {
 
 /// The head of an answer, its headers and its length, once all of the head
 /// has come.
-fn read_head(got: &[u8], is_head: bool, answer: &impl Sink) -> io::Result<Option<(ResponseHead, HeaderList, Option<u64>)>> {
+fn read_head(got: &[u8], is_head: bool) -> io::Result<Option<(ResponseHead, HeaderList, Option<u64>)>> {
     let (mut headers, mut length) = (HeaderList::new(), None);
     // `Connection` can name others, and may come after them.
     let mut named = None;
@@ -400,7 +396,7 @@ fn read_head(got: &[u8], is_head: bool, answer: &impl Sink) -> io::Result<Option
             named = Some(value.to_owned());
         } else if name.eq_ignore_ascii_case("content-length") {
             length = value.parse::<u64>().ok();
-        } else if !forward::is_hop(name, None) && answer.keeps(name) {
+        } else if !forward::is_hop(name, None) {
             add(&mut headers, name, value);
         }
     };
@@ -409,7 +405,7 @@ fn read_head(got: &[u8], is_head: bool, answer: &impl Sink) -> io::Result<Option
         headers = HeaderList::new();
         let look = |name: &str, value: &str| {
             let is_ours = forward::is_hop(name, named.as_deref()) || name.eq_ignore_ascii_case("content-length");
-            if !is_ours && answer.keeps(name) {
+            if !is_ours {
                 add(&mut headers, name, value);
             }
         };
@@ -420,7 +416,7 @@ fn read_head(got: &[u8], is_head: bool, answer: &impl Sink) -> io::Result<Option
 
 /// Adds a header that was read, so it can be written as well. Nothing is
 /// allocated for a name that is seen all the time.
-fn add(headers: &mut HeaderList, name: &str, value: &str) {
+pub fn add(headers: &mut HeaderList, name: &str, value: &str) {
     let _ = match forward::usual_name(name) {
         Some(name) => headers.insert_fmt(name, format_args!("{value}")),
         None => headers.insert(name.to_owned(), value.to_owned()),
@@ -432,15 +428,11 @@ fn no_http(e: impl std::fmt::Debug) -> io::Error {
 }
 
 /// Sends a request's body as it comes.
-async fn send_body(wire: &Wire, body: &mut BodyReader, passing: &Passing<'_>, out: &mut Vec<u8>) -> Result<(), Trouble> {
-    let (mut piece, mut seen) = (Vec::new(), 0u64);
+async fn send_body(wire: &Wire, body: &mut Incoming, passing: &Passing<'_>, out: &mut Vec<u8>) -> Result<(), Trouble> {
+    let mut piece = Vec::new();
     loop {
         piece.clear();
-        let is_end = body.read(&mut piece).await.map_err(|_| Trouble::Left)? == 0;
-        seen = seen.saturating_add(piece.len() as u64);
-        if seen > passing.most {
-            return Err(Trouble::TooLarge);
-        }
+        let is_end = body.read(&mut piece).await? == 0;
         if passing.body == Body::Sized {
             wire.send(&mut piece).await.map_err(Trouble::Lost)?;
         } else {
@@ -458,11 +450,11 @@ async fn send_body(wire: &Wire, body: &mut BodyReader, passing: &Passing<'_>, ou
 }
 
 /// Passes on what the client says in the new protocol.
-async fn send_rest(wire: &Wire, body: &mut BodyReader) {
+async fn send_rest(wire: &Wire, body: &mut Incoming) {
     let mut piece = Vec::new();
     loop {
         piece.clear();
-        if !matches!(body.read(&mut piece).await, Ok(1..)) {
+        if !matches!(body.read_on(&mut piece).await, Ok(1..)) {
             return wire.end();
         }
         if wire.send(&mut piece).await.is_err() {

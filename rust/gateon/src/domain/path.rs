@@ -52,6 +52,17 @@ impl<'a> Path<'a> {
     }
 }
 
+impl Path<'_> {
+    /// One that a middleware made, read as any other.
+    ///
+    /// # Errors
+    /// As [`Path::read`].
+    pub fn made(raw: &str) -> Result<Path<'static>, Refused> {
+        let Path { routed, sent } = Path::read(raw)?;
+        Ok(Path { routed: Cow::Owned(routed.into_owned()), sent: Cow::Owned(sent.into_owned()) })
+    }
+}
+
 fn digit(byte: u8) -> Option<u8> {
     char::from(byte).to_digit(16).and_then(|d| u8::try_from(d).ok())
 }
@@ -125,17 +136,20 @@ fn walked(path: &str) -> String {
     walked
 }
 
-fn encoded(path: &str) -> String {
+/// Writes a byte of a path as it is sent.
+pub fn encode(byte: u8, out: &mut String) {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let hex = |half: u8| char::from(HEX.get(usize::from(half)).copied().unwrap_or(b'0'));
-    let mut out = String::with_capacity(path.len());
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-_.~$&+,:;=@".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.extend(['%', hex(byte >> 4), hex(byte & 15)]);
-        }
+    if byte.is_ascii_alphanumeric() || b"/-_.~$&+,:;=@".contains(&byte) {
+        out.push(char::from(byte));
+    } else {
+        out.extend(['%', hex(byte >> 4), hex(byte & 15)]);
     }
+}
+
+fn encoded(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    path.bytes().for_each(|byte| encode(byte, &mut out));
     out
 }
 

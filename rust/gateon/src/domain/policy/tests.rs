@@ -11,7 +11,7 @@ use beerus::Result;
 use gateon_proto::v1::Middleware;
 
 use super::access::Shows;
-use super::message::{Change, Path as PathChange};
+use super::message::{Change, Reroute as PathChange};
 use super::{Host, Policy, Work};
 
 const LONG: &str = "0123456789abcdef0123456789abcdef";

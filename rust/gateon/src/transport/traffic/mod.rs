@@ -7,27 +7,37 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use kinetio::time::sleep;
 use kinetio_http::stream::{BodyReader, ResponseWriter};
-use kinetio_http::{Request, Response, Service, StatusCode};
+use kinetio_http::{HeaderList, Method, Request, Response, Service, StatusCode};
 
+use self::chain::Passage;
 use self::draft::Draft;
+use self::encoders::Encoders;
+use self::keep::Keeper;
 use self::outlet::Outlet;
-use self::reply::{Id, refuse, say, silent};
+use self::reply::{Id, Said};
 use super::caller;
 use crate::config;
 use crate::data::upstream::{Limits, Upstream};
 use crate::domain::path::{Path, Refused};
-use crate::domain::policy::Work;
+use crate::domain::policy::Change;
 use crate::domain::rule::Asked;
 use crate::domain::secret;
 use crate::domain::{forward, target};
-use crate::usecase::{Control, Door, Forwarder, Passing, Plan, Pool, Trouble, Way};
+use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Passing, Plan, Pool, Sink, Trouble, Way};
 
+mod chain;
 mod draft;
+mod encoders;
+mod filter;
+mod keep;
 mod outlet;
 mod reply;
+#[cfg(test)]
+mod tests;
 
 /// The most connections to one backend that a core keeps for later.
 const MOST_KEPT: usize = 256;
@@ -49,6 +59,7 @@ pub struct Traffic {
     plan: RefCell<Arc<Plan>>,
     /// Where the names of this core's requests go on from.
     names: Cell<u64>,
+    encoders: Encoders,
 }
 
 impl Traffic {
@@ -57,8 +68,14 @@ impl Traffic {
         let env = control.env();
         let forwarder = Forwarder::new(limits(&control), control.logger(), env.traffic.quiet_stream, env.traffic.longest_stream);
         let plan = RefCell::new(control.plan());
+        let most = env.traffic.most_brotli.unwrap_or_else(|| match control.tier().as_str() {
+            "minimal" => 8,
+            "enterprise" => 128,
+            _ => 32,
+        });
+        let encoders = Encoders::new(most.div_ceil(env.workers.max(1)));
         let start = secret::random::<8>().map_or_else(|_| u64::from(std::process::id()), u64::from_ne_bytes);
-        Self { control, forwarder, plan, names: Cell::new(start) }
+        Self { control, forwarder, plan, names: Cell::new(start), encoders }
     }
 
     /// What it serves for.
@@ -121,6 +138,50 @@ pub fn limits(control: &Control) -> Limits {
         most: set(transport.max_idle_conns_per_host).map_or(MOST_KEPT, |all| all.div_ceil(workers)),
         idle: set(transport.idle_conn_timeout_seconds).map_or(KEPT_FOR, |s| Duration::from_secs(s as u64)),
         may_be_link_local: control.env().link_local_targets,
+    }
+}
+
+/// What a route that cannot be served answers.
+const NOT_AVAILABLE: &str = "this route is not available\n";
+
+/// A route that takes a request.
+///
+/// # Errors
+/// What is answered where there is none.
+fn open(way: Option<&Arc<Way>>, is_secure: bool) -> Result<&Way, Said> {
+    let way = way.ok_or_else(|| Said::text(StatusCode::NOT_FOUND, "404 page not found\n"))?;
+    if way.is_tls_only && !is_secure {
+        return Err(Said::text(StatusCode::FORBIDDEN, "HTTPS required"));
+    }
+    if way.broken.is_some() {
+        return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, NOT_AVAILABLE));
+    }
+    Ok(way)
+}
+
+/// How long a request waits before it is sent again, the first time.
+const AGAIN: Duration = Duration::from_millis(100);
+/// The longest it waits.
+const LONGEST_WAIT: Duration = Duration::from_secs(2);
+
+/// An answer that the client does not get when it says that the service is
+/// not there, as long as it can be asked again.
+struct Trial<'a, 'b> {
+    outlet: &'a mut Outlet<'b>,
+    may_fail: bool,
+    has_failed: bool,
+}
+
+impl Sink for Trial<'_, '_> {
+    fn begin(&mut self, status: StatusCode, headers: HeaderList, length: Option<u64>) {
+        self.has_failed = !self.may_fail && matches!(status.as_u16(), 502..=504);
+        if !self.has_failed {
+            self.outlet.begin(status, headers, length);
+        }
+    }
+
+    async fn write(&mut self, piece: &mut Vec<u8>) -> Result<(), Gone> {
+        if self.has_failed { Err(Gone) } else { self.outlet.write(piece).await }
     }
 }
 
@@ -192,67 +253,105 @@ impl<S: Service> Entrance<S> {
     }
 
     async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
+        let (began, status) = (Instant::now(), Cell::new(0));
         let id = Id::of(req, || self.traffic.name());
+        let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, &status, after);
         let path = match Self::read(req) {
             Ok(path) => path,
             Err((status, why)) => {
                 let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST);
-                return say(answer, id, status, why).await;
+                return outlet(Vec::new()).say(Said::text(status, why)).await;
             }
         };
         let plan = self.traffic.plan();
-        let Some(way) = self.choose(&plan, req, &path) else {
-            return say(answer, id, StatusCode::NOT_FOUND, "404 page not found\n").await;
-        };
-        if way.is_tls_only && !self.is_secure(req) {
-            return say(answer, id, StatusCode::FORBIDDEN, "HTTPS required").await;
-        }
-        if way.broken.is_some() {
-            return say(answer, id, StatusCode::SERVICE_UNAVAILABLE, "this route is not available\n").await;
-        }
-        let Some(pool) = &way.pool else {
-            return say(answer, id, StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND).await;
+        let way = self.choose(&plan, req, &path);
+        let is_secure = self.is_secure(req);
+        let way = match open(way.as_ref(), is_secure) {
+            Ok(open) => open,
+            Err(said) => return outlet(Vec::new()).say(said).await,
         };
         let mut draft = Draft::new(req, path, &self.traffic.control);
-        (draft.is_secure, draft.id) = (self.is_secure(req), id);
-        for policy in &way.chain {
-            match &policy.work {
-                Work::Headers(headers) => {
-                    draft.change(&headers.request);
-                    draft.answers.push(&headers.response);
-                }
-                // What guards a route is not passed by because it is not
-                // there yet.
-                _ => return say(answer, id, StatusCode::SERVICE_UNAVAILABLE, "this route is not available\n").await,
-            }
+        (draft.is_secure, draft.is_tls, draft.id) = (is_secure, self.door.is_tls, id);
+        let mut passage = Passage::new(req, draft, Incoming::new(body, MOST_BODY));
+        if let Err(said) = passage.enter(&way.chain).await {
+            outlet(std::mem::take(&mut passage.after)).without_service().say(said).await;
+            return self.note(&passage, began, &status);
         }
         let answering = plan.entry(&self.door.id).map_or(KEPT_FOR, |entry| entry.answering);
-        self.pass(pool, &draft, answering, body, answer).await;
+        let outlet = outlet(std::mem::take(&mut passage.after));
+        self.answer(&mut passage, way.pool.as_deref(), answering, outlet).await;
+        self.note(&passage, began, &status);
     }
 
-    async fn pass(&self, pool: &Pool, draft: &Draft<'_>, answering: Duration, mut body: BodyReader, answer: ResponseWriter) {
-        let passing = Passing {
-            method: draft.method(),
-            body: draft.body,
-            most: MOST_BODY,
-            is_upgrade: draft.is_upgrade,
-            head: draft,
-            answering,
-        };
-        let mut outlet = Outlet::of(draft, answer);
-        let trouble = match self.traffic.forwarder.pass(pool, &passing, &mut body, &mut outlet).await {
-            Ok(trailers) => return outlet.finish(trailers),
-            Err(trouble) => trouble,
-        };
-        let Some(answer) = outlet.give_up() else { return };
-        match trouble {
-            Trouble::TooLarge => refuse(answer, draft.id, StatusCode::PAYLOAD_TOO_LARGE, "request body too large").await,
-            Trouble::NoBackend => say(answer, draft.id, StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND).await,
-            Trouble::Lost(_) | Trouble::Unreached => silent(answer, draft.id, StatusCode::BAD_GATEWAY),
-            Trouble::Silent => silent(answer, draft.id, StatusCode::GATEWAY_TIMEOUT),
-            // When it is still there, it sent a body that is none.
-            Trouble::Left => silent(answer, draft.id, StatusCode::BAD_REQUEST),
+    /// Answers from what is kept, or from the backend.
+    async fn answer(&self, passage: &mut Passage<'_>, pool: Option<&Pool>, answering: Duration, mut outlet: Outlet<'_>) {
+        // Only who gets through learns that.
+        let Some(pool) = pool else { return outlet.say(Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND)).await };
+        if let Some((cache, key)) = passage.cache.and_then(|cache| Some((cache, keep::key(passage.req, &passage.draft)?))) {
+            let is_head = passage.draft.method() == "HEAD";
+            if let Some(stored) = cache.get(&key) {
+                return keep::give(&stored, outlet.without_service(), is_head).await;
+            }
+            // One answer has to do for every client.
+            passage.draft.set("Accept-Encoding", Change::Remove);
+            if !is_head {
+                outlet.keep_in(Keeper::new(cache, key, passage.is_guarded));
+            }
         }
+        match passage.repeats().await {
+            Ok(attempts) => self.pass(pool, passage, (answering, attempts), outlet).await,
+            Err(said) => outlet.without_service().say(said).await,
+        }
+    }
+
+    async fn pass(&self, pool: &Pool, passage: &mut Passage<'_>, limits: (Duration, u32), mut outlet: Outlet<'_>) {
+        let (answering, mut left) = limits;
+        let Passage { draft, body, .. } = passage;
+        let passing = Passing { method: draft.method(), body: draft.body, is_upgrade: draft.is_upgrade, head: draft, answering };
+        let mut wait = AGAIN;
+        let trouble = loop {
+            left -= 1;
+            let mut trial = Trial { outlet: &mut outlet, may_fail: left == 0, has_failed: false };
+            let done = self.traffic.forwarder.pass(pool, &passing, body, &mut trial).await;
+            let has_failed = trial.has_failed || matches!(done, Err(Trouble::Lost(_) | Trouble::Unreached | Trouble::Silent));
+            match done {
+                _ if has_failed && left > 0 && !outlet.has_begun() => {}
+                Ok(trailers) => return outlet.finish(trailers).await,
+                Err(trouble) => break trouble,
+            }
+            sleep(wait).await;
+            body.rewind();
+            wait = (wait * 2).min(LONGEST_WAIT);
+        };
+        if outlet.has_begun() {
+            return outlet.abort();
+        }
+        if matches!(trouble, Trouble::TooLarge | Trouble::Left) {
+            outlet = outlet.without_service();
+        }
+        let said = match trouble {
+            Trouble::NoBackend => Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND),
+            Trouble::Lost(_) | Trouble::Unreached => Said::nothing(StatusCode::BAD_GATEWAY),
+            Trouble::Silent => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
+            Trouble::TooLarge | Trouble::Left => chain::no_body(&trouble, draft),
+        };
+        outlet.say(said).await;
+    }
+
+    /// Writes down what came of a request, where the route asks for that.
+    fn note(&self, passage: &Passage<'_>, began: Instant, status: &Cell<u16>) {
+        let Some(name) = passage.log else { return };
+        let (draft, took) = (&passage.draft, began.elapsed().as_micros() as f64 / 1000.0);
+        let about: [(&str, &dyn std::fmt::Display); 7] = [
+            ("route", &name.unwrap_or(&self.door.id)),
+            ("method", &draft.method()),
+            ("path", &passage.req.path()),
+            ("status", &status.get()),
+            ("ms", &took),
+            ("client", &draft.client),
+            ("request_id", &draft.id),
+        ];
+        self.traffic.control.logger().info("request", &about);
     }
 
     fn is_secure(&self, req: &Request<'_>) -> bool {

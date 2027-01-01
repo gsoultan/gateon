@@ -23,7 +23,8 @@ use gateon_proto::v1::Middleware;
 pub use access::Shows;
 pub use cross::{Refusal, Ruling};
 pub use fields::{Secret, Url, duration};
-pub use message::{Change, Changes, Cors};
+pub use limits::{Breaker, Cache, Coding, Compress, Counted, InFlight, Rate};
+pub use message::{Change, Changes, Cors, Headers, Proto, Reroute, Rewrite, Transform, for_anybody};
 
 use self::fields::Fields;
 use super::fail::invalid;
@@ -38,7 +39,7 @@ pub enum Work {
     Measure(Option<String>),
     /// `addprefix`, `stripprefix`, `stripprefixregex`, `replacepath`,
     /// `replacepathregex`.
-    Path(message::Path),
+    Path(Reroute),
     /// `auth`.
     Auth(Box<access::Auth>),
     /// `bot_management`.

@@ -103,7 +103,7 @@ pub fn forwarded(f: &Fields<'_>) -> Result<Proto> {
 
 /// A change to a request's path.
 #[derive(Clone, Debug)]
-pub enum Path {
+pub enum Reroute {
     /// It starts with this too.
     Add(String),
     /// It starts with none of these any more.
@@ -128,39 +128,39 @@ fn needed(name: &str, what: &str) -> beerus::Error {
     invalid(format!("{name}: {what}"))
 }
 
-pub fn add_prefix(f: &Fields<'_>) -> Result<Path> {
+pub fn add_prefix(f: &Fields<'_>) -> Result<Reroute> {
     let prefix = path(f, "prefix")?;
     let prefix = prefix.trim_end_matches('/');
-    if prefix.is_empty() { Err(needed("prefix", "what to put before the path")) } else { Ok(Path::Add(prefix.to_owned())) }
+    if prefix.is_empty() { Err(needed("prefix", "what to put before the path")) } else { Ok(Reroute::Add(prefix.to_owned())) }
 }
 
-pub fn strip_prefix(f: &Fields<'_>) -> Result<Path> {
+pub fn strip_prefix(f: &Fields<'_>) -> Result<Reroute> {
     let prefixes: Vec<String> = f.list("prefixes").iter().map(|p| format!("/{}", p.trim_matches('/'))).collect();
     if prefixes.iter().all(|p| p == "/") {
         return Err(needed("prefixes", "what to take off the front of the path"));
     }
-    Ok(Path::Strip(prefixes))
+    Ok(Reroute::Strip(prefixes))
 }
 
-pub fn cut(f: &Fields<'_>) -> Result<Path> {
-    f.pattern("regex")?.map(Path::Cut).ok_or_else(|| needed("regex", "a pattern for what to take out of the path"))
+pub fn cut(f: &Fields<'_>) -> Result<Reroute> {
+    f.pattern("regex")?.map(Reroute::Cut).ok_or_else(|| needed("regex", "a pattern for what to take out of the path"))
 }
 
-pub fn replace(f: &Fields<'_>) -> Result<Path> {
+pub fn replace(f: &Fields<'_>) -> Result<Reroute> {
     let path = path(f, "path")?;
-    if path.is_empty() { Err(needed("path", "the path every request gets")) } else { Ok(Path::Replace(path)) }
+    if path.is_empty() { Err(needed("path", "the path every request gets")) } else { Ok(Reroute::Replace(path)) }
 }
 
-pub fn replace_matches(f: &Fields<'_>) -> Result<Path> {
+pub fn replace_matches(f: &Fields<'_>) -> Result<Reroute> {
     let pattern = f.pattern("pattern")?.ok_or_else(|| needed("pattern", "what to replace in the path"))?;
-    Ok(Path::Rewrite(pattern, f.text("replacement").to_owned()))
+    Ok(Reroute::Rewrite(pattern, f.text("replacement").to_owned()))
 }
 
 /// `rewrite`.
 #[derive(Clone, Debug)]
 pub struct Rewrite {
     /// What happens to the path, if anything.
-    pub path: Option<Path>,
+    pub path: Option<Reroute>,
     /// Parameters the query gets.
     pub query: Vec<(String, String)>,
 }
@@ -169,8 +169,8 @@ pub fn rewrite(f: &Fields<'_>) -> Result<Rewrite> {
     let (whole, pattern) = (path(f, "path")?, f.pattern("pattern")?);
     let replacement = f.text("replacement").to_owned();
     let path = match pattern {
-        Some(pattern) => Some(Path::Rewrite(pattern, replacement)),
-        None => Some(whole).filter(|p| !p.is_empty()).map(Path::Replace),
+        Some(pattern) => Some(Reroute::Rewrite(pattern, replacement)),
+        None => Some(whole).filter(|p| !p.is_empty()).map(Reroute::Replace),
     };
     let query: Vec<_> = f.named("query_").into_iter().map(|(name, value)| (name.to_owned(), value.to_owned())).collect();
     if path.is_none() && query.is_empty() {
@@ -248,6 +248,24 @@ fn origins(f: &Fields<'_>) -> Result<Vec<String>> {
             "allowed_origins: {origin:?} is no origin: a scheme and a host, such as https://app.example.com, with no path"
         ))),
         None => Ok(list),
+    }
+}
+
+/// For a page of another site, where neither the route nor its backend says
+/// anything about those: it may read what anybody may, and not as its user.
+pub fn for_anybody(origin: &str) -> Cors {
+    let owned = |list: &[&str]| list.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
+    let [(_, _, methods, headers, ..), _, (.., exposed, age), _] = PRESETS;
+    let mut exposed = owned(exposed);
+    exposed.extend(owned(&["Authorization", "Content-Type"]));
+    // The page is named, since caches keep one answer for each.
+    Cors {
+        origins: vec![origin.to_owned()],
+        methods: owned(methods),
+        headers: owned(headers),
+        exposed,
+        has_credentials: false,
+        age,
     }
 }
 
@@ -330,6 +348,54 @@ pub enum Shield {
     /// None.
     Off,
 }
+
+impl Shield {
+    /// The headers every answer gets.
+    pub fn headers(self, is_secure: bool) -> Vec<(&'static str, &'static str)> {
+        const CAREFUL: &str = "strict-origin-when-cross-origin";
+        // Over plain HTTP a browser would ask for what the page names at a
+        // port where nobody speaks TLS.
+        let content = if is_secure { SAME_SITE_UPGRADED } else { SAME_SITE };
+        let (frames, referrer, permissions, transport) = match self {
+            Self::Off => return Vec::new(),
+            Self::Legacy => ("SAMEORIGIN", CAREFUL, None, None),
+            Self::Recommended => (
+                "SAMEORIGIN",
+                CAREFUL,
+                Some("geolocation=(), microphone=(), camera=()"),
+                Some("max-age=31536000; includeSubDomains"),
+            ),
+            Self::Strict => (
+                "DENY",
+                "no-referrer",
+                Some(
+                    "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+                ),
+                Some("max-age=63072000; includeSubDomains; preload"),
+            ),
+        };
+        let mut all = vec![
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", frames),
+            // The auditor this turned on is gone from browsers, and in old
+            // ones it told other sites what a page says.
+            ("X-Xss-Protection", "0"),
+            ("Referrer-Policy", referrer),
+        ];
+        if let Some(permissions) = permissions {
+            all.extend([("Permissions-Policy", permissions), ("Content-Security-Policy", content)]);
+        }
+        all.extend(transport.filter(|_| is_secure).map(|value| ("Strict-Transport-Security", value)));
+        all
+    }
+}
+
+const SAME_SITE: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+    connect-src 'self' wss: https:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; \
+    frame-ancestors 'none';";
+const SAME_SITE_UPGRADED: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+    connect-src 'self' wss: https:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; \
+    frame-ancestors 'none'; upgrade-insecure-requests;";
 
 /// `security_headers`.
 pub fn shield(f: &Fields<'_>) -> Result<Shield> {

@@ -94,6 +94,10 @@ pub fn usual_name(name: &str) -> Option<&'static str> {
 
 /// Whether a backend could take a header for one the gateway answers for.
 pub fn is_vouched(name: &str) -> bool {
+    // Nobody in between may say who the client is, in any spelling of it.
+    if name.eq_ignore_ascii_case("forwarded") {
+        return true;
+    }
     let folded = |byte: u8| if matches!(byte, b'_' | b'.') { b'-' } else { byte.to_ascii_lowercase() };
     let is_same = |vouched: &str| vouched.len() == name.len() && vouched.bytes().zip(name.bytes()).all(|(v, n)| v == folded(n));
     matches!(name.as_bytes().first(), Some(b'x' | b'X')) && VOUCHED.iter().any(|v| is_same(v))
@@ -143,7 +147,7 @@ mod tests {
         for name in ["X-Real-IP", "x_real_ip", "X.Forwarded_For", "x-forwarded-proto", "X_Gateon_Ja4"] {
             assert!(is_vouched(name), "{name}");
         }
-        for name in ["X-Real-IPs", "X-Request-Id", "Forwarded", "", "X-Forwarded-Port"] {
+        for name in ["X-Real-IPs", "X-Request-Id", "X-Forwarded", "", "X-Forwarded-Port"] {
             assert!(!is_vouched(name), "{name}");
         }
     }

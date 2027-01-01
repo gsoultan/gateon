@@ -5,13 +5,14 @@
 
 use std::borrow::Cow;
 
-use kinetio_http::{Header, HeaderList, Method, Request, Version};
+use kinetio_http::{Header, Method, Request, Version};
 
-use super::reply::{Id, REQUEST_ID};
+use super::reply::Id;
 use crate::domain::balance::Backend;
 use crate::domain::fields::Fields;
+use crate::domain::fingerprint::{Shown, ja4h};
 use crate::domain::forward;
-use crate::domain::path::Path;
+use crate::domain::path::{Path, Refused};
 use crate::domain::policy::{Change, Changes};
 use crate::transport::caller::{self, SESSIONS};
 use crate::usecase::{Body, Control, Heading};
@@ -19,16 +20,23 @@ use crate::usecase::{Body, Control, Heading};
 /// A request as it will be sent.
 pub struct Draft<'a> {
     req: &'a Request<'a>,
-    path: Path<'a>,
+    pub(super) path: Path<'a>,
     pub(super) body: Body,
     pub(super) is_upgrade: bool,
     pub(super) is_secure: bool,
+    /// Whether the client speaks TLS with this gateway itself.
+    pub(super) is_tls: bool,
     pub(super) id: Id<'a>,
     /// Whether the bearer it brings is the gateway's own.
     has_credential: bool,
-    client: std::net::IpAddr,
-    changes: Vec<(&'a str, &'a Change)>,
-    pub(super) answers: Vec<&'a Changes>,
+    pub(super) client: std::net::IpAddr,
+    /// The query, if it is not the one that was sent.
+    query: Option<String>,
+    /// How long the body is.
+    length: Option<u64>,
+    /// Whether what comes after the body is asked for.
+    has_trailers: bool,
+    changes: Vec<(Cow<'a, str>, Cow<'a, Change>)>,
 }
 
 impl<'a> Draft<'a> {
@@ -52,11 +60,14 @@ impl<'a> Draft<'a> {
             body,
             is_upgrade,
             is_secure: false,
+            is_tls: false,
             id: Id::Ours(0),
             has_credential: bearer.is_some_and(|token| control.is_credential(token)),
             client: caller::address(req, control),
+            query: None,
+            length: req.header("content-length").and_then(|length| length.trim().parse().ok()).filter(|_| body != Body::Chunked),
+            has_trailers: req.header("te").is_some_and(|te| te.split(',').any(|one| one.trim().eq_ignore_ascii_case("trailers"))),
             changes: Vec::new(),
-            answers: Vec::new(),
         }
     }
 
@@ -67,26 +78,88 @@ impl<'a> Draft<'a> {
 
     /// Changes its headers.
     pub fn change(&mut self, changes: &'a Changes) {
-        self.changes.extend(changes.iter().map(|(name, change)| (name.as_str(), change)));
+        self.changes.extend(changes.iter().map(|(name, change)| (Cow::Borrowed(name.as_str()), Cow::Borrowed(change))));
+    }
+
+    /// Changes one of its headers.
+    pub fn set(&mut self, name: &'a str, change: Change) {
+        self.changes.push((Cow::Borrowed(name), Cow::Owned(change)));
+    }
+
+    /// A header as the backend will see it, if it has one value.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let last = self.changes.iter().rev().find(|(of, change)| of.eq_ignore_ascii_case(name) && is_final(change));
+        match last.map(|(_, change)| &**change) {
+            Some(Change::Set(value)) => Some(value),
+            Some(_) => None,
+            None => super::first(self.req, name),
+        }
+    }
+
+    /// Sends it to another path.
+    ///
+    /// # Errors
+    /// When that is no path a backend may be asked for.
+    pub fn reroute(&mut self, to: &str) -> Result<(), Refused> {
+        self.path = Path::made(to)?;
+        Ok(())
+    }
+
+    /// The query that is sent.
+    pub fn query(&self) -> Option<&str> {
+        self.query.as_deref().or_else(|| self.req.query())
+    }
+
+    /// Sends it with another query.
+    pub fn requery(&mut self, to: String) {
+        self.query = Some(to);
+    }
+
+    /// Its body is held, and so long.
+    pub fn hold(&mut self, length: usize) {
+        if self.body != Body::None {
+            (self.body, self.length) = (Body::Sized, Some(length as u64));
+        }
+    }
+
+    /// How long its body is, if that is known.
+    pub fn length(&self) -> Option<u64> {
+        self.length
+    }
+
+    /// Nobody knows how long its body is any more.
+    pub fn stream(&mut self) {
+        if self.body != Body::None {
+            (self.body, self.length) = (Body::Chunked, None);
+        }
+    }
+
+    /// Asks for what comes after the body.
+    pub fn want_trailers(&mut self) {
+        self.has_trailers = true;
     }
 
     /// Whether a header of the request is left as it was sent.
     fn is_kept(&self, header: &Header<'_>, connection: Option<&str>) -> bool {
         let name = header.name;
-        let is_replaced = |(of, change): &(&str, &Change)| of.eq_ignore_ascii_case(name) && !matches!(change, Change::Add(_));
         !(name.eq_ignore_ascii_case("host")
             || name.eq_ignore_ascii_case("expect")
             || name.eq_ignore_ascii_case("content-length")
             || forward::is_hop(name, connection)
             || forward::is_vouched(name)
             || (self.has_credential && name.eq_ignore_ascii_case("authorization"))
-            || self.changes.iter().any(is_replaced))
+            || self.is_replaced(name, 0))
+    }
+
+    /// Whether what a header is before the change `from` is gone after all.
+    fn is_replaced(&self, name: &str, from: usize) -> bool {
+        self.changes.iter().skip(from).any(|(of, change)| of.eq_ignore_ascii_case(name) && is_final(change))
     }
 
     /// The path the backend is asked for.
     fn path<'b>(&'b self, backend: &'b Backend) -> [&'b str; 4] {
         let base = backend.target.base.strip_suffix('/').unwrap_or(&backend.target.base);
-        let (mark, query) = self.req.query().map_or(("", ""), |query| ("?", query));
+        let (mark, query) = self.query().map_or(("", ""), |query| ("?", query));
         [base, &self.path.sent, mark, query]
     }
 
@@ -113,9 +186,19 @@ impl<'a> Draft<'a> {
             }
             put(header.name, &[&value]);
         }
-        self.vouch(put, hops);
-        for (name, change) in &self.changes {
-            if let Change::Add(value) | Change::Set(value) = change {
+        // What the operator sets goes before what the gateway says.
+        self.vouch(
+            &mut |name, parts| {
+                if !self.is_replaced(name, 0) {
+                    put(name, parts)
+                }
+            },
+            hops,
+        );
+        for (at, (name, change)) in self.changes.iter().enumerate() {
+            if let Change::Add(value) | Change::Set(value) = &**change
+                && !self.is_replaced(name, at + 1)
+            {
                 put(name, &[value.as_bytes()]);
             }
         }
@@ -135,28 +218,34 @@ impl<'a> Draft<'a> {
         if let Some(host) = self.req.header("host") {
             put("X-Forwarded-Host", &[host.as_bytes()]);
         }
-    }
-
-    /// How long the body is, as the client said.
-    fn length(&self) -> Option<&str> {
-        self.req.header("content-length").map(str::trim).filter(|_| self.body != Body::Chunked)
-    }
-
-    /// Whether a header of the backend's answer is passed on.
-    pub fn keeps(&self, name: &str) -> bool {
-        let is_replaced = |(of, change): &(String, Change)| of.eq_ignore_ascii_case(name) && !matches!(change, Change::Add(_));
-        !name.eq_ignore_ascii_case(REQUEST_ID) && !self.answers.iter().any(|changes| changes.iter().any(is_replaced))
-    }
-
-    /// Adds what the gateway has to say to the answer.
-    pub fn add_to(&self, headers: &mut HeaderList) {
-        self.id.put(headers);
-        for (name, change) in self.answers.iter().flat_map(|changes| changes.iter()) {
-            if let Change::Add(value) | Change::Set(value) = change {
-                // Both were judged when the middleware was read.
-                let _ = headers.insert(name.clone(), value.clone());
-            }
+        if let Some(shown) = self.shown() {
+            put("X-Gateon-Ja4", &[&ja4h(&shown)]);
         }
+    }
+}
+
+impl Draft<'_> {
+    /// What the client can be told by. Over TLS and HTTP/1.1 it is not
+    /// known whether that was agreed on, and nothing is said.
+    fn shown(&self) -> Option<Shown<'_>> {
+        let has = |name: &str| self.req.headers().iter().any(|h| h.name.eq_ignore_ascii_case(name));
+        let (version, protocol) = match (self.req.version(), self.is_tls) {
+            (Version::Http2, true) => (*b"20", *b"h2"),
+            (Version::Http3, _) => (*b"30", *b"h3"),
+            (_, true) => return None,
+            (Version::Http2, false) => (*b"20", *b"00"),
+            (Version::Http10, _) => (*b"10", *b"00"),
+            _ => (*b"11", *b"00"),
+        };
+        Some(Shown {
+            method: self.req.method().as_str(),
+            version,
+            has_cookie: has("cookie"),
+            has_referer: has("referer"),
+            has_language: has("accept-language"),
+            has_agent: has("user-agent"),
+            protocol,
+        })
     }
 }
 
@@ -178,8 +267,8 @@ impl Heading for Draft<'_> {
         // named its length in `Connection` would have it left out.
         if self.body == Body::Chunked {
             put("Transfer-Encoding", &[b"chunked"]);
-        } else if let Some(length) = self.length() {
-            put("Content-Length", &[length.as_bytes()]);
+        } else if let Some(length) = self.length {
+            put("Content-Length", &[length.to_string().as_bytes()]);
         }
         if let Some(protocol) = self.req.header("upgrade").filter(|_| self.is_upgrade) {
             put("Connection", &[b"Upgrade"]);
@@ -191,16 +280,21 @@ impl Heading for Draft<'_> {
     fn fields(&self, backend: &Backend) -> (String, Fields) {
         let mut fields = Fields::new();
         self.each(&mut |name, parts| fields.push(name, parts));
-        if let Some(length) = self.length() {
-            fields.push("content-length", &[length.as_bytes()]);
+        if let Some(length) = self.length {
+            fields.push("content-length", &[length.to_string().as_bytes()]);
         }
         // gRPC servers ask for this: it says that what comes after the body
         // gets through.
-        if self.req.header("te").is_some_and(|te| te.split(',').any(|one| one.trim().eq_ignore_ascii_case("trailers"))) {
+        if self.has_trailers {
             fields.push("te", &[b"trailers"]);
         }
         (self.path(backend).concat(), fields)
     }
+}
+
+/// Whether a change leaves nothing of what was there.
+fn is_final(change: &Change) -> bool {
+    !matches!(change, Change::Add(_))
 }
 
 fn asks_to_upgrade(connection: &str) -> bool {
@@ -272,7 +366,7 @@ mod tests {
         let (path, fields) = drafted(Method::Post, &headers, &vec![], |draft, backend| Ok(draft.fields(backend)))?;
         let all: Vec<_> = fields.iter().collect();
         let client = [("x-real-ip", "0.0.0.0"), ("x-forwarded-for", "0.0.0.0"), ("x-forwarded-proto", "http")];
-        let rest = [("x-forwarded-host", "a.example"), ("te", "trailers")];
+        let rest = [("x-forwarded-host", "a.example"), ("x-gateon-ja4", "po11nn0000_e3b0c44298fc"), ("te", "trailers")];
         assert_eq!((path.as_str(), all), ("/base/a%2Fb?q=1", [&[("x-env", "1")], &client[..], &rest[..]].concat()));
         Ok(())
     }

@@ -3,8 +3,9 @@
 
 //! What the gateway answers itself.
 
+use std::borrow::Cow;
+
 use kinetio_http::json::ToJson;
-use kinetio_http::stream::ResponseWriter;
 use kinetio_http::{HeaderList, Request, StatusCode};
 
 use super::first;
@@ -39,13 +40,6 @@ impl<'a> Id<'a> {
         // It is made of what a header can hold.
         let _ = headers.insert_fmt(REQUEST_ID, format_args!("{self}"));
     }
-
-    /// The headers of an answer that has no others.
-    pub fn headers(self) -> HeaderList {
-        let mut headers = HeaderList::new();
-        self.put(&mut headers);
-        headers
-    }
 }
 
 impl std::fmt::Display for Id<'_> {
@@ -57,38 +51,49 @@ impl std::fmt::Display for Id<'_> {
     }
 }
 
-/// Says something in the gateway's own words.
-pub async fn say(mut answer: ResponseWriter, id: Id<'_>, status: StatusCode, text: &'static str) {
-    let mut headers = id.headers();
-    for (name, value) in [("Content-Type", "text/plain; charset=utf-8"), ("X-Content-Type-Options", "nosniff")] {
-        let _ = headers.insert(name, value);
-    }
-    answer.send_sized_head(status, headers, text.len() as u64);
-    // Whoever has gone does not hear it.
-    if answer.write(text.as_bytes()).await.is_ok() {
-        answer.finish(None);
-    }
+/// An answer of the gateway's own.
+#[derive(Debug)]
+pub struct Said {
+    /// Its status.
+    pub status: StatusCode,
+    /// Its headers, without the request's name.
+    pub headers: HeaderList,
+    /// Its body.
+    pub body: Cow<'static, [u8]>,
 }
 
-/// Says nothing but how it is.
-pub fn silent(answer: ResponseWriter, id: Id<'_>, status: StatusCode) {
-    answer.respond(status, id.headers());
-}
+const NO_SNIFFING: (&str, &str) = ("X-Content-Type-Options", "nosniff");
 
-/// Refuses a request, in JSON that says why and what it is called.
-pub async fn refuse(mut answer: ResponseWriter, id: Id<'_>, status: StatusCode, why: &str) {
-    let mut headers = id.headers();
-    for (name, value) in [("Content-Type", "application/json; charset=utf-8"), ("X-Content-Type-Options", "nosniff")] {
-        let _ = headers.insert(name, value);
+impl Said {
+    /// Nothing but how it is.
+    pub fn nothing(status: StatusCode) -> Self {
+        Self { status, headers: HeaderList::new(), body: Cow::Borrowed(b"") }
     }
-    let mut body = Vec::with_capacity(128);
-    for (before, value) in [("{\"error\":", why), (",\"message\":", why), (",\"request_id\":", &id.to_string())] {
-        body.extend_from_slice(before.as_bytes());
-        value.write_json(&mut body);
+
+    /// Something in the gateway's own words.
+    pub fn text(status: StatusCode, text: &'static str) -> Self {
+        let body = Cow::Borrowed(text.as_bytes());
+        Self { body, ..Self::nothing(status) }
+            .with("Content-Type", "text/plain; charset=utf-8")
+            .with(NO_SNIFFING.0, NO_SNIFFING.1)
     }
-    body.extend_from_slice(b"}\n");
-    answer.send_sized_head(status, headers, body.len() as u64);
-    if answer.write(&body).await.is_ok() {
-        answer.finish(None);
+
+    /// A refusal, in JSON that says why and what the request is called.
+    pub fn json(status: StatusCode, id: Id<'_>, why: &str) -> Self {
+        let mut body = Vec::with_capacity(128);
+        for (before, value) in [("{\"error\":", why), (",\"message\":", why), (",\"request_id\":", &id.to_string())] {
+            body.extend_from_slice(before.as_bytes());
+            value.write_json(&mut body);
+        }
+        body.extend_from_slice(b"}\n");
+        Self { body: Cow::Owned(body), ..Self::nothing(status) }
+            .with("Content-Type", "application/json; charset=utf-8")
+            .with(NO_SNIFFING.0, NO_SNIFFING.1)
+    }
+
+    /// With a header. One that cannot be sent is left out.
+    pub fn with(mut self, name: &'static str, value: impl Into<Cow<'static, str>>) -> Self {
+        let _ = self.headers.insert(name, value.into());
+        self
     }
 }

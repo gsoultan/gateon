@@ -8,13 +8,13 @@ use std::time::Instant;
 
 use kinetio::time::timeout;
 use kinetio_http::HeaderList;
-use kinetio_http::stream::BodyReader;
 
 use super::{Body, Exchange, Forwarder, Sink, Trouble, add, both};
 use crate::data::multiplex;
 use crate::data::upstream::Aim;
 use crate::domain::forward;
 use crate::domain::target::Scheme;
+use crate::usecase::incoming::Incoming;
 use crate::usecase::plan::Pool;
 
 /// What a gRPC answer says of how the call went.
@@ -26,7 +26,7 @@ impl Forwarder {
         &self,
         pool: &Pool,
         one: &Exchange<'_>,
-        body: &mut BodyReader,
+        body: &mut Incoming,
         answer: &mut impl Sink,
     ) -> Result<Option<HeaderList>, Trouble> {
         let passing = one.passing;
@@ -72,21 +72,17 @@ impl Forwarder {
         &self,
         asked: &multiplex::Exchange,
         one: &Exchange<'_>,
-        body: &mut BodyReader,
+        body: &mut Incoming,
         answer: &mut impl Sink,
     ) -> (Result<bool, Trouble>, Option<HeaderList>) {
         let passing = one.passing;
         let mut trailers = None;
         let sending = async {
-            let (mut piece, mut seen) = (Vec::new(), 0u64);
+            let mut piece = Vec::new();
             if passing.body == Body::None {
                 return Ok(());
             }
-            while body.read(&mut piece).await.map_err(|_| Trouble::Left)? > 0 {
-                seen = seen.saturating_add(piece.len() as u64);
-                if seen > passing.most {
-                    return Err(Trouble::TooLarge);
-                }
+            while body.read(&mut piece).await? > 0 {
                 asked.write(&mut piece).await.map_err(Trouble::Lost)?;
             }
             asked.finish();
@@ -116,7 +112,7 @@ impl Forwarder {
         // went. A client gets it with a body, if an empty one, and looks for
         // that after the body.
         let is_all = asked.is_over() && !asked.read(&mut got).await.map_err(Trouble::Lost)?;
-        let (headers, late, length) = sorted(&all, is_all, answer);
+        let (headers, late, length) = sorted(&all, is_all);
         one.began.set(Some(Instant::now()));
         one.status.set(status.as_u16());
         let is_empty = status.is_bodyless() || one.passing.method == "HEAD";
@@ -125,7 +121,7 @@ impl Forwarder {
             return Ok(None);
         }
         self.pieces(asked, one, answer, got, length).await?;
-        Ok(asked.trailers().map(|trailers| sorted(&trailers, false, answer).0).or(late))
+        Ok(asked.trailers().map(|trailers| sorted(&trailers, false).0).or(late))
     }
 
     async fn pieces(
@@ -166,14 +162,14 @@ impl Forwarder {
 
 /// The headers that are passed on, those that follow the body, and the
 /// length the backend gives.
-fn sorted(all: &HeaderList, is_all: bool, answer: &impl Sink) -> (HeaderList, Option<HeaderList>, Option<u64>) {
+fn sorted(all: &HeaderList, is_all: bool) -> (HeaderList, Option<HeaderList>, Option<u64>) {
     let (mut headers, mut late, mut length) = (HeaderList::new(), None, None);
     for (name, value) in all.iter() {
         if name == "content-length" {
             length = value.parse().ok();
         } else if is_all && OUTCOME.contains(&name) {
             add(late.get_or_insert_with(HeaderList::new), name, value);
-        } else if !forward::is_hop(name, None) && answer.keeps(name) {
+        } else if !forward::is_hop(name, None) {
             add(&mut headers, name, value);
         }
     }

@@ -17,11 +17,12 @@ use super::backend_tls;
 use super::control::Control;
 use super::files::Files;
 use super::health::Check;
+use super::link::Link;
 use super::objects::Objects;
 use super::secure::Secured;
 use crate::domain::balance::{Backend, Balance};
 use crate::domain::fail::invalid;
-use crate::domain::policy::{Policy, Work};
+use crate::domain::policy::Work;
 use crate::domain::rule::{Asked, Rule};
 use crate::domain::target::{Scheme, Target};
 use crate::domain::{routing, service};
@@ -118,7 +119,7 @@ pub struct Way {
     /// Where it leads; none when there is no such service.
     pub pool: Option<Arc<Pool>>,
     /// What is done to its requests on the way, in this order.
-    pub chain: Vec<Policy>,
+    pub chain: Vec<Arc<Link>>,
     /// Why it cannot be served as it is written, if it cannot.
     pub broken: Option<String>,
 }
@@ -147,6 +148,8 @@ pub struct Plan {
     pub changes: u64,
     entries: HashMap<String, Served>,
     pools: HashMap<String, Arc<Pool>>,
+    /// The middlewares where they are, by route and by their own id.
+    links: HashMap<(String, String), Arc<Link>>,
     /// What is presented over TLS.
     pub secured: Secured,
     /// What could not be put in force, and why.
@@ -186,7 +189,7 @@ impl Plan {
         let mut ways = Vec::new();
         for route in routing::in_order(routes.values().map(AsRef::as_ref)) {
             match Rule::parse(&route.rule) {
-                Ok(rule) => ways.push((route, Arc::new(plan.way(route, rule, &middlewares)))),
+                Ok(rule) => ways.push((route, Arc::new(plan.way(route, rule, &middlewares, before)))),
                 Err(e) => plan.troubles.push(format!("route {:?} takes no requests: {}", route.id, e.message)),
             }
         }
@@ -212,17 +215,22 @@ impl Plan {
         plan
     }
 
-    fn way(&mut self, route: &v1::Route, rule: Rule, middlewares: &BTreeMap<String, Arc<v1::Middleware>>) -> Way {
+    fn way(&mut self, route: &v1::Route, rule: Rule, middlewares: &BTreeMap<String, Arc<v1::Middleware>>, before: &Self) -> Way {
         let (is_stream, mut broken) = (matches!(routing::protocol(route).as_str(), "tcp" | "udp"), None);
         let mut chain = Vec::with_capacity(route.middlewares.len());
         for id in &route.middlewares {
-            let read = middlewares.get(id).ok_or_else(|| invalid("there is none of that id")).and_then(|m| Policy::read(m));
+            let place = (route.id.clone(), id.clone());
+            let read = middlewares.get(id).ok_or_else(|| invalid("there is none of that id"));
+            let read = read.and_then(|m| Link::read(m, before.links.get(&place)));
             match read {
-                Ok(policy) if is_stream && !matches!(policy.work, Work::Addresses(_)) => {
+                Ok(link) if is_stream && !matches!(link.policy.work, Work::Addresses(_)) => {
                     broken =
                         Some(format!("its middleware {id:?} reads requests, and there are none: only ipfilter can be used here"));
                 }
-                Ok(policy) => chain.push(policy),
+                Ok(link) => {
+                    self.links.insert(place, link.clone());
+                    chain.push(link);
+                }
                 // One that guards the route is not left out: the route is.
                 Err(e) => broken = Some(format!("its middleware {id:?} cannot be used: {}", e.message)),
             }

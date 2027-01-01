@@ -1,0 +1,288 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! A request on its way through what its route has set up for it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use kinetio_http::{Request, StatusCode};
+
+use super::draft::Draft;
+use super::encoders::Reads;
+use super::outlet::After;
+use super::reply::Said;
+use crate::domain::policy::{
+    Change, Coding, Compress, Cors, Counted, Headers, Proto, Rate, Reroute, Transform, Work, for_anybody,
+};
+use crate::domain::rule::Asked;
+use crate::usecase::{Busy, Cache, Incoming, Link, Memory, Trouble, Who};
+
+/// The largest body that is held so that a request can be sent again.
+const REPEATED: u64 = 1024 * 1024;
+/// The largest body a text is replaced in.
+const CHANGED: u64 = 10 * 1024 * 1024;
+
+/// A request, and what it has passed.
+pub struct Passage<'a> {
+    /// The request as it came.
+    pub req: &'a Request<'a>,
+    /// As the backend will get it.
+    pub draft: Draft<'a>,
+    /// Its body.
+    pub body: Incoming,
+    /// What is to be done with the answer.
+    pub after: Vec<After<'a>>,
+    /// The places it takes until it is over.
+    pub busy: Vec<Busy<'a>>,
+    /// How often it is sent at most.
+    pub attempts: u32,
+    /// Where its answer is kept.
+    pub cache: Option<&'a Cache>,
+    /// Whether only those get through who show who they are.
+    pub is_guarded: bool,
+    /// Whether it is written down, and under which name.
+    pub log: Option<Option<&'a str>>,
+}
+
+fn seconds(wait: Duration) -> String {
+    (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1).to_string()
+}
+
+/// What a body that cannot be had is answered.
+pub fn no_body(trouble: &Trouble, draft: &Draft<'_>) -> Said {
+    match trouble {
+        Trouble::TooLarge => Said::json(StatusCode::PAYLOAD_TOO_LARGE, draft.id, "request body too large"),
+        // When the client is still there, it sent a body that is none.
+        _ => Said::nothing(StatusCode::BAD_REQUEST),
+    }
+}
+
+impl<'a> Passage<'a> {
+    /// A request that has passed nothing yet.
+    pub fn new(req: &'a Request<'a>, draft: Draft<'a>, body: Incoming) -> Self {
+        let (after, busy) = (Vec::new(), Vec::new());
+        Self { req, draft, body, after, busy, attempts: 1, cache: None, is_guarded: false, log: None }
+    }
+
+    /// Passes all of a route's middlewares.
+    ///
+    /// # Errors
+    /// What the request is answered when it does not get through.
+    pub async fn enter(&mut self, chain: &'a [Arc<Link>]) -> Result<(), Said> {
+        if !chain.iter().any(|link| matches!(link.policy.work, Work::Cors(_) | Work::GrpcWeb(_))) {
+            let header = |name: &str| super::first(self.req, name);
+            let asked = Asked { method: self.draft.method(), host: "", path: "", header: &header };
+            let ruling = header("origin").and_then(|origin| for_anybody(&origin.to_ascii_lowercase()).judge(&asked));
+            self.after.push(After::Anybody(ruling));
+        }
+        for link in chain {
+            self.pass(link).await?;
+        }
+        Ok(())
+    }
+
+    /// Passes a middleware.
+    ///
+    /// # Errors
+    /// What the request is answered when it does not get through.
+    async fn pass(&mut self, link: &'a Link) -> Result<(), Said> {
+        match &link.policy.work {
+            Work::Log(name) => self.log = Some(name.as_deref()),
+            // Every route is measured.
+            Work::Measure(_) | Work::RequestId => {}
+            Work::Path(reroute) => {
+                if reroute.is_told() {
+                    // The path is one of a request, and has nothing in it
+                    // that a header cannot have.
+                    self.draft.set("X-Replaced-Path", Change::Set(self.draft.path.sent.to_string()));
+                }
+                self.reroute(reroute)?;
+            }
+            Work::Rewrite(rewrite) => {
+                rewrite.path.as_ref().map_or(Ok(()), |path| self.reroute(path))?;
+                if let Some(query) = rewrite.query(self.draft.query()) {
+                    self.draft.requery(query);
+                }
+            }
+            Work::Headers(headers) => self.headers(headers),
+            Work::Shield(shield) => {
+                let all = shield.headers(self.draft.is_secure).into_iter().map(|(name, value)| (name, value.to_owned()));
+                self.after.push(After::Set(all.collect()));
+            }
+            Work::Proto(proto) => self.proto(*proto),
+            Work::Cors(cors) => cors.as_ref().map_or(Ok(()), |cors| self.cors(cors))?,
+            Work::GrpcWeb(cors) => {
+                self.cors(cors)?;
+                self.grpc_web();
+            }
+            Work::Errors(pages) => self.after.push(After::Pages(pages)),
+            Work::Transform(transform) => self.transform(transform).await?,
+            Work::Compress(compress) => self.compress(compress),
+            Work::Body(most) => self.limit(*most)?,
+            Work::Retry(attempts) => self.attempts = self.attempts.max(*attempts),
+            _ => return self.remembered(link),
+        }
+        Ok(())
+    }
+
+    /// Passes one that remembers the requests before.
+    fn remembered(&mut self, link: &'a Link) -> Result<(), Said> {
+        let client = Who::address(self.draft.client);
+        match (&link.policy.work, &link.memory) {
+            (Work::Addresses(addresses), _) if addresses.admits(self.draft.client) => {}
+            (Work::Addresses(_), _) => return Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n")),
+            (Work::Rate(Rate { is_shared: false, of: Counted::Address | Counted::Tenant, .. }), Memory::Rate(rate)) => {
+                rate.take(client).map_err(|wait| {
+                    let said = Said::json(StatusCode::TOO_MANY_REQUESTS, self.draft.id, "too many requests");
+                    said.with("Retry-After", seconds(wait))
+                })?;
+            }
+            (Work::InFlight(_), Memory::InFlight(places)) => match places.enter(client) {
+                Some(busy) => self.busy.push(busy),
+                None if places.is_per_client => {
+                    let why = "too many connections from this IP";
+                    return Err(Said::json(StatusCode::TOO_MANY_REQUESTS, self.draft.id, why));
+                }
+                None => return Err(Said::json(StatusCode::SERVICE_UNAVAILABLE, self.draft.id, "too many connections")),
+            },
+            (Work::Breaker(_), Memory::Breaker(breaker)) => {
+                let ticket = breaker.enter().map_err(|wait| {
+                    let why = "service unavailable (circuit open)";
+                    Said::json(StatusCode::SERVICE_UNAVAILABLE, self.draft.id, why).with("Retry-After", seconds(wait))
+                })?;
+                self.after.push(After::Breaker(ticket));
+            }
+            (Work::Cache(settings), Memory::Cache(cache)) if !settings.is_shared => self.cache = Some(cache),
+            // What guards a route is not passed by because it is not there
+            // yet.
+            _ => return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, super::NOT_AVAILABLE)),
+        }
+        Ok(())
+    }
+
+    fn reroute(&mut self, reroute: &Reroute) -> Result<(), Said> {
+        let refused = |_| Said::text(StatusCode::BAD_REQUEST, "Bad Request: ambiguous path\n");
+        reroute.apply(&self.draft.path.sent).map_or(Ok(()), |to| self.draft.reroute(&to)).map_err(refused)
+    }
+
+    fn headers(&mut self, headers: &'a Headers) {
+        self.draft.change(&headers.request);
+        self.after.push(After::Change(&headers.response));
+        if let Some(value) = headers.transport_security.as_ref().filter(|_| self.draft.is_secure || headers.is_forced) {
+            self.after.push(After::Set(vec![("Strict-Transport-Security", value.clone())]));
+        }
+    }
+
+    fn proto(&mut self, proto: Proto) {
+        let said = || super::first(self.req, "x-forwarded-proto").and_then(|all| all.split(',').next());
+        self.draft.is_secure = match proto {
+            Proto::Found => self.draft.is_secure,
+            Proto::Believed => said().map_or(self.draft.is_secure, |scheme| scheme.trim().eq_ignore_ascii_case("https")),
+            Proto::Https => true,
+            Proto::Http => false,
+        };
+    }
+
+    fn cors(&mut self, cors: &Cors) -> Result<(), Said> {
+        let header = |name: &str| super::first(self.req, name);
+        let ruling = cors.judge(&Asked { method: self.draft.method(), host: "", path: "", header: &header });
+        match ruling {
+            Some(ruling) if ruling.is_preflight => Err(ruling
+                .headers
+                .into_iter()
+                .fold(Said::nothing(StatusCode::NO_CONTENT), |said, (name, value)| said.with(name, value))),
+            ruling => {
+                let is_for_all = cors.origins.iter().any(|origin| origin == "*");
+                // Another client may have an origin, and gets another answer.
+                let varies = || if is_for_all { Vec::new() } else { vec![("Vary", "Origin".to_owned())] };
+                self.after.push(After::Cors(ruling.map_or_else(varies, |ruling| ruling.headers)));
+                Ok(())
+            }
+        }
+    }
+
+    fn grpc_web(&mut self) {
+        let kind = self.draft.header("content-type").unwrap_or_default().to_ascii_lowercase();
+        let Some(rest) = kind.strip_prefix("application/grpc-web") else { return };
+        let is_text = rest.starts_with("-text");
+        let format = rest.strip_prefix("-text").unwrap_or(rest).to_owned();
+        let wants_text = self.draft.header("accept").unwrap_or_default().to_ascii_lowercase().contains("grpc-web-text");
+        self.draft.set("Content-Type", Change::Set(format!("application/grpc{format}")));
+        self.draft.want_trailers();
+        if is_text {
+            self.body.decode_text();
+            self.draft.stream();
+        }
+        self.after.push(After::GrpcWeb(is_text || wants_text));
+    }
+
+    async fn transform(&mut self, transform: &'a Transform) -> Result<(), Said> {
+        if transform.response.is_some() {
+            // What is compressed could not be looked through.
+            self.draft.set("Accept-Encoding", Change::Remove);
+            self.after.push(After::Replace(transform));
+        }
+        let kind = self.draft.header("content-type").unwrap_or_default().to_ascii_lowercase();
+        let is_this = transform.of_type.as_ref().is_none_or(|of| kind.contains(of.as_str()));
+        let is_plain = self.draft.header("content-encoding").is_none();
+        let Some((search, with)) = transform.request.as_ref().filter(|_| is_this && is_plain) else { return Ok(()) };
+        if self.draft.body == crate::usecase::Body::None {
+            return Ok(());
+        }
+        let held = self.body.hold(CHANGED).await.map_err(|trouble| no_body(&trouble, &self.draft))?;
+        // One that is too large to look through is not passed on unseen.
+        let Some(held) = held else { return Err(no_body(&Trouble::TooLarge, &self.draft)) };
+        replace(held, search.as_bytes(), with.as_bytes());
+        let length = held.len();
+        self.draft.hold(length);
+        Ok(())
+    }
+
+    fn compress(&mut self, compress: &'a Compress) {
+        let accepted = super::first(self.req, "accept-encoding").unwrap_or_default();
+        self.after.push(After::Compress(compress, Reads::of(accepted)));
+        // The backend may do it itself, unless it is to be done one way.
+        if compress.coding != Coding::Any {
+            self.draft.set("Accept-Encoding", Change::Remove);
+        }
+    }
+
+    fn limit(&mut self, most: u64) -> Result<(), Said> {
+        if self.draft.length().is_some_and(|length| length > most) {
+            return Err(no_body(&Trouble::TooLarge, &self.draft));
+        }
+        self.body.limit(most);
+        Ok(())
+    }
+
+    /// Holds the body of a request that may be sent more than once, and says
+    /// how often it may.
+    ///
+    /// # Errors
+    /// What is answered when the body cannot be had.
+    pub async fn repeats(&mut self) -> Result<u32, Said> {
+        let may = ["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE"].contains(&self.draft.method());
+        if self.attempts < 2 || !may || self.draft.is_upgrade {
+            return Ok(1);
+        }
+        if self.draft.body == crate::usecase::Body::None {
+            return Ok(self.attempts);
+        }
+        match self.body.hold(REPEATED).await.map_err(|trouble| no_body(&trouble, &self.draft))?.map(|held| held.len()) {
+            Some(length) => {
+                self.draft.hold(length);
+                Ok(self.attempts)
+            }
+            None => Ok(1),
+        }
+    }
+}
+
+fn replace(text: &mut Vec<u8>, search: &[u8], with: &[u8]) {
+    let mut filter = super::filter::Filter::Replace { search: search.into(), with: with.into(), rest: Vec::new() };
+    let mut last = Vec::new();
+    filter.piece(text);
+    drop(filter.end(&mut last, &mut None));
+    text.append(&mut last);
+}

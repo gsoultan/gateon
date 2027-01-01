@@ -20,7 +20,7 @@ pub(crate) fn started(dir: &scratch::Dir) -> Result<Arc<Control>> {
     Control::open(env(dir.path())?)
 }
 
-pub(super) fn route(id: &str, service: &str, middlewares: &[&str]) -> v1::Route {
+pub(crate) fn route(id: &str, service: &str, middlewares: &[&str]) -> v1::Route {
     let middlewares = middlewares.iter().map(|m| (*m).to_owned()).collect();
     v1::Route {
         id: id.into(),
@@ -31,17 +31,17 @@ pub(super) fn route(id: &str, service: &str, middlewares: &[&str]) -> v1::Route 
     }
 }
 
-pub(super) fn service(id: &str, url: &str) -> v1::Service {
+pub(crate) fn service(id: &str, url: &str) -> v1::Service {
     let target = v1::Target { url: url.into(), weight: 1, ..v1::Target::default() };
     v1::Service { id: id.into(), weighted_targets: vec![target], ..v1::Service::default() }
 }
 
-pub(super) fn middleware(id: &str, kind: &str, config: &[(&str, &str)]) -> v1::Middleware {
+pub(crate) fn middleware(id: &str, kind: &str, config: &[(&str, &str)]) -> v1::Middleware {
     let config = config.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
     v1::Middleware { id: id.into(), r#type: kind.into(), config, ..v1::Middleware::default() }
 }
 
-pub(super) fn entrypoint(id: &str, address: &str) -> v1::EntryPoint {
+pub(crate) fn entrypoint(id: &str, address: &str) -> v1::EntryPoint {
     v1::EntryPoint { id: id.into(), address: address.into(), ..v1::EntryPoint::default() }
 }
 

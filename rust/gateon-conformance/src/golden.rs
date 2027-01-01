@@ -64,7 +64,9 @@ impl Records {
         }
         for (name, value) in &mut want {
             if let Some(got) = self.0.get(name) {
-                meant.spared.iter().for_each(|spared| spared.spare(name, value, got));
+                meant.spared.iter().for_each(|spared| {
+                    spared.spare(value, got);
+                });
             }
         }
         for (name, value) in &want {
@@ -91,39 +93,53 @@ pub struct Meant {
 }
 
 /// A header line the record has nearly everywhere.
-struct Spared {
-    line: String,
-    /// The records where it has to be: those whose names start with this.
-    except: Option<String>,
-}
+struct Spared(String);
 
 impl Spared {
     fn read(line: &str, change: &Value) -> Option<Self> {
         change.get("why").and_then(Value::as_str).filter(|why| !why.trim().is_empty())?;
-        let except = change.get("except").and_then(Value::as_str).map(str::to_owned);
-        Some(Self { line: line.to_owned(), except })
+        Some(Self(line.to_owned()))
     }
 
-    /// Takes it out of a record when the answer does not have it either.
-    fn spare(&self, name: &str, want: &mut Value, got: &Value) {
-        if self.except.as_ref().is_some_and(|start| name.starts_with(start.as_str())) {
-            return;
-        }
+    /// Takes it out of a record where the answer does not have it either, and
+    /// says how often.
+    fn spare(&self, want: &mut Value, got: &Value) -> usize {
         match (want, got) {
             (Value::Array(want), Value::Array(got)) => {
-                if !got.iter().any(|line| *line == *self.line) {
-                    want.retain(|line| *line != *self.line);
+                let before = want.len();
+                if !got.iter().any(|line| *line == *self.0) {
+                    want.retain(|line| *line != *self.0);
                 }
-                want.iter_mut().zip(got).for_each(|(want, got)| self.spare(name, want, got));
+                let gone = before - want.len();
+                gone + want.iter_mut().zip(got).map(|(want, got)| self.spare(want, got)).sum::<usize>()
             }
             (Value::Object(want), Value::Object(got)) => {
-                for (key, want) in want {
-                    if let Some(got) = got.get(key) {
-                        self.spare(name, want, got);
-                    }
+                let (mut gone, mut told) = (0, 0);
+                for (key, want) in &mut *want {
+                    let here = got.get(key).map_or(0, |got| self.spare(want, got));
+                    gone += here;
+                    told += if key == "backend" { here } else { 0 };
                 }
+                if let (true, Some(Value::Array(want)), Some(Value::Array(got))) =
+                    (told > 0, want.get_mut("headers"), got.get("headers"))
+                {
+                    want.iter_mut().for_each(|header| self.shorten(header, got));
+                }
+                gone
             }
-            _ => {}
+            _ => 0,
+        }
+    }
+
+    /// A backend that answers with what it was asked has a shorter answer
+    /// without the line: by its name and its value as a list of two.
+    fn shorten(&self, header: &mut Value, got: &[Value]) {
+        let length = header.as_str().and_then(|h| h.strip_prefix("Content-Length: ")).and_then(|n| n.parse::<usize>().ok());
+        let Some((length, (name, value))) = length.zip(self.0.split_once(": ")) else { return };
+        let line = json!([name, value]).to_string().len() + 1;
+        let shorter = json!(format!("Content-Length: {}", length.saturating_sub(line)));
+        if got.contains(&shorter) {
+            *header = shorter;
         }
     }
 }
@@ -208,6 +224,25 @@ mod tests {
     #[test]
     fn a_list_has_the_fields_of_all_its_elements() {
         assert_eq!(shape(&json!([{"a": 1}, {"b": [true]}, {"b": []}])), json!([{"a": "number", "b": ["bool"]}]));
+    }
+
+    #[test]
+    fn a_line_nobody_misses_is_no_part_of_what_is_echoed_either() {
+        let record = |lines: &[&str], length| {
+            let all = [&["Content-Length: ", length][..]].concat().concat();
+            json!({"backend": [{"headers": lines}], "headers": [all, "X: 1"]})
+        };
+        let mut want = record(&["A: bc", "Accept-Encoding: gzip"], "100");
+        let spared = Spared("Accept-Encoding: gzip".into());
+        // `["Accept-Encoding","gzip"],` is 27 long.
+        assert_eq!(spared.spare(&mut want, &record(&["A: bc"], "73")), 1);
+        assert_eq!(want, record(&["A: bc"], "73"));
+        assert_eq!(spared.spare(&mut want, &record(&["A: bc"], "72")), 0);
+        assert_eq!(want, record(&["A: bc"], "73"));
+        // Any other length is one that is wrong.
+        let mut want = record(&["Accept-Encoding: gzip"], "100");
+        assert_eq!(spared.spare(&mut want, &record(&[], "74")), 1);
+        assert_eq!(want, record(&[], "100"));
     }
 
     #[test]
