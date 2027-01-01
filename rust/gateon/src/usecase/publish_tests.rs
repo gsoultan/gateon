@@ -35,10 +35,14 @@ fn note() -> Note {
 
 /// A gateway with a listener and a token, whose Cloudflare is a stand-in.
 fn gateway(dir: &scratch::Dir, has_key: bool) -> Result<(Arc<Control>, Fake)> {
+    gateway_with(dir, has_key, Duration::from_secs(20))
+}
+
+fn gateway_with(dir: &scratch::Dir, has_key: bool, patience: Duration) -> Result<(Arc<Control>, Fake)> {
     started(dir)?;
     let mut env = env(dir.path())?;
     env.encryption_key = has_key.then(|| "fedcba9876543210fedcba9876543210".into());
-    env.publish_patience = Duration::from_secs(20);
+    env.publish_patience = patience;
     let (control, fake) = (Control::open(env)?, Fake::new()?);
     let resolver = Some(name_server(&["ada.ns.cloudflare.com"], "not what is asked")?);
     *control.services_at.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -565,5 +569,29 @@ fn a_certificate_is_read_before_it_is_kept() -> Result<()> {
     assert!(publish(&control, &asked)?.ok);
     let held = control.trust()?.all_managed(0, 10)?.0.into_iter().next().unwrap_or_default();
     assert_eq!((held.not_after - held.renew_after + 43_200) / 86_400, 2, "a short one is renewed with a third of it to go");
+    Ok(())
+}
+
+#[test]
+fn nobody_is_asked_to_sign_what_there_is_no_time_for() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let (control, fake) = gateway_with(&dir, true, Duration::ZERO)?;
+    let result = publish(&control, &asked())?;
+    assert!(!result.ok && result.error.contains("too long"), "{result:?}");
+    assert!(!fake.told().asked.iter().any(|(method, ..)| method == "POST"), "{:?}", fake.told().asked);
+    Ok(())
+}
+
+#[test]
+fn a_certificate_another_route_has_stays() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let (control, fake) = gateway(&dir, true)?;
+    control.save_object(super::object_tests::service("app", "http://10.0.0.7:80"), true)?;
+    let first = certified(&control, "r", "app.example.com", Source::CloudflareOriginCa)?;
+    control.save_object(v1::Route { id: "s".into(), ..first }, true)?;
+    let signed = fake.told().signed.clone();
+    certified(&control, "r", "new.example.com", Source::CloudflareOriginCa)?;
+    assert!(signed.keys().all(|id| fake.told().signed.contains_key(id)));
+    assert_eq!(control.trust()?.all_managed(0, 10)?.0.len(), 2);
     Ok(())
 }
