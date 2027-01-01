@@ -6,6 +6,7 @@
 //! What only the data plane can count is 0 until it counts it.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ use gateon_proto::v1;
 
 use super::control::Control;
 use crate::data::host::Usage;
+use crate::domain::balance::Backend;
 use crate::domain::certificate;
 
 /// How long what is known of the certificates is good for: they are files,
@@ -26,6 +28,29 @@ pub struct Aim {
     pub url: String,
     /// Whether it gets requests: until something is known against it.
     pub is_alive: bool,
+    /// The requests it has answered, for all routes together.
+    pub requests: u64,
+    /// Those of them it failed.
+    pub errors: u64,
+    /// How long it took for one of them, in microseconds.
+    pub micros: u64,
+    /// The requests it is working on.
+    pub open: u32,
+}
+
+impl Aim {
+    fn of(backend: &Backend) -> Self {
+        let read = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        let requests = read(&backend.requests);
+        Self {
+            url: backend.url.clone(),
+            is_alive: backend.is_up(),
+            requests,
+            errors: read(&backend.errors),
+            micros: read(&backend.micros).checked_div(requests).unwrap_or(0),
+            open: backend.open.load(Ordering::Relaxed),
+        }
+    }
 }
 
 /// When a certificate ends.
@@ -58,10 +83,10 @@ pub struct Measures {
 impl Control {
     /// The targets of every route that is not turned off.
     pub fn aims(&self) -> BTreeMap<String, Vec<Aim>> {
-        let objects = self.as_it_is();
+        let (objects, plan) = (self.as_it_is(), self.plan());
         let of = |route: &v1::Route| {
-            let service = objects.services.get(&route.service_id).filter(|_| !route.disabled)?;
-            Some(service.weighted_targets.iter().map(|t| Aim { url: t.url.clone(), is_alive: true }).collect())
+            let pool = plan.pool(&route.service_id).filter(|_| !route.disabled)?;
+            Some(pool.backends.iter().map(|backend| Aim::of(backend)).collect())
         };
         objects.routes.iter().map(|(id, route)| (id.clone(), of(route).unwrap_or_default())).collect()
     }

@@ -1,4 +1,8 @@
 {
+  "everywhere": {
+    "Accept-Encoding: gzip": {"why": "The Go client asked every backend for gzip and unpacked it again, which a client that did not ask for it paid for in time. A backend is asked for what the client asked for."},
+    "Vary: Origin": {"except": "cors", "why": "An answer that does not depend on the page that asks is the same for all of them, and caches may keep it as one. Only a route with CORS settings says otherwise."}
+  },
   "management": {
     "GET /v1/audit/archives/{filename} as admin": {"why": "An archive that is not there is not found, not a failure of the gateway.", "answer": {"body":{"error":"string","message":"string","request_id":"string"},"status":404,"type":"application/json"}},
     "GET /v1/audit/archives/{filename} as operator": {"why": "An archive that is not there is not found, not a failure of the gateway.", "answer": {"body":{"error":"string","message":"string","request_id":"string"},"status":404,"type":"application/json"}},
@@ -275,5 +279,39 @@
   },
   "sign-in": {
     "accounts: the last administrator deleted": {"why": "With the last administrator gone nobody could manage accounts again. The Go gateway deleted it; the Rust one refuses.", "answer": {"answer":{"body":{"error":"string","message":"string","request_id":"string"},"status":409,"type":"application/json"},"text":"{\"error\":\"this is the last administrator: make another account an administrator first\",\"message\":\"this is the last administrator: make another account an administrator first\",\"request_id\":\"<varies>\"}\n"}}
+  },
+  "wire": {
+    "90 headers": {"why": "kinetio-http reads 64 headers at most, which is more than browsers send. The request is refused and not cut.", "answer": {"answers":[431],"closed":true,"backend":[]}},
+    "CONNECT": {"why": "A gateway is no proxy for its clients: the method is refused as the request it is not, and no backend is tried.", "answer": {"answers":[400],"closed":true,"backend":[]}},
+    "HTTP/1.2": {"why": "There is no HTTP/1.2. What is not known is not guessed at.", "answer": {"answers":[505],"closed":true,"backend":[]}},
+    "a Host with a space": {"why": "The same refusal. The request ended where it said, so the connection can carry the next one.", "answer": {"answers":[400],"closed":false,"backend":[]}},
+    "a Host with credentials": {"why": "The same refusal. The request ended where it said, so the connection can carry the next one.", "answer": {"answers":[400],"closed":false,"backend":[]}},
+    "a blank line first": {"why": "RFC 9112 asks servers to skip an empty line before a request, since old clients send one after a body.", "answer": {"answers":[200],"closed":false,"backend":["GET /case/ HTTP/1.1"]}},
+    "a chunk longer than its size": {"why": "The body is broken, so where it ends is not known: the connection is closed, and the backend gets nothing whole.", "answer": {"answers":[],"closed":true,"backend":[]}},
+    "a chunk size that is not one": {"why": "The body is broken, so where it ends is not known: the connection is closed, and the backend gets nothing whole.", "answer": {"answers":[],"closed":true,"backend":[]}},
+    "a chunk size with a prefix": {"why": "The body is broken, so where it ends is not known: the connection is closed, and the backend gets nothing whole.", "answer": {"answers":[],"closed":true,"backend":[]}},
+    "a coding and a length": {"why": "Two answers to where the body ends are how requests are smuggled. The Go gateway served the request hidden behind it.", "answer": {"answers":[400],"closed":true,"backend":[]}},
+    "a coding in HTTP/1.0": {"why": "HTTP/1.0 has no transfer codings. RFC 9112 calls such a request faulty, and it may be an attempt to smuggle one.", "answer": {"answers":[400],"closed":true,"backend":[]}},
+    "a coding twice": {"why": "The same refusal under the usual number for a faulty request.", "answer": {"answers":[400],"closed":true,"backend":[]}},
+    "a folded header": {"why": "RFC 9112 lets a server refuse folded headers. Servers read them differently, which is how headers are hidden.", "answer": {"answers":[400],"closed":true,"backend":[]}},
+    "a fragment in the target": {"why": "A fragment is the client's own business and is never sent by a correct one.", "answer": {"answers":[400],"closed":false,"backend":[]}},
+    "a length and a coding": {"why": "Two answers to where the body ends are how requests are smuggled. The Go gateway served the request hidden behind it.", "answer": {"answers":[400],"closed":true,"backend":[]}},
+    "a length past 64 bits": {"why": "The same refusal. A body that long is too large, and the number says so.", "answer": {"answers":[413],"closed":true,"backend":[]}},
+    "a lower-case method": {"why": "Methods are case-sensitive, and there is no `get`. Rules on methods cannot be passed by spelling one otherwise.", "answer": {"answers":[501],"closed":true,"backend":[]}},
+    "a promise to wait for permission": {"why": "The body was there already, so nobody was waiting for the permission to send it.", "answer": {"answers":[200],"closed":true,"backend":["POST /case/ HTTP/1.1"]}},
+    "an invalid escape": {"why": "The same refusal. The request ended where it said, so the connection can carry the next one.", "answer": {"answers":[400],"closed":false,"backend":[]}},
+    "bare line feeds": {"why": "A line ends with CR LF. Servers that take less disagree about where a request ends.", "answer": {"answers":[],"closed":false,"backend":[]}},
+    "chunks with bare line feeds": {"why": "A line ends with CR LF. Servers that take less disagree about where a body ends.", "answer": {"answers":[],"closed":false,"backend":[]}},
+    "raw UTF-8 in the target": {"why": "A target is ASCII; what else there is has to be escaped. Rewriting it would let the rules see another path than the client sent.", "answer": {"answers":[400],"closed":true,"backend":[]}}
+  },
+  "proxy": {
+    "route: GET /admin;x=1": {"why": "Java's servers serve `/admin;x=1` as `/admin`, so the route of `/admin` has it, with everything that guards it.", "answer": {"status":200,"route":"admin","line":"GET /admin;x=1 HTTP/1.1"}},
+    "route: GET /healthz": {"why": "The policy has no nonce, since the answer has no script it could be for.", "answer": {"status":200,"headers":["Content-Length: 2","Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.basemaps.cartocdn.com; connect-src 'self' wss: https:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';","Content-Type: text/plain; charset=utf-8","Date: <varies>","Permissions-Policy: geolocation=(), microphone=(), camera=()","Referrer-Policy: strict-origin-when-cross-origin","X-Content-Type-Options: nosniff","X-Frame-Options: SAMEORIGIN","X-Xss-Protection: 0"],"body":"ok"}},
+    "route: GET /readyz": {"why": "The policy has no nonce, since the answer has no script it could be for.", "answer": {"status":200,"headers":["Content-Length: 5","Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.basemaps.cartocdn.com; connect-src 'self' wss: https:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';","Content-Type: text/plain; charset=utf-8","Date: <varies>","Permissions-Policy: geolocation=(), microphone=(), camera=()","Referrer-Policy: strict-origin-when-cross-origin","X-Content-Type-Options: nosniff","X-Frame-Options: SAMEORIGIN","X-Xss-Protection: 0"],"body":"ready"}},
+    "tls: a request": {"why": "X-Gateon-Ja4 needs the client's own TLS greeting, which kinetio-http does not show yet.", "answer": {"status":200,"headers":["Content-Length: 387","Content-Type: application/json","Date: <varies>","X-Origin: app","X-Request-Id: <varies>"],"backend":[{"line":"GET /x HTTP/1.1","headers":["Host: 127.0.0.1:<app>","User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36","X-Forwarded-For: 11.187.147.123, 11.187.147.123","X-Forwarded-Host: 127.0.0.1:<secure>","X-Forwarded-Proto: https","X-Forwarded-Ssl: on","X-Real-Ip: 11.187.147.123"]}]}},
+    "tls: a write on the plaintext port": {"why": "The gateway's own words always come with X-Content-Type-Options.", "answer": {"status":403,"headers":["Content-Length: 14","Content-Type: text/plain; charset=utf-8","Date: <varies>","X-Content-Type-Options: nosniff","X-Request-Id: <varies>"],"body":"HTTPS required","backend":[]}},
+    "tls: another host name": {"why": "X-Gateon-Ja4 needs the client's own TLS greeting, which kinetio-http does not show yet.", "answer": {"status":200,"headers":["Content-Length: 382","Content-Type: application/json","Date: <varies>","X-Origin: app","X-Request-Id: <varies>"],"backend":[{"line":"GET /x HTTP/1.1","headers":["Host: 127.0.0.1:<app>","User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36","X-Forwarded-For: 11.99.178.202, 11.99.178.202","X-Forwarded-Host: other.example","X-Forwarded-Proto: https","X-Forwarded-Ssl: on","X-Real-Ip: 11.99.178.202"]}]}},
+    "tls: plaintext on the TLS port": {"why": "kinetio-http closes a connection that does not speak TLS, and cannot be told to say why yet.", "answer": "closed without an answer"},
+    "tls: the plaintext port beside it": {"why": "The gateway's own words always come with X-Content-Type-Options.", "answer": {"status":403,"headers":["Content-Length: 14","Content-Type: text/plain; charset=utf-8","Date: <varies>","X-Content-Type-Options: nosniff","X-Request-Id: <varies>"],"body":"HTTPS required","backend":[]}}
   }
 }

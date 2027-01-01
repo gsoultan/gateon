@@ -7,6 +7,7 @@
 pub mod advice;
 pub mod antivirus;
 pub mod audit;
+pub mod balance;
 pub mod boundary;
 pub mod bounded;
 pub mod budget;
@@ -15,6 +16,7 @@ pub mod certificate;
 pub mod cron;
 pub mod entrypoint;
 pub mod fail;
+pub mod forward;
 pub mod gate;
 pub mod geofence;
 pub mod lockout;
@@ -23,6 +25,7 @@ pub mod managed;
 pub mod network;
 pub mod objects;
 pub mod password;
+pub mod path;
 // The data plane works from what is read here.
 #[expect(dead_code, reason = "the data plane comes next")]
 pub mod policy;
@@ -40,6 +43,7 @@ pub mod service;
 pub mod settings;
 pub mod source;
 pub mod target;
+pub mod times;
 pub mod token;
 pub mod totp;
 pub mod trace;

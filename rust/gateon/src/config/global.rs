@@ -6,6 +6,7 @@
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use beerus::{Error, Result};
@@ -24,6 +25,7 @@ pub struct Globals {
     path: PathBuf,
     vault: Vault,
     state: RwLock<State>,
+    changes: AtomicU64,
 }
 
 #[derive(Clone, Debug)]
@@ -64,7 +66,8 @@ impl Globals {
             // Everyone knows the one it was shipped with.
             pow.secret = HEXLOWER.encode(&secret::random::<32>()?);
         }
-        Ok(Self { path: path.to_owned(), vault, state: RwLock::new(State { config: Arc::new(config), references, is_saved }) })
+        let state = RwLock::new(State { config: Arc::new(config), references, is_saved });
+        Ok(Self { path: path.to_owned(), vault, state, changes: AtomicU64::new(0) })
     }
 
     fn read(&self) -> State {
@@ -106,7 +109,14 @@ impl Globals {
         let text = gateon_proto::json::encode_file(&written).map_err(Error::internal)?;
         write_whole(&self.path, &text)?;
         *state = State { config: Arc::new(config), references, is_saved: true };
+        self.changes.fetch_add(1, Ordering::Release);
         Ok(())
+    }
+
+    /// How often they have changed. Read before the settings, it is never
+    /// newer than they are.
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
     }
 
     /// The settings as somebody who may change them sees them, or somebody

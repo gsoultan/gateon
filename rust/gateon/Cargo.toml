@@ -41,13 +41,14 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 
 # The machine, and the time where it is.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
-nix = { version = "0.32", default-features = false, features = ["net", "fs", "hostname"] }
+nix = { version = "0.32", default-features = false, features = ["net", "fs", "hostname", "socket"] }
 
 # Routing.
 # Rules are the operator's own expressions; this matches in linear time.
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 
 [dev-dependencies]
+kinetio-http-core = "0.2.7"
 serde_json = "1"
 
 [lints]

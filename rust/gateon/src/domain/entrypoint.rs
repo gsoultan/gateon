@@ -21,7 +21,15 @@ const RESERVED: &str = "management";
 /// # Errors
 /// When it is not one.
 pub fn address(entrypoint: &EntryPoint) -> Result<(&str, u16)> {
-    let text = entrypoint.address.trim();
+    place(&entrypoint.address)
+}
+
+/// As [`address`], of the address alone.
+///
+/// # Errors
+/// When it is not one.
+pub fn place(text: &str) -> Result<(&str, u16)> {
+    let text = text.trim();
     if text.is_empty() {
         return Err(invalid("missing address"));
     }
@@ -52,7 +60,8 @@ pub fn settle(entrypoint: &mut EntryPoint) -> Result<()> {
         }
     }
     if entrypoint.protocols.is_empty() {
-        entrypoint.protocols.push(Protocol::TcpProto);
+        // Files from before there could be two have the one.
+        entrypoint.protocols.push(entrypoint.protocol);
     }
     let is_http = matches!(port, 80 | 443 | 8080 | 8443) || entrypoint.tls.as_ref().is_some_and(|tls| tls.enabled);
     let (has_tcp, has_udp) = (has(entrypoint, Protocol::TcpProto), has(entrypoint, Protocol::UdpProto));

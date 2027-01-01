@@ -343,7 +343,7 @@ conformance:
 ##              passes and never leaves. Where the two gateways differ on
 ##              purpose, surface/differences.json says what the Rust one
 ##              answers and why, and an entry that is no longer true fails.
-RUST_SUITES := sign-in management
+RUST_SUITES := sign-in management proxy wire
 conformance-rust:
 	cd rust && cargo build --locked --release -p gateon
 	GATEON_CONFORMANCE_BINARY=$(CURDIR)/rust/target/release/gateon ./scripts/conformance.sh \

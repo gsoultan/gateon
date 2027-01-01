@@ -34,7 +34,7 @@ const POLICY_VIOLATION: u16 = 1008;
 /// Binds it.
 pub fn bind(api: &mut Api) {
     let control = api.control.clone();
-    let longest = control.env().longest_stream;
+    let longest = control.env().traffic.longest_stream;
     api.rest.handle_stream(
         "GET /v1/logs",
         async move |ctx: Ctx, req: &Request<'_>, body: BodyReader, response: ResponseWriter| {
@@ -143,7 +143,7 @@ mod tests {
         gated(
             |env| {
                 home(env);
-                env.longest_stream = Some(Duration::from_millis(300));
+                env.traffic.longest_stream = Some(Duration::from_millis(300));
             },
             |addr| {
                 kinetio::block_on(async {

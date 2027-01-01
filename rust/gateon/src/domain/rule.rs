@@ -42,6 +42,11 @@ pub struct Asked<'a> {
     pub header: &'a dyn Fn(&str) -> Option<&'a str>,
 }
 
+/// Whether a path is `prefix` or below it. `/apiary` is not below `/api`.
+fn is_below(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || prefix.ends_with('/'))
+}
+
 /// A rule that has been read.
 #[derive(Clone, Debug)]
 pub struct Rule(Node);
@@ -119,7 +124,7 @@ impl Node {
             Self::Host(host) => is_host(host, asked.host),
             Self::HostRegexp(regex) => regex.is_match(asked.host),
             Self::Path(path) => asked.path == path,
-            Self::PathPrefix(prefix) => asked.path.starts_with(prefix.as_str()),
+            Self::PathPrefix(prefix) => is_below(asked.path, prefix),
             Self::PathRegex(regex) => regex.is_match(asked.path),
             Self::Methods(methods) => {
                 methods.iter().any(|m| m == asked.method)
@@ -159,15 +164,19 @@ impl Node {
 /// Whether `host` is `wanted`, which may start with `*.`. A trailing dot and
 /// the brackets of an IPv6 address are spelling.
 pub fn is_host(wanted: &str, host: &str) -> bool {
-    let bare = |h: &str| -> String {
+    fn bare(h: &str) -> &str {
         let h = h.strip_suffix('.').unwrap_or(h);
-        h.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(h).to_ascii_lowercase()
-    };
+        h.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(h)
+    }
     let (wanted, host) = (bare(wanted), bare(host));
+    let ends_with = |suffix: &str| {
+        let end = host.len().checked_sub(suffix.len()).filter(|before| *before > 0);
+        end.and_then(|at| host.as_bytes().get(at..)).is_some_and(|end| end.eq_ignore_ascii_case(suffix.as_bytes()))
+    };
     match wanted.strip_prefix('*') {
         Some("") => true,
-        Some(suffix) if suffix.starts_with('.') => host.len() > suffix.len() && host.ends_with(suffix),
-        _ => wanted == host,
+        Some(suffix) if suffix.starts_with('.') => ends_with(suffix),
+        _ => wanted.eq_ignore_ascii_case(host),
     }
 }
 
@@ -482,6 +491,9 @@ mod tests {
         let preflight = |method| vec![("Access-Control-Request-Method", method)];
         for (rule, method, url, headers, is_taken) in [
             ("PathPrefix(`/`)", "GET", ("a", "/x"), vec![], true),
+            ("PathPrefix(`/api`)", "GET", ("a", "/apiary"), vec![], false),
+            ("PathPrefix(`/api`)", "GET", ("a", "/api"), vec![], true),
+            ("PathPrefix(`/api/`)", "GET", ("a", "/api/x"), vec![], true),
             ("Host(`*`)", "GET", ("a", "/"), vec![], true),
             ("Host(`*.example.com`)", "GET", ("API.example.com.", "/"), vec![], true),
             ("Host(`*.example.com`)", "GET", ("example.com", "/"), vec![], false),

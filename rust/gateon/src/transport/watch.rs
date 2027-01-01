@@ -33,7 +33,7 @@ pub fn bind<S: Send + 'static>(
     next: impl Fn(&Control, &mut S) -> Vec<String> + Send + Sync + 'static,
 ) {
     let (control, next) = (api.control.clone(), Arc::new(next));
-    let longest = control.env().longest_stream;
+    let longest = control.env().traffic.longest_stream;
     api.rest.handle_stream(path, async move |ctx: Ctx, req: &Request<'_>, _: BodyReader, response: ResponseWriter| {
         let allowed = Caller::in_ctx(&ctx).and_then(|c| may(&control, c.signed_in()?, action, resource));
         if let Err(e) = allowed {

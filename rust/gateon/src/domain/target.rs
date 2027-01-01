@@ -97,6 +97,12 @@ pub struct Target {
 }
 
 impl Target {
+    /// The host, and the port when it is not the scheme's own.
+    pub fn authority(&self) -> String {
+        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
+        if self.scheme.port() == Some(self.port) { host } else { format!("{host}:{}", self.port) }
+    }
+
     /// Reads a target: `scheme://host[:port][/base]`, or `host:port` for a
     /// service of `usual`.
     ///

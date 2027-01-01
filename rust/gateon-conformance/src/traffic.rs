@@ -47,7 +47,7 @@ impl Names {
                 // The time left of a minute depends on how fast the test is.
                 let counting = name.eq_ignore_ascii_case("Retry-After") && value.parse().is_ok_and(|s: u32| s > 1);
                 let varies = counting || VARIES.iter().any(|v| v.eq_ignore_ascii_case(name)) && !value.starts_with("client-");
-                format!("{name}: {}", if varies { "<varies>".to_owned() } else { self.apply(value) })
+                format!("{}: {}", usual(name), if varies { "<varies>".to_owned() } else { self.apply(value) })
             })
             .collect();
         // Their order on the wire is the map's in one language and the
@@ -102,6 +102,21 @@ impl Names {
         }
         Ok((response, out))
     }
+}
+
+/// A header's name as it is usually written: its case means nothing, and
+/// each gateway has its own habit.
+fn usual(name: &str) -> String {
+    let word = |word: &str| {
+        let mut letters = word.chars();
+        letters
+            .next()
+            .map(|first| first.to_ascii_uppercase())
+            .into_iter()
+            .chain(letters.map(|c| c.to_ascii_lowercase()))
+            .collect()
+    };
+    name.split('-').map(word).collect::<Vec<String>>().join("-")
 }
 
 /// An address of its own for a case, always the same one, so that what the

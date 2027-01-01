@@ -234,6 +234,11 @@ impl Accounts {
         }
     }
 
+    /// Whether `token` is a session of the dashboard, current or not.
+    pub fn is_session(&self, token: &str) -> bool {
+        self.keys().signer.read_session(token).is_some()
+    }
+
     /// Whether a session [`Accounts::peek`] could not vouch for is current.
     ///
     /// # Errors

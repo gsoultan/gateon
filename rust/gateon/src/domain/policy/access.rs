@@ -3,6 +3,8 @@
 
 //! Who may reach a route.
 
+use std::net::IpAddr;
+
 use beerus::Result;
 
 use super::super::fail::invalid;
@@ -424,6 +426,14 @@ pub struct Addresses {
     pub allow: Vec<Network>,
     /// Never these.
     pub deny: Vec<Network>,
+}
+
+impl Addresses {
+    /// Whether a client may come in.
+    pub fn admits(&self, ip: IpAddr) -> bool {
+        let is_in = |list: &[Network]| list.iter().any(|network| network.contains(ip));
+        !is_in(&self.deny) && (self.allow.is_empty() || is_in(&self.allow))
+    }
 }
 
 pub fn addresses(f: &Fields<'_>, needs: &mut Needs) -> Result<Addresses> {

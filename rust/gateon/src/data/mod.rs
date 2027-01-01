@@ -23,6 +23,7 @@ pub mod remote;
 mod rules;
 mod tokens;
 mod trust;
+pub mod upstream;
 mod users;
 
 pub use archive::Archive;

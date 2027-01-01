@@ -540,6 +540,7 @@ dependencies = [
  "jiff",
  "kinetio",
  "kinetio-http",
+ "kinetio-http-core",
  "kinetio-http-tls",
  "nix",
  "pasetors",

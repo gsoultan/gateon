@@ -271,7 +271,7 @@ fn nobody_watches_longer_than_they_may() -> Result<()> {
     gated(
         |env| {
             home(env);
-            env.longest_stream = Some(Duration::from_millis(300));
+            env.traffic.longest_stream = Some(Duration::from_millis(300));
         },
         |addr| {
             let mut watching = TcpStream::connect(addr)?;

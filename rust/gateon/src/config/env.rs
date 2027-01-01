@@ -42,8 +42,8 @@ pub struct Env {
     pub path: OsString,
     /// Whether `ENV` says that this is production.
     pub is_production: bool,
-    /// How long an answer that goes on may, unless it may for ever.
-    pub longest_stream: Option<Duration>,
+    /// How long and how much traffic may hold.
+    pub traffic: TrafficEnv,
     /// How long publishing an app may take before it is given up.
     pub publish_patience: Duration,
     /// What it says of newer releases.
@@ -96,6 +96,33 @@ impl Files {
     }
 }
 
+/// The environment's limits on the traffic.
+#[derive(Clone, Copy, Debug)]
+pub struct TrafficEnv {
+    /// How long an answer that goes on may, unless it may for ever.
+    pub longest_stream: Option<Duration>,
+    /// How long nothing may move in an answer that is passed on.
+    pub quiet_stream: Option<Duration>,
+    /// How long neither side of a connection that is no HTTP may say
+    /// anything.
+    pub quiet_relay: Option<Duration>,
+    /// The most connections one client may have at an entrypoint.
+    pub most_of_one: Option<usize>,
+}
+
+impl TrafficEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let bound = |name: &str, usual: Duration| bound(name, text(name)?, usual);
+        let each = "GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR";
+        Ok(Self {
+            longest_stream: bound("GATEON_STREAM_MAX_LIFETIME", LONGEST_STREAM)?,
+            quiet_stream: bound("GATEON_STREAM_IDLE_TIMEOUT", QUIET_STREAM)?,
+            quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
+            most_of_one: text(each)?.map(|most| count(each, &most)).transpose()?,
+        })
+    }
+}
+
 /// The environment's word on the management listener, which goes before the
 /// configuration's.
 #[derive(Clone, Debug, Default)]
@@ -119,6 +146,9 @@ pub struct ManagementEnv {
 const LEAST_SECRET: usize = 16;
 /// How long a stream may last when nobody says.
 const LONGEST_STREAM: Duration = Duration::from_secs(4 * 60 * 60);
+/// How long a connection that is no HTTP is kept when nobody says anything.
+const QUIET_RELAY: Duration = Duration::from_secs(60 * 60);
+const QUIET_STREAM: Duration = Duration::from_secs(5 * 60);
 
 impl Env {
     /// Reads the process's own environment.
@@ -167,7 +197,7 @@ impl Env {
             loopback_probes: is_on("GATEON_ALLOW_LOOPBACK_PROBE")?,
             path: var("PATH").unwrap_or_else(|| "/usr/sbin:/usr/bin:/sbin:/bin".into()),
             is_production: text("ENV")?.is_some_and(|env| env == "production"),
-            longest_stream: longest(text("GATEON_STREAM_MAX_LIFETIME")?)?,
+            traffic: TrafficEnv::from(&text)?,
             publish_patience: patience(text("GATEON_PUBLISH_TIMEOUT")?)?,
             updates: UpdatesEnv::from(&text, &UpdatesEnv::is_there)?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
@@ -178,8 +208,7 @@ impl Env {
             encryption_key: secret("GATEON_ENCRYPTION_KEY")?,
             sign_ins_per_minute: u32::try_from(number("GATEON_AUTH_ATTEMPTS_PER_MINUTE", 10)?).unwrap_or(10),
             password_checks: number("GATEON_AUTH_HASH_CONCURRENCY", (cores() / 2).clamp(1, 4))?,
-            // The dashboard is a few people: the cores are for the traffic.
-            workers: number("GATEON_MANAGEMENT_WORKERS", cores().min(2))?,
+            workers: number("GATEON_WORKERS", cores())?,
         })
     }
 }
@@ -204,15 +233,14 @@ fn patience(text: Option<String>) -> Result<Duration> {
     duration(&text).filter(|patience| !patience.is_zero()).ok_or_else(refused)
 }
 
-/// How long a stream may last: `0` is without an end.
-fn longest(text: Option<String>) -> Result<Option<Duration>> {
-    let Some(text) = text else { return Ok(Some(LONGEST_STREAM)) };
+/// A bound on streams: `0` is none.
+fn bound(name: &str, text: Option<String>, usual: Duration) -> Result<Option<Duration>> {
+    let Some(text) = text else { return Ok(Some(usual)) };
     if text == "0" {
         return Ok(None);
     }
-    let longest = duration(&text)
-        .ok_or_else(|| invalid(format!("GATEON_STREAM_MAX_LIFETIME must be a time such as 4h, or 0, not {text:?}")))?;
-    Ok(Some(longest).filter(|longest| !longest.is_zero()))
+    let bound = duration(&text).ok_or_else(|| invalid(format!("{name} must be a time such as 4h, or 0, not {text:?}")))?;
+    Ok(Some(bound).filter(|bound| !bound.is_zero()))
 }
 
 fn list(text: Option<String>) -> Vec<String> {
@@ -271,7 +299,7 @@ mod tests {
             [(None, Some(LONGEST_STREAM)), (Some("90m"), Some(Duration::from_secs(5400))), (Some("0"), None), (Some("0s"), None)]
         {
             let set: Vec<_> = said.map(|said| ("GATEON_STREAM_MAX_LIFETIME", said)).into_iter().collect();
-            assert_eq!(env(&set, &[])?.longest_stream, expected);
+            assert_eq!(env(&set, &[])?.traffic.longest_stream, expected);
         }
         Ok(())
     }

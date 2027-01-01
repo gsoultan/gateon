@@ -14,7 +14,7 @@ use super::first_run_tests::env;
 use crate::domain::withheld::{PLACEHOLDER, mask};
 use crate::scratch;
 
-pub(super) fn started(dir: &scratch::Dir) -> Result<Arc<Control>> {
+pub(crate) fn started(dir: &scratch::Dir) -> Result<Arc<Control>> {
     let key = "0123456789abcdef0123456789abcdef";
     fs::write(dir.path().join("global.json"), format!(r#"{{"auth": {{"paseto_secret": "{key}"}}}}"#))?;
     Control::open(env(dir.path())?)

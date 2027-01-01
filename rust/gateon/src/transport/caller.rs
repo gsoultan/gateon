@@ -15,6 +15,9 @@ use crate::domain::token::{SESSION, Session};
 use crate::domain::{fail, network, role};
 use crate::usecase::Control;
 
+/// The names its cookie has.
+pub const SESSIONS: [&str; 2] = [PLAIN, HOST];
+
 const PLAIN: &str = "gateon_session";
 /// A browser takes this name only over HTTPS and only for this host, so a
 /// neighbour on another subdomain cannot plant one.

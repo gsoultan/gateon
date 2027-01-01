@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use beerus::{Code, Error, Result};
+use beerus::{Code, Error, Level, Result};
 use gateon_proto::v1;
 
 use super::accounts::Accounts;
@@ -68,6 +68,8 @@ pub struct Control {
     pub(super) canaries: super::canary::Canaries,
     /// Who puts findings in words.
     pub(super) assistant: super::assistant::Assistant,
+    pub(super) plans: super::plan::Plans,
+    pub(super) listened: super::doors::Listened,
     /// Whether a large file is being received: one at a time, or they could
     /// fill the disk.
     pub receiving: AtomicBool,
@@ -122,12 +124,17 @@ impl Control {
             journal: super::journal::Journal::default(),
             canaries: super::canary::Canaries::default(),
             assistant: super::assistant::Assistant::default(),
+            plans: super::plan::Plans::default(),
+            listened: super::doors::Listened::default(),
             receiving: AtomicBool::new(false),
         };
         let config = control.globals.get();
         let has_key = config.auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());
         if control.globals.is_saved() && has_key {
             control.reopen();
+        } else {
+            // The traffic does not wait for somebody to set up the dashboard.
+            control.tell_left_out(&control.objects.load_files(&control.env)?);
         }
         if control.is_setup_required() {
             let token = Token::issue(control.env.setup_token.as_deref(), &control.env.data_dir)?;
@@ -154,9 +161,13 @@ impl Control {
         self.stand(opened.unwrap_or_else(|e| Standing::Down(e.message)));
     }
 
+    fn tell_left_out(&self, left_out: &[String]) {
+        left_out.iter().for_each(|why| self.log(Level::Error, "a configured object is left out", &[("why", why)]));
+    }
+
     /// What there is once `db` is open.
     pub(super) fn stand_in(&self, db: Db, session_key: &str) -> Result<Standing> {
-        self.objects.load(&Records::new(db.clone()), &self.env)?;
+        self.tell_left_out(&self.objects.load(&Records::new(db.clone()), &self.env)?);
         Ok(Standing::Open(Arc::new(Accounts::new(db.clone(), session_key, self.env.password_checks)?), db))
     }
 
@@ -193,6 +204,16 @@ impl Control {
         self.database().map(Records::new)
     }
 
+    /// Whether `token` is one the management API would take: then it is for
+    /// nobody else.
+    pub fn is_credential(&self, token: &str) -> bool {
+        let is_session = || match &*self.standing.read().unwrap_or_else(PoisonError::into_inner) {
+            Standing::Open(accounts, _) => accounts.is_session(token),
+            _ => false,
+        };
+        super::tokens::is_api_token(token) || (token.starts_with("v4.") && is_session())
+    }
+
     /// The database, when it can be reached.
     pub(super) fn database(&self) -> Result<Db> {
         self.accounts()?;
@@ -226,7 +247,13 @@ impl Control {
     /// Those of `work`.
     pub async fn run<T: Send + 'static>(self: &Arc<Self>, work: impl FnOnce(&Self) -> Result<T> + Send + 'static) -> Result<T> {
         let control = self.clone();
-        kinetio::spawn_blocking(move || work(&control)).await
+        let done = move || {
+            let done = work(&control);
+            // Here and not on a core that has traffic to serve.
+            control.plan();
+            done
+        };
+        kinetio::spawn_blocking(done).await
     }
 
     /// Whose session `token` is.

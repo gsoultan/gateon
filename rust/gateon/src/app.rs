@@ -14,8 +14,9 @@ use kinetio::time::timeout;
 use kinetio_http::Config;
 
 use crate::config::{Env, Management};
-use crate::transport;
-use crate::usecase::Control;
+use crate::listening::{Limit, Listening, Sweeper};
+use crate::transport::{self, Traffic};
+use crate::usecase::{Control, Door, Health};
 
 /// A body that no operation streams is read by the gate, under a limit of its
 /// own; what arrives here has none.
@@ -53,6 +54,7 @@ pub fn run() -> Result<()> {
         ))
     })?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
+    let doors: Vec<(Door, Limit)> = control.doors().into_iter().map(|door| limited(&control, door)).collect();
     beerus::serve(workers, |core| {
         let log = control.logger();
         let app = App::new("gateon").logger(log.clone());
@@ -63,11 +65,12 @@ pub fn run() -> Result<()> {
                 .server(locate(&control, log.clone()))
                 .server(guard(&control, log.clone()))
                 .server(shift(&control, log.clone()))
+                .server(look(&control, &log))
         } else {
             app
         };
-        match listener(&control, &management, &log) {
-            Ok(server) => app.server(server),
+        match listeners(&control, &management, &doors, &log) {
+            Ok((server, sweeper, doors)) => doors.into_iter().fold(app.server(server).server(sweeper), App::server),
             Err(e) => app.server(Failed(e)),
         }
     })
@@ -186,11 +189,41 @@ fn shift(control: &Arc<Control>, log: Logger) -> Job {
     Job::new("canary", Duration::from_secs(1), work).logger(log)
 }
 
-fn listener(control: &Arc<Control>, management: &Management, log: &Logger) -> Result<impl Server + use<>> {
-    let service = transport::service(control, &Rc::new(management.clone()), log)?;
+/// Tries the backends that are due.
+fn look(control: &Arc<Control>, log: &Logger) -> Job {
+    let (control, health) = (control.clone(), Health::new(transport::limits(control), log.clone()));
+    let work = async move |_: Ctx| {
+        health.tend(&control.plan());
+        Ok(())
+    };
+    Job::new("health", Duration::from_secs(1), work).logger(log.clone())
+}
+
+/// An entrypoint with the limits that all cores hold to together.
+fn limited(control: &Control, door: Door) -> (Door, Limit) {
+    let (most, each) = match control.tier().as_str() {
+        "minimal" => (1000, 128),
+        "enterprise" => (50_000, 1024),
+        _ => (10_000, 256),
+    };
+    let limit = Limit::new(door.most.unwrap_or(most), control.env().traffic.most_of_one.unwrap_or(each));
+    (door, limit)
+}
+
+/// One core's listeners: the management API's, and the entrypoints'.
+fn listeners(
+    control: &Arc<Control>,
+    management: &Management,
+    doors: &[(Door, Limit)],
+    log: &Logger,
+) -> Result<(impl Server + use<>, Sweeper, Vec<impl Server + use<>>)> {
+    let management_here = Rc::new(management.clone());
+    let gate = Rc::new(transport::service(control, &management_here, log)?);
     let mut config = Config::default();
     config.max_body_size = LEAST_BODY;
-    Ok(grpcx::Server::bind(management.addr, service)?.config(config))
+    let traffic = Rc::new(Traffic::new(control.clone()));
+    let doors = doors.iter().map(|(door, limit)| Listening::at(door.clone(), limit.clone(), &traffic, &gate, log)).collect();
+    Ok((grpcx::Server::bind(management.addr, gate)?.config(config), Sweeper(traffic), doors))
 }
 
 /// Stops every core with the error one of them met while starting.

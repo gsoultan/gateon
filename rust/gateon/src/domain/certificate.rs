@@ -8,9 +8,11 @@ use aws_lc_rs::digest::{SHA256, digest};
 use beerus::{Error, Result};
 use data_encoding::HEXLOWER;
 use gateon_proto::v1;
+use rustls::client::verify_server_name;
 use rustls::crypto::aws_lc_rs::sign::any_supported_type;
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, PrivateKeyDer};
+use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, PrivateKeyDer, ServerName};
+use rustls::server::ParsedCertificate;
 use rustls::sign::CertifiedKey;
 use x509_parser::prelude::{FromDer, X509Certificate};
 use x509_parser::public_key::PublicKey;
@@ -119,6 +121,12 @@ pub fn pair(certificates: &[u8], private: &[u8]) -> Result<CertifiedKey> {
     let pair = CertifiedKey::new(chain, key);
     pair.keys_match().map_err(|_| invalid("the private key is not the certificate's"))?;
     Ok(pair)
+}
+
+/// Whether a certificate is for the host `name`.
+pub fn is_for(certificate: &CertificateDer<'_>, name: &str) -> bool {
+    let (Ok(read), Ok(name)) = (ParsedCertificate::try_from(certificate), ServerName::try_from(name)) else { return false };
+    verify_server_name(&read, &name).is_ok()
 }
 
 /// A revocation list, PEM or DER. What it says is for the connections that

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use beerus::{Code, Error, Result};
@@ -68,6 +69,8 @@ pub struct Objects {
     tls_options: Shelf<v1::TLSOption>,
     /// Held while one changes, so that memory and database change alike.
     changing: Mutex<()>,
+    /// How often any of them has changed.
+    changes: AtomicU64,
 }
 
 /// What an object is saved into.
@@ -185,7 +188,10 @@ impl Kept for v1::TLSOption {
 
 /// The text is the gateway's own JSON, or an operator's: either way a file
 /// that cannot be read whole is not read in part.
-fn read<T: Kept>(file: &Path) -> Result<Vec<T>> {
+/// One that cannot be carried out is left out, and `told` is why: the others
+/// are served all the same, and a route that needs it is not served without
+/// it.
+fn read<T: Kept>(file: &Path, told: &mut Vec<String>) -> Result<Vec<T>> {
     let refused = |why: String| fail::invalid(format!("{}: {why}", file.display()));
     let text = match std::fs::read(file) {
         Ok(text) => text,
@@ -194,12 +200,16 @@ fn read<T: Kept>(file: &Path) -> Result<Vec<T>> {
     };
     let mut list: Vec<T> = json::decode_list(&text).map_err(|e| refused(e.to_string()))?;
     let mut ids = HashSet::with_capacity(list.len());
-    for item in &mut list {
-        item.check().map_err(|e| refused(format!("{} {:?}: {}", T::KIND, item.id(), e.message)))?;
+    for item in &list {
         if item.id().is_empty() || !ids.insert(item.id().to_owned()) {
             return Err(refused(format!("{} {:?}: an id is required, and no two may share one", T::KIND, item.id())));
         }
     }
+    list.retain_mut(|item| {
+        let checked = item.check();
+        told.extend(checked.as_ref().err().map(|e| format!("{}: {} {:?}: {}", file.display(), T::KIND, item.id(), e.message)));
+        checked.is_ok()
+    });
     Ok(list)
 }
 
@@ -208,38 +218,63 @@ fn written<T: Kept>(item: &T) -> Result<String> {
     String::from_utf8(body).map_err(Error::internal)
 }
 
+fn stored<T: Kept>(records: &Records, env: &Env, told: &mut Vec<String>) -> Result<Vec<T>> {
+    if !records.has_begun(T::KIND)? {
+        let first = read::<T>(T::first(env), told)?;
+        let first = first.iter().map(|item| Ok((item.id().to_owned(), written(item)?))).collect::<Result<Vec<_>>>()?;
+        if let Err(e) = records.begin(T::KIND, &first)
+            && !records.has_begun(T::KIND)?
+        {
+            return Err(e);
+        }
+    }
+    let mut items = Vec::new();
+    for body in records.all(T::KIND)? {
+        let list: Vec<T> = json::decode_list(format!("[{body}]").as_bytes())
+            .map_err(|e| Error::internal_msg(format!("a stored {} cannot be read: {e}", T::KIND)))?;
+        items.extend(list);
+    }
+    Ok(items)
+}
+
 impl Objects {
     /// Brings the database's objects into memory. A new database starts with
-    /// those of the configuration files.
+    /// those of the configuration files. Answers what of them was left out.
     ///
     /// # Errors
     /// When the database, or a file it is to start with, cannot be read.
-    pub(super) fn load(&self, records: &Records, env: &Env) -> Result<()> {
-        let _one_at_a_time = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        self.load_kind::<v1::Route>(records, env)?;
-        self.load_kind::<v1::Service>(records, env)?;
-        self.load_kind::<v1::EntryPoint>(records, env)?;
-        self.load_kind::<v1::Middleware>(records, env)?;
-        self.load_kind::<v1::TLSOption>(records, env)
+    pub(super) fn load(&self, records: &Records, env: &Env) -> Result<Vec<String>> {
+        self.fill(Some(records), env)
     }
 
-    fn load_kind<T: Kept>(&self, records: &Records, env: &Env) -> Result<()> {
-        if !records.has_begun(T::KIND)? {
-            let first = read::<T>(T::first(env))?;
-            let first = first.iter().map(|item| Ok((item.id().to_owned(), written(item)?))).collect::<Result<Vec<_>>>()?;
-            if let Err(e) = records.begin(T::KIND, &first)
-                && !records.has_begun(T::KIND)?
-            {
-                return Err(e);
-            }
-        }
-        let mut shelf = BTreeMap::new();
-        for body in records.all(T::KIND)? {
-            let list: Vec<T> = json::decode_list(format!("[{body}]").as_bytes())
-                .map_err(|e| Error::internal_msg(format!("a stored {} cannot be read: {e}", T::KIND)))?;
-            shelf.extend(list.into_iter().map(|item| (item.id().to_owned(), Arc::new(item))));
-        }
+    /// Brings the objects of the configuration files into memory, while
+    /// there is no database.
+    ///
+    /// # Errors
+    /// When one cannot be read.
+    pub(super) fn load_files(&self, env: &Env) -> Result<Vec<String>> {
+        self.fill(None, env)
+    }
+
+    fn fill(&self, records: Option<&Records>, env: &Env) -> Result<Vec<String>> {
+        let _one_at_a_time = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut told = Vec::new();
+        self.fill_kind::<v1::Route>(records, env, &mut told)?;
+        self.fill_kind::<v1::Service>(records, env, &mut told)?;
+        self.fill_kind::<v1::EntryPoint>(records, env, &mut told)?;
+        self.fill_kind::<v1::Middleware>(records, env, &mut told)?;
+        self.fill_kind::<v1::TLSOption>(records, env, &mut told)?;
+        Ok(told)
+    }
+
+    fn fill_kind<T: Kept>(&self, records: Option<&Records>, env: &Env, told: &mut Vec<String>) -> Result<()> {
+        let items = match records {
+            Some(records) => stored::<T>(records, env, told)?,
+            None => read::<T>(T::first(env), told)?,
+        };
+        let shelf = items.into_iter().map(|item| (item.id().to_owned(), Arc::new(item))).collect();
         *T::shelf(self).write().unwrap_or_else(PoisonError::into_inner) = Arc::new(shelf);
+        self.touch();
         Ok(())
     }
 
@@ -265,6 +300,7 @@ impl Objects {
             middlewares: same(self),
             tls_options: same(self),
             changing: Mutex::default(),
+            changes: AtomicU64::default(),
         }
     }
 
@@ -276,6 +312,18 @@ impl Objects {
     fn change<T: Kept>(&self, change: impl FnOnce(&mut BTreeMap<String, Arc<T>>)) {
         let mut shelf = T::shelf(self).write().unwrap_or_else(PoisonError::into_inner);
         change(Arc::make_mut(&mut shelf));
+        self.touch();
+    }
+
+    /// How often anything has changed. Read before the objects, it is never
+    /// newer than they are.
+    pub(super) fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
+    }
+
+    /// Says that something they depend on has changed.
+    pub(super) fn touch(&self) {
+        self.changes.fetch_add(1, Ordering::Release);
     }
 }
 

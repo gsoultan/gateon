@@ -172,8 +172,7 @@ impl Control {
                 name: label(&entrypoint.name, &entrypoint.id).to_owned(),
                 address: entrypoint.address.clone(),
                 r#type: entrypoint.r#type.as_str_name().into(),
-                // The data plane says so once it listens.
-                listening: false,
+                listening: self.is_listening(&entrypoint.id),
                 routes: here.map(|r| route(r, &objects, &study)).collect(),
                 ..v1::EntryPointDiagnostic::default()
             }

@@ -19,22 +19,29 @@ mod cloudflare;
 mod control;
 mod cross;
 mod diagnose;
+mod doors;
 mod factor;
 mod files;
 mod fixes;
+mod forward;
 mod geoip_update;
 mod guard;
+mod health;
 mod journal;
 mod manage;
 mod managed;
 mod measure;
 mod objects;
+mod places;
+mod plan;
 mod posture;
 mod probe;
 mod public_address;
 mod publish;
+mod relay;
 mod route_certificate;
 mod rules;
+mod secure;
 mod settings;
 mod setup;
 mod study;
@@ -51,12 +58,18 @@ mod zone;
 
 pub use certificates::Stored;
 pub use control::Control;
+pub use doors::{Door, Kind};
 pub use fixes::Fixer;
+pub use forward::{Body, Forwarder, Gone, Passing, Sink, Trouble};
 pub use geoip_update::Arriving;
+pub use health::Health;
 pub use managed::By;
 pub use measure::{Aim, Expiry, Measures};
 pub use objects::Kept;
+pub use places::Places;
+pub use plan::{Plan, Pool, Way};
 pub use posture::Report;
+pub use relay::{Datagrams, relay};
 pub use rules::Wanted;
 pub use system::VERSION;
 pub use tokens::is_api_token;
@@ -74,7 +87,9 @@ mod diagnose_tests;
 #[cfg(test)]
 pub mod first_run_tests;
 #[cfg(test)]
-mod object_tests;
+pub(crate) mod object_tests;
+#[cfg(test)]
+mod plan_tests;
 #[cfg(test)]
 mod probe_tests;
 #[cfg(test)]

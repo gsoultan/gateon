@@ -4,7 +4,8 @@
 //! Canary releases: the traffic of a service moves to other targets while
 //! it goes well, and back when it does not.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
@@ -48,8 +49,6 @@ struct Rollout {
 #[derive(Debug, Default)]
 pub(super) struct Canaries {
     all: Mutex<(Vec<Rollout>, VecDeque<Event>)>,
-    /// What each service has served. Empty yet: the data plane counts it.
-    served: Mutex<HashMap<String, Served>>,
 }
 
 impl Canaries {
@@ -75,8 +74,15 @@ impl Control {
     }
 
     fn served(&self, service: &str) -> Served {
-        let served = self.canaries.served.lock().unwrap_or_else(PoisonError::into_inner);
-        served.get(service).copied().unwrap_or_default()
+        let plan = self.plan();
+        let mut served = Served::default();
+        for backend in plan.pool(service).iter().flat_map(|pool| &pool.backends) {
+            served.requests += backend.requests.load(Ordering::Relaxed);
+            served.errors += backend.errors.load(Ordering::Relaxed);
+            // The slowest speaks for all of them.
+            served.p99_ms = served.p99_ms.max(backend.times.within(0.99).as_secs_f64() * 1e3);
+        }
+        served
     }
 
     /// Begins to move a service's traffic, and answers with a name for it.
@@ -180,8 +186,11 @@ mod tests {
         held.get("s").map(|s| s.weighted_targets.iter().map(|t| t.weight).collect()).unwrap_or_default()
     }
 
-    fn serve(control: &Arc<Control>, served: Served) {
-        control.canaries.served.lock().map(|mut held| held.insert("s".into(), served)).ok();
+    fn serve(control: &Arc<Control>, requests: u64, errors: u64) {
+        for backend in control.plan().pool("s").iter().filter_map(|pool| pool.backends.first()) {
+            backend.requests.store(requests, Ordering::Relaxed);
+            backend.errors.store(errors, Ordering::Relaxed);
+        }
     }
 
     #[test]
@@ -204,14 +213,14 @@ mod tests {
 
         control.save_object(service(), true)?;
         control.start_canary(&asked(), note())?;
-        serve(&control, Served { requests: 1000, errors: 0, p99_ms: 1.0 });
+        serve(&control, 1000, 0);
         assert!(control.tend_canaries(after(1)).is_empty());
         // What an operator changes meanwhile is not put back with the rest.
         control.edit_object::<Service>("s", true, |s| {
             s.health_check_path = "/new".into();
             Ok(())
         })?;
-        serve(&control, Served { requests: 1010, errors: 9, p99_ms: 1.0 });
+        serve(&control, 1010, 9);
         assert!(matches!(&control.tend_canaries(after(2))[..], [(why, true)] if why.contains("rolled back: 90.0%")));
         assert_eq!(weights(&control), [100, 0, 7]);
         assert_eq!(control.objects.all::<Service>().get("s").map(|s| s.health_check_path.clone()), Some("/new".into()));

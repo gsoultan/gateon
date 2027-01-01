@@ -51,7 +51,16 @@ struct Target {
 impl From<Aim> for Target {
     fn from(aim: Aim) -> Self {
         let circuit = if aim.is_alive { "CLOSED" } else { "OPEN" };
-        Self { url: aim.url, alive: aim.is_alive, circuit, requests: 0, errors: 0, millis: 0, micros: 0, connections: 0 }
+        Self {
+            url: aim.url,
+            alive: aim.is_alive,
+            circuit,
+            requests: aim.requests,
+            errors: aim.errors,
+            millis: aim.micros / 1000,
+            micros: aim.micros,
+            connections: aim.open,
+        }
     }
 }
 
@@ -321,7 +330,8 @@ fn snapshot(control: &Control) -> Snapshot {
     let of = control.measures();
     let (targets, healthy) = counted(&of.aims);
     let aimed = |(route, aims): (&String, &Vec<Aim>)| {
-        let one = |aim: &Aim| Aimed { route: route.clone(), target: aim.url.clone(), healthy: aim.is_alive, connections: 0 };
+        let one =
+            |aim: &Aim| Aimed { route: route.clone(), target: aim.url.clone(), healthy: aim.is_alive, connections: aim.open };
         aims.iter().map(one).collect::<Vec<_>>()
     };
     Snapshot {

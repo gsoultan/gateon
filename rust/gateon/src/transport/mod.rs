@@ -31,6 +31,7 @@ mod settings;
 mod shield;
 mod sign_in;
 mod system;
+mod traffic;
 mod trail;
 mod transfer;
 mod trust;
@@ -46,6 +47,7 @@ use crate::usecase::Control;
 pub use answer::register;
 use api::Api;
 use gate::Gate;
+pub use traffic::{Traffic, limits};
 
 /// The management plane of one core.
 ///

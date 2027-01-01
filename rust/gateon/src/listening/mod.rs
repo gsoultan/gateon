@@ -1,0 +1,145 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! Listening at one entrypoint, on one core.
+
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use beerus::app::Lifecycle;
+use beerus::{BoxFuture, Ctx, Logger, Result, Server};
+use kinetio::future::select;
+use kinetio::time::sleep;
+use kinetio_http::{ConnectionLimit, Service, Shutdown};
+
+use crate::transport::Traffic;
+use crate::usecase::{Door, Kind, Places};
+
+mod http;
+mod tcp;
+mod udp;
+
+/// How long until an address that is taken is tried again.
+const AGAIN: Duration = Duration::from_secs(5);
+/// How often the connections to the backends are looked through.
+const SWEEP: Duration = Duration::from_secs(15);
+
+/// What all cores count together at one entrypoint.
+#[derive(Clone, Debug)]
+pub struct Limit {
+    requests: ConnectionLimit,
+    streams: Arc<Places>,
+    most: usize,
+}
+
+impl Limit {
+    /// So many clients at once, and so many connections of one.
+    pub fn new(most: usize, each: usize) -> Self {
+        Self { requests: ConnectionLimit::new(most).per_address(each).except_loopback(), streams: Places::new(most, each), most }
+    }
+}
+
+/// One entrypoint's listener.
+pub struct Listening<S> {
+    door: Door,
+    limit: Limit,
+    traffic: Rc<Traffic>,
+    gate: Rc<S>,
+    log: Logger,
+    requests: Shutdown,
+    life: Lifecycle,
+}
+
+impl<S: Service + 'static> Listening<S> {
+    /// Listens at `door` once it is served.
+    pub fn at(door: Door, limit: Limit, traffic: &Rc<Traffic>, gate: &Rc<S>, log: &Logger) -> Self {
+        let (traffic, gate, log) = (traffic.clone(), gate.clone(), log.clone());
+        Self { door, limit, traffic, gate, log, requests: Shutdown::default(), life: Lifecycle::new() }
+    }
+
+    /// What `open` opens, as soon as it can. What keeps one entrypoint from
+    /// being listened at is no reason to stop the others.
+    async fn ready<T>(&self, open: impl Fn() -> Result<T>) -> Option<T> {
+        let mut is_told = false;
+        while !self.life.is_stopped() {
+            match open() {
+                Ok(listener) => return Some(listener),
+                Err(e) if !is_told => {
+                    is_told = true;
+                    let about: [(&str, &dyn std::fmt::Display); 3] =
+                        [("entrypoint", &self.door.id), ("addr", &self.door.address), ("err", &e)];
+                    self.log.error("an entrypoint cannot be listened at, and is tried again", &about);
+                }
+                Err(_) => {}
+            }
+            select(std::pin::pin!(sleep(AGAIN)), std::pin::pin!(self.life.stopped())).await;
+        }
+        None
+    }
+
+    async fn run(&self) -> Result<()> {
+        match self.door.kind {
+            Kind::Http => self.requests().await,
+            Kind::Stream => self.streams().await,
+            Kind::Datagrams => self.datagrams().await,
+        }
+    }
+
+    fn begin(&self) -> Listened<'_> {
+        self.traffic.control().set_listening(&self.door.id, true);
+        Listened { traffic: &self.traffic, id: &self.door.id }
+    }
+}
+
+/// An entrypoint is listened at for as long as this lives.
+struct Listened<'a> {
+    traffic: &'a Traffic,
+    id: &'a str,
+}
+
+impl Drop for Listened<'_> {
+    fn drop(&mut self) {
+        self.traffic.control().set_listening(self.id, false);
+    }
+}
+
+impl<S: Service + 'static> Server for Listening<S> {
+    fn serve(&self, _: Ctx) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            let _running = self.life.start();
+            self.run().await
+        })
+    }
+
+    fn shutdown(&self, ctx: Ctx) -> BoxFuture<'_, Result<()>> {
+        self.requests.shutdown();
+        Box::pin(async move { self.life.stop_and_wait(&ctx).await })
+    }
+
+    fn name(&self) -> String {
+        format!("entrypoint {}", self.door.id)
+    }
+}
+
+/// Closes the connections to backends that nobody needs, from time to time.
+pub struct Sweeper(pub Rc<Traffic>);
+
+impl Server for Sweeper {
+    fn serve(&self, ctx: Ctx) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            while ctx.run(sleep(SWEEP)).await.is_ok() {
+                self.0.sweep();
+            }
+            Ok(())
+        })
+    }
+
+    fn shutdown(&self, _: Ctx) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn name(&self) -> String {
+        "backend connections".into()
+    }
+}

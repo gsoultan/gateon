@@ -55,11 +55,16 @@ impl Records {
         let text = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let mut want: BTreeMap<String, Value> = serde_json::from_slice(&text)?;
         let mut differences = Vec::new();
-        for (name, answer) in &meant.0 {
+        for (name, answer) in &meant.answers {
             // A difference that is none any more would hide the next one.
             match want.insert(name.clone(), answer.clone()) {
                 Some(recorded) if recorded != *answer => {}
                 _ => differences.push(format!("{name}: listed as a difference from the record, and is none")),
+            }
+        }
+        for (name, value) in &mut want {
+            if let Some(got) = self.0.get(name) {
+                meant.spared.iter().for_each(|spared| spared.spare(name, value, got));
             }
         }
         for (name, value) in &want {
@@ -79,7 +84,49 @@ impl Records {
 /// The answers a gateway is meant to give otherwise than the record, each
 /// with the reason.
 #[derive(Default)]
-pub struct Meant(BTreeMap<String, Value>);
+pub struct Meant {
+    answers: BTreeMap<String, Value>,
+    /// Header lines that are in the record and need not be in an answer.
+    spared: Vec<Spared>,
+}
+
+/// A header line the record has nearly everywhere.
+struct Spared {
+    line: String,
+    /// The records where it has to be: those whose names start with this.
+    except: Option<String>,
+}
+
+impl Spared {
+    fn read(line: &str, change: &Value) -> Option<Self> {
+        change.get("why").and_then(Value::as_str).filter(|why| !why.trim().is_empty())?;
+        let except = change.get("except").and_then(Value::as_str).map(str::to_owned);
+        Some(Self { line: line.to_owned(), except })
+    }
+
+    /// Takes it out of a record when the answer does not have it either.
+    fn spare(&self, name: &str, want: &mut Value, got: &Value) {
+        if self.except.as_ref().is_some_and(|start| name.starts_with(start.as_str())) {
+            return;
+        }
+        match (want, got) {
+            (Value::Array(want), Value::Array(got)) => {
+                if !got.iter().any(|line| *line == *self.line) {
+                    want.retain(|line| *line != *self.line);
+                }
+                want.iter_mut().zip(got).for_each(|(want, got)| self.spare(name, want, got));
+            }
+            (Value::Object(want), Value::Object(got)) => {
+                for (key, want) in want {
+                    if let Some(got) = got.get(key) {
+                        self.spare(name, want, got);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
 
 impl Meant {
     /// Reads a suite's part of a file of them.
@@ -98,7 +145,11 @@ impl Meant {
             }
             meant.insert(name, answer.clone());
         }
-        Ok(Self(meant))
+        let everywhere = all.remove("everywhere").unwrap_or_default();
+        let spared = everywhere
+            .iter()
+            .map(|(line, change)| Spared::read(line, change).ok_or_else(|| refused(format!("{line}: needs the reason why"))));
+        Ok(Self { answers: meant, spared: spared.collect::<std::result::Result<_, String>>()? })
     }
 }
 

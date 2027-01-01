@@ -7,6 +7,7 @@ mod app;
 mod config;
 mod data;
 mod domain;
+mod listening;
 #[cfg(test)]
 mod scratch;
 mod transport;
