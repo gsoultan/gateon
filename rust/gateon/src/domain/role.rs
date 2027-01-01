@@ -47,6 +47,8 @@ pub enum Resource {
     Config,
     /// Certificates and their keys.
     Certificates,
+    /// The rules of the firewall.
+    WafRules,
     /// How the gateway is doing, and what has happened to it.
     Diagnostics,
 }
@@ -64,6 +66,7 @@ impl Resource {
             Self::Global => "global",
             Self::Config => "config",
             Self::Certificates => "certificates",
+            Self::WafRules => "waf_rules",
             Self::Diagnostics => "diagnostics",
         }
     }

@@ -146,7 +146,14 @@ impl Api {
 
     /// Begins an operation, which every protocol gets under this one rule.
     pub fn op<Q>(&mut self, name: &'static str, access: Access) -> Operation<'_, Q> {
-        Operation { api: self, name, access, routes: Vec::new(), status: answer::status, is_empty: false, file: None }
+        Operation {
+            api: self,
+            name,
+            access,
+            routes: Vec::new(),
+            status: answer::status,
+            shape: Shape { status: 200, media: "application/json", file: None },
+        }
     }
 }
 
@@ -164,6 +171,28 @@ fn rest_caller(control: Arc<Control>, log: Logger) -> Layer {
     })
 }
 
+/// How an operation answers over REST when it is done.
+#[derive(Clone, Copy, Debug)]
+struct Shape {
+    status: u16,
+    media: &'static str,
+    file: Option<&'static str>,
+}
+
+impl Shape {
+    fn answer(self, body: Vec<u8>) -> Response {
+        let status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::OK);
+        if status == StatusCode::NO_CONTENT {
+            return Response::new(status);
+        }
+        let response = Response::new(status).header("content-type", self.media).body(body);
+        match self.file {
+            Some(file) => response.header("content-disposition", format!("attachment; filename={file}")),
+            None => response,
+        }
+    }
+}
+
 /// An operation being bound.
 pub struct Operation<'a, Q> {
     api: &'a mut Api,
@@ -171,8 +200,7 @@ pub struct Operation<'a, Q> {
     access: Access,
     routes: Vec<(&'static str, Decode<Q>)>,
     status: fn(&Error) -> u16,
-    is_empty: bool,
-    file: Option<&'static str>,
+    shape: Shape,
 }
 
 impl<Q: Clone + 'static> Operation<'_, Q> {
@@ -190,13 +218,25 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
 
     /// Over REST it answers 204 and nothing else.
     pub fn empty(mut self) -> Self {
-        self.is_empty = true;
+        self.shape.status = 204;
+        self
+    }
+
+    /// Over REST it answers 201: there is something new.
+    pub fn created(mut self) -> Self {
+        self.shape.status = 201;
+        self
+    }
+
+    /// Its REST answer is of this type instead of JSON.
+    pub fn of_type(mut self, media: &'static str) -> Self {
+        self.shape.media = media;
         self
     }
 
     /// A browser saves its REST answer under this name.
     pub fn download(mut self, file: &'static str) -> Self {
-        self.file = Some(file);
+        self.shape.file = Some(file);
         self
     }
 
@@ -243,7 +283,7 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
         }
         for (pattern, decode) in self.routes {
             let endpoint = wrap(Op::new("gateon", self.name).on("http"), endpoint.clone(), &self.api.shared);
-            let (status, is_empty, file, control) = (self.status, self.is_empty, self.file, self.api.control.clone());
+            let (status, shape, control) = (self.status, self.shape, self.api.control.clone());
             self.api.rest.handle_fn(pattern, async move |ctx: Ctx, req: &Request<'_>| {
                 let answered = async {
                     // First of all: who may not do this learns nothing of
@@ -253,13 +293,7 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
                     encode(endpoint.call(ctx.clone(), request).await?)
                 };
                 match answered.await {
-                    Ok(_) if is_empty => Response::new(StatusCode::NO_CONTENT),
-                    Ok(body) => match file {
-                        Some(file) => {
-                            answer::json(200, body).header("content-disposition", format!("attachment; filename={file}"))
-                        }
-                        None => answer::json(200, body),
-                    },
+                    Ok(body) => shape.answer(body),
                     Err(e) => answer::refusal(&ctx, &e, status(&e)),
                 }
             });

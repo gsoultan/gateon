@@ -15,6 +15,7 @@ mod files;
 mod guard;
 mod manage;
 mod objects;
+mod rules;
 mod settings;
 mod setup;
 mod system;
@@ -26,6 +27,7 @@ mod trust;
 pub use certificates::Stored;
 pub use control::Control;
 pub use objects::Kept;
+pub use rules::Wanted;
 pub use system::{GEOIP, VERSION};
 pub use tokens::is_api_token;
 pub use trail::{Entry, Note};
@@ -37,6 +39,8 @@ mod certificate_tests;
 pub mod first_run_tests;
 #[cfg(test)]
 mod object_tests;
+#[cfg(test)]
+mod rule_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]

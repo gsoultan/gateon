@@ -16,7 +16,7 @@ use crate::data::Place;
 use crate::domain::fail;
 use crate::scratch;
 
-const KEY: &str = "0123456789abcdef0123456789abcdef";
+pub const KEY: &str = "0123456789abcdef0123456789abcdef";
 const PASSWORD: &str = "Conform-Passw0rd!";
 
 /// The environment of a gateway that lives in `dir`.

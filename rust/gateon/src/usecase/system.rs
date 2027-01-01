@@ -53,6 +53,11 @@ impl Control {
         self.meter.lock().unwrap_or_else(PoisonError::into_inner).read(&self.env().data_dir)
     }
 
+    /// The tier that is in force.
+    pub fn tier(&self) -> String {
+        profile(&self.config(), self.env().profile.as_deref()).0
+    }
+
     /// What the dashboard shows at the top.
     pub fn status(&self) -> v1::GetStatusResponse {
         let usage = self.usage();

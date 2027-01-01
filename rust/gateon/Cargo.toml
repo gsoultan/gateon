@@ -13,6 +13,7 @@ publish.workspace = true
 
 [dependencies]
 gateon-proto = { path = "../gateon-proto" }
+gateon-waf = { path = "../gateon-waf" }
 
 # The platform. beerus is not on crates.io yet, so it is pinned by commit.
 beerus = { git = "https://github.com/gsoultan/beerus", rev = "fd8821a1fc0fd2b0a57949aebd5ea71b5884a890" }

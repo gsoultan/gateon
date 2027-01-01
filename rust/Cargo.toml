@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["gateon", "gateon-conformance", "gateon-proto"]
+members = ["gateon", "gateon-conformance", "gateon-proto", "gateon-waf"]
 
 [workspace.package]
 version = "0.0.0"

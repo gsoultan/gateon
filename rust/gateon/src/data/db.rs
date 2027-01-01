@@ -13,6 +13,7 @@ use stormbreaker::{Executor, Model};
 use super::audit::{Floor, Line};
 use super::objects::Object;
 use super::place::Place;
+use super::rules::WafRule;
 use super::tokens::ApiToken;
 use super::trust::{InstanceCertificate, ManagedCertificate, ServiceCa};
 use super::users::User;
@@ -57,7 +58,10 @@ impl Db {
     /// When it cannot be reached, or is not one this gateway can use.
     pub fn open(place: &Place) -> Result<Self> {
         let trust = [ServiceCa::TABLE, InstanceCertificate::TABLE, ManagedCertificate::TABLE];
-        Self::with(place, &[&[User::TABLE, Object::TABLE, ApiToken::TABLE, Line::TABLE, Floor::TABLE], &trust[..]].concat())
+        Self::with(
+            place,
+            &[&[User::TABLE, Object::TABLE, ApiToken::TABLE, Line::TABLE, Floor::TABLE, WafRule::TABLE], &trust[..]].concat(),
+        )
     }
 
     /// Opens a database for the audit trail alone.

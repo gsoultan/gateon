@@ -19,6 +19,7 @@ mod gate;
 mod geoip;
 mod health;
 mod objects;
+mod rules;
 mod settings;
 mod shield;
 mod sign_in;
@@ -54,6 +55,7 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
     certificates::bind(&mut api);
     trust::bind(&mut api);
     system::bind(&mut api);
+    rules::bind(&mut api);
     geoip::bind(&mut api);
     health::bind(&mut api, control);
     Gate::new(api, control.clone(), management.clone())
