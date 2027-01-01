@@ -4,7 +4,14 @@
 //! What the gateway makes of its firewall, gwaf: which rules run, which the
 //! operator wrote, and what a setting turns on and off.
 
+pub mod applications;
 pub mod builtin;
 pub mod definition;
+pub mod leaks;
 mod operator;
+pub mod policy;
+pub mod resolved;
 pub mod switches;
+
+/// The engine itself.
+pub use gwaf;
