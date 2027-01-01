@@ -50,6 +50,8 @@ pub struct Control {
     pub(super) seen: Mutex<HashMap<String, i64>>,
     /// What was found in the objects when they were last looked through.
     pub(super) study: Mutex<Option<Arc<Study>>>,
+    /// When the certificates end.
+    pub(super) known: Mutex<super::measure::Known>,
     /// Whether the Internet could be reached when it was last tried, and how
     /// long that took.
     pub(super) reached: Mutex<Option<Result<Duration, String>>>,
@@ -96,6 +98,7 @@ impl Control {
             meter: Mutex::default(),
             seen: Mutex::default(),
             study: Mutex::default(),
+            known: Mutex::default(),
             reached: Mutex::default(),
             receiving: AtomicBool::new(false),
         };

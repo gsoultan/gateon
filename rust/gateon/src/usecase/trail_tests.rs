@@ -76,7 +76,7 @@ fn gateways_that_share_a_trail_write_one_chain() -> Result<()> {
     for place in scratch::databases(dir.path())? {
         let lines = Lines::new(Db::open(&place)?);
         std::thread::scope(|scope| {
-            let writers: Vec<_> = (0..4)
+            let writers: Vec<_> = (0..8)
                 .map(|writer| {
                     let lines = lines.clone();
                     scope.spawn(move || (0..10).try_for_each(|n| add(&lines, &format!("{writer}-{n}"), now())))
@@ -85,7 +85,7 @@ fn gateways_that_share_a_trail_write_one_chain() -> Result<()> {
             writers.into_iter().try_for_each(|w| w.join().map_err(|_| Error::internal_msg("a writer panicked"))?)
         })?;
         let found = checked(&lines)?;
-        assert!(found.intact && found.checked == 40, "{place:?}: {found:?}");
+        assert!(found.intact && found.checked == 80, "{place:?}: {found:?}");
     }
     Ok(())
 }

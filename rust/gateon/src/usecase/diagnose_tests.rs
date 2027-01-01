@@ -208,3 +208,36 @@ fn a_page_is_told_what_it_would_get_and_what_to_change() -> Result<()> {
     assert!(control.check_cors(&with_token).suggestions.iter().any(|s| s.contains("Content-Type")));
     Ok(())
 }
+
+#[test]
+fn a_route_that_is_turned_off_has_no_targets() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let off = v1::Route { disabled: true, ..route("off", "Path(`/o`)", &[], &[]) };
+    let control = gateway(&dir, vec![], vec![route("on", "Path(`/n`)", &[], &[]), off])?;
+    let aims = control.aims();
+    let of = |id: &str| aims.get(id).map(|aims| aims.iter().map(|aim| aim.url.as_str()).collect::<Vec<_>>());
+    assert_eq!((of("on"), of("off"), of("none")), (Some(vec!["http://10.0.0.1:80"]), Some(vec![]), None));
+    Ok(())
+}
+
+#[test]
+fn a_question_about_traces_is_checked_though_there_are_none() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let control = gateway(&dir, vec![], vec![])?;
+    let period = v1::QueryTracesRequest {
+        from: "2026-09-26T00:00:00Z".into(),
+        to: "2026-09-27T00:00:00+00:00".into(),
+        ..v1::QueryTracesRequest::default()
+    };
+    assert_eq!(control.traces_of(&period)?.scanned_to, "2026-09-26T00:00:00.000000Z");
+    assert!(control.traces_of(&v1::QueryTracesRequest { cursor: "x".into(), ..period }).is_err());
+    let code = |name: &str| control.trace_archive(name).err().map(|e| e.code);
+    assert_eq!(code("../gateon.db"), Some(beerus::Code::INVALID));
+    assert_eq!(code("traces-2026-09-26T14Z.gw-1.ndjson.zst"), Some(beerus::Code::NOT_FOUND));
+    let listed =
+        |token: &str| control.trace_archives(&v1::ListTraceArchivesRequest { page_token: token.into(), ..Default::default() });
+    assert!(listed("x").is_err());
+    let status = listed("")?.status.unwrap_or_default();
+    assert!(!status.enabled && status.retention_days == 90 && !status.node.is_empty(), "{status:?}");
+    Ok(())
+}

@@ -35,7 +35,7 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 time = { version = "0.3", default-features = false }
 
 # The machine.
-nix = { version = "0.32", default-features = false, features = ["net", "fs"] }
+nix = { version = "0.32", default-features = false, features = ["net", "fs", "hostname"] }
 
 # Routing.
 # Rules are the operator's own expressions; this matches in linear time.

@@ -31,5 +31,6 @@ pub mod source;
 pub mod target;
 pub mod token;
 pub mod totp;
+pub mod trace;
 pub mod trust;
 pub mod withheld;

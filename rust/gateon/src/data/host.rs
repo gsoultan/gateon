@@ -141,6 +141,11 @@ pub fn interfaces() -> Vec<Interface> {
     found
 }
 
+/// What the machine is called.
+pub fn name() -> String {
+    nix::unistd::gethostname().ok().and_then(|name| name.into_string().ok()).unwrap_or_default()
+}
+
 /// The interface the default route is on: the one with the lowest metric.
 pub fn default_interface() -> Option<String> {
     routed(&text("/proc/net/route"))

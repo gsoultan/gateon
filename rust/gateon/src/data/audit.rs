@@ -3,7 +3,7 @@
 
 //! The audit trail: who did what, each entry chained to the one before.
 
-use beerus::{Code, Error, Result};
+use beerus::Result;
 use stormbreaker::prelude::*;
 use stormbreaker::sql;
 
@@ -12,8 +12,6 @@ use crate::domain::audit::{is_signed, sign, written};
 
 /// The most one page lists.
 const MOST_LISTED: u32 = 1_000;
-/// How often an entry is written again when another gateway took its number.
-const TRIES: usize = 16;
 /// What the signature of a [`Floor`] begins with, which no entry's does.
 const FLOOR: &str = "floor";
 
@@ -134,25 +132,18 @@ impl Lines {
     pub fn append(&self, line: &mut Line, key: Option<&str>) -> Result<()> {
         let now = line.at;
         on!(&self.0, db => {
-            for _ in 0..TRIES {
-                let tx = db.begin().map_err(failed)?;
-                claim(&tx, Line::TABLE)?;
-                let last = Line::query().order_by(Line::SEQ.desc()).first(&tx).map_err(failed)?;
-                let last = match last {
-                    Some(last) => (last.seq, last.signature, last.at),
-                    None => Floor::query().first(&tx).map_err(failed)?.map_or((0, String::new(), 0), |f| (f.seq, f.signature, 0)),
-                };
-                line.seq = last.0 + 1;
-                line.previous_hash = last.1;
-                line.at = now.max(last.2 + 1);
-                line.signature = key.map_or_else(String::new, |key| line.sealed(|fields| sign(key, fields)));
-                match line.insert(&tx).and_then(|()| tx.commit()) {
-                    Ok(()) => return Ok(()),
-                    Err(stormbreaker::Error::Constraint(_)) => {}
-                    Err(e) => return Err(failed(e)),
-                }
-            }
-            Err(Error::new(Code::UNAVAILABLE, "other gateways kept writing to the audit trail"))
+            let tx = db.begin().map_err(failed)?;
+            claim(&tx, Line::TABLE)?;
+            let last = Line::query().order_by(Line::SEQ.desc()).first(&tx).map_err(failed)?;
+            let last = match last {
+                Some(last) => (last.seq, last.signature, last.at),
+                None => Floor::query().first(&tx).map_err(failed)?.map_or((0, String::new(), 0), |f| (f.seq, f.signature, 0)),
+            };
+            line.seq = last.0 + 1;
+            line.previous_hash = last.1;
+            line.at = now.max(last.2 + 1);
+            line.signature = key.map_or_else(String::new, |key| line.sealed(|fields| sign(key, fields)));
+            line.insert(&tx).and_then(|()| tx.commit()).map_err(failed)
         })
     }
 

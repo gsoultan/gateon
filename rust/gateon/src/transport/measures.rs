@@ -1,0 +1,431 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+//! How much is going on, in numbers, and the traces behind them.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use beerus::Result;
+use gateon_proto::v1;
+use kinetio_http::json::{ToJson, to_string, to_vec};
+
+use super::accounts::id;
+use super::api::{Access, Api, At, nothing, number, text};
+use super::watch;
+use crate::domain::audit;
+use crate::domain::fail::invalid;
+use crate::domain::role::{Action, Resource};
+use crate::usecase::{Aim, Control, Expiry, Measures, VERSION};
+
+const READ: Access = Access::Role(Action::Read, Resource::Diagnostics);
+/// How often those who watch get the numbers.
+const TICK: Duration = Duration::from_secs(5);
+/// How often they are told what somebody did.
+const SOON: Duration = Duration::from_millis(500);
+
+#[expect(clippy::cast_precision_loss, reason = "shown with two digits")]
+fn gigabytes(bytes: u64) -> f64 {
+    bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+}
+
+/// One target of a route, as the page of routes shows it.
+#[derive(ToJson)]
+struct Target {
+    url: String,
+    alive: bool,
+    #[json(rename = "circuitState")]
+    circuit: &'static str,
+    #[json(rename = "requestCount")]
+    requests: u64,
+    #[json(rename = "errorCount")]
+    errors: u64,
+    #[json(rename = "avgLatencyMs")]
+    millis: u64,
+    #[json(rename = "avgLatencyUs")]
+    micros: u64,
+    #[json(rename = "activeConn")]
+    connections: u32,
+}
+
+impl From<Aim> for Target {
+    fn from(aim: Aim) -> Self {
+        let circuit = if aim.is_alive { "CLOSED" } else { "OPEN" };
+        Self { url: aim.url, alive: aim.is_alive, circuit, requests: 0, errors: 0, millis: 0, micros: 0, connections: 0 }
+    }
+}
+
+/// Members in the order of their names.
+struct Keyed<T>(BTreeMap<String, T>);
+
+impl<T: ToJson> ToJson for Keyed<T> {
+    fn write_json(&self, out: &mut Vec<u8>) {
+        out.push(b'{');
+        for (i, (key, value)) in self.0.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
+            }
+            key.write_json(out);
+            out.push(b':');
+            value.write_json(out);
+        }
+        out.push(b'}');
+    }
+}
+
+fn keyed(counts: &[&str]) -> Keyed<u64> {
+    Keyed(counts.iter().map(|name| ((*name).to_owned(), 0)).collect())
+}
+
+#[derive(ToJson)]
+struct Limits {
+    rate_limit_rejected: Keyed<u64>,
+    inflight_rejected: Keyed<u64>,
+    buffering_rejected: Keyed<u64>,
+}
+
+/// The numbers at the top of the dashboard.
+#[derive(Default, ToJson)]
+struct Totals {
+    total_requests: u64,
+    requests_per_second: f64,
+    total_bandwidth_bytes: u64,
+    total_errors: u64,
+    active_connections: u64,
+    open_circuits: usize,
+    half_open_circuits: u64,
+    healthy_targets: usize,
+    total_targets: usize,
+    cpu_usage: f64,
+    memory_usage: f64,
+}
+
+/// How many targets there are, and how many of them get requests.
+fn counted(aims: &BTreeMap<String, Vec<Aim>>) -> (usize, usize) {
+    let all = || aims.values().flatten();
+    (all().count(), all().filter(|aim| aim.is_alive).count())
+}
+
+impl From<&Measures> for Totals {
+    fn from(of: &Measures) -> Self {
+        let (total_targets, healthy_targets) = counted(&of.aims);
+        Self {
+            open_circuits: total_targets - healthy_targets,
+            healthy_targets,
+            total_targets,
+            cpu_usage: of.usage.cpu_percent,
+            memory_usage: of.usage.memory_percent,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Default, ToJson)]
+struct Golden {
+    #[json(rename = "requestsTotal")]
+    requests: u64,
+    #[json(rename = "errorsTotal")]
+    errors: u64,
+    #[json(rename = "errorRate")]
+    error_rate: f64,
+    #[json(rename = "avgLatencyMs")]
+    average: f64,
+    #[json(rename = "p50LatencyMs")]
+    p50: f64,
+    #[json(rename = "p95LatencyMs")]
+    p95: f64,
+    #[json(rename = "p99LatencyMs")]
+    p99: f64,
+    #[json(rename = "inFlightTotal")]
+    in_flight: u64,
+    #[json(rename = "bytesInTotal")]
+    bytes_in: u64,
+    #[json(rename = "bytesOutTotal")]
+    bytes_out: u64,
+    #[json(rename = "activeConnTotal")]
+    connections: u64,
+    #[json(rename = "requestsToday")]
+    requests_today: u64,
+    #[json(rename = "bytesToday")]
+    bytes_today: u64,
+    #[json(rename = "openCircuits")]
+    open: usize,
+    #[json(rename = "halfOpenCircuits")]
+    half_open: u64,
+    #[json(rename = "healthyTargets")]
+    healthy: usize,
+    #[json(rename = "totalTargets")]
+    targets: usize,
+}
+
+#[derive(Default, ToJson)]
+struct Middlewares {
+    #[json(rename = "cacheHits")]
+    hits: u64,
+    #[json(rename = "cacheMisses")]
+    misses: u64,
+    #[json(rename = "cacheHitRate")]
+    hit_rate: f64,
+    #[json(rename = "compressBytesIn")]
+    bytes_in: u64,
+    #[json(rename = "compressBytesOut")]
+    bytes_out: u64,
+    #[json(rename = "compressionRatio")]
+    ratio: f64,
+    #[json(rename = "turnstilePass")]
+    passed: u64,
+    #[json(rename = "turnstileFail")]
+    failed: u64,
+    #[json(rename = "hmacFailures")]
+    unsigned: u64,
+    #[json(rename = "retriesSuccess")]
+    retried: u64,
+    #[json(rename = "retriesFailure")]
+    gave_up: u64,
+    #[json(rename = "configReloads")]
+    reloads: u64,
+    #[json(rename = "cacheInvalidations")]
+    invalidations: u64,
+}
+
+#[derive(Default, ToJson)]
+struct Security {
+    #[json(rename = "totalAnomalies")]
+    found: u64,
+    #[json(rename = "activeThreats")]
+    active: u64,
+    #[json(rename = "mitigatedToday")]
+    stopped_today: u64,
+    #[json(rename = "globalThreatScore")]
+    score: f64,
+}
+
+#[derive(ToJson)]
+struct Ending {
+    domain: String,
+    #[json(rename = "certName")]
+    name: String,
+    #[json(rename = "expiryEpoch")]
+    at: i64,
+    #[json(rename = "daysRemaining")]
+    days: f64,
+}
+
+#[expect(clippy::cast_precision_loss, reason = "days until then")]
+fn ending(expiry: &Expiry) -> Ending {
+    let left = expiry.at - audit::now() / 1_000_000;
+    Ending { domain: expiry.domain.clone(), name: expiry.name.clone(), at: expiry.at, days: left as f64 / 86_400.0 }
+}
+
+#[derive(ToJson)]
+struct Aimed {
+    route: String,
+    target: String,
+    healthy: bool,
+    #[json(rename = "activeConn")]
+    connections: u32,
+}
+
+#[derive(ToJson)]
+struct Machine {
+    #[json(rename = "uptimeSeconds")]
+    uptime: f64,
+    /// The dashboard's name for what runs at once: threads.
+    goroutines: u64,
+    #[json(rename = "memoryAllocBytes")]
+    memory: u64,
+    #[json(rename = "memorySysBytes")]
+    memory_held: u64,
+    #[json(rename = "cpuUsagePercent")]
+    cpu: f64,
+    #[json(rename = "memoryUsagePercent")]
+    memory_percent: f64,
+    #[json(rename = "cpuCores")]
+    cores: usize,
+    #[json(rename = "memoryTotalGB")]
+    memory_total: f64,
+    #[json(rename = "storageUsageGB")]
+    disk_used: f64,
+    #[json(rename = "storageTotalGB")]
+    disk_total: f64,
+    #[json(rename = "storageUsagePercent")]
+    disk_percent: f64,
+    status: &'static str,
+    version: &'static str,
+    #[json(rename = "titanEnabled")]
+    titan: bool,
+    #[json(rename = "neuralSentinelEnabled")]
+    sentinel: bool,
+    #[json(rename = "graphIntelligenceEnabled")]
+    graph: bool,
+    #[json(rename = "predictiveAiEnabled")]
+    predictive: bool,
+    #[json(rename = "pqcEnabled")]
+    post_quantum: bool,
+    #[json(rename = "tpmEnabled")]
+    tpm: bool,
+    #[json(rename = "resourceGovernorEnabled")]
+    governor: bool,
+}
+
+impl From<&Measures> for Machine {
+    fn from(of: &Measures) -> Self {
+        let usage = of.usage;
+        let (disk_used, disk_total) = (gigabytes(usage.disk_used), gigabytes(usage.disk_total));
+        Self {
+            uptime: of.uptime,
+            goroutines: usage.threads,
+            memory: usage.resident,
+            memory_held: usage.resident,
+            cpu: usage.cpu_percent,
+            memory_percent: usage.memory_percent,
+            cores: std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
+            memory_total: gigabytes(usage.memory_total),
+            disk_used,
+            disk_total,
+            disk_percent: if disk_total > 0.0 { disk_used * 100.0 / disk_total } else { 0.0 },
+            status: "running",
+            version: VERSION,
+            titan: false,
+            sentinel: false,
+            graph: false,
+            predictive: false,
+            post_quantum: Control::is_post_quantum(),
+            tpm: false,
+            governor: false,
+        }
+    }
+}
+
+/// Everything the dashboard draws. Lists the data plane fills are left out
+/// while they are empty, as they always were.
+#[derive(ToJson)]
+struct Snapshot {
+    #[json(rename = "goldenSignals")]
+    golden: Golden,
+    middleware: Middlewares,
+    #[json(rename = "tlsCertificates")]
+    certificates: Vec<Ending>,
+    targets: Vec<Aimed>,
+    #[json(rename = "activeSuspiciousSessions")]
+    suspicious: u64,
+    #[json(rename = "activeUnverifiedClients")]
+    unverified: u64,
+    #[json(rename = "activeAnomalyScoreAverage")]
+    average_score: f64,
+    system: Machine,
+    security: Security,
+}
+
+fn snapshot(control: &Control) -> Snapshot {
+    let of = control.measures();
+    let (targets, healthy) = counted(&of.aims);
+    let aimed = |(route, aims): (&String, &Vec<Aim>)| {
+        let one = |aim: &Aim| Aimed { route: route.clone(), target: aim.url.clone(), healthy: aim.is_alive, connections: 0 };
+        aims.iter().map(one).collect::<Vec<_>>()
+    };
+    Snapshot {
+        golden: Golden { open: targets - healthy, healthy, targets, ..Golden::default() },
+        middleware: Middlewares::default(),
+        certificates: of.expiries.iter().map(ending).collect(),
+        targets: of.aims.iter().flat_map(aimed).collect(),
+        suspicious: 0,
+        unverified: 0,
+        average_score: 0.0,
+        system: Machine::from(&of),
+        security: Security::default(),
+    }
+}
+
+/// Binds them.
+pub fn bind(api: &mut Api) {
+    numbers(api);
+    watched(api);
+    traces(api);
+    let routes = Access::Role(Action::Read, Resource::Routes);
+    api.op("ListRouteStats", routes).rest("GET /v1/routes/stats", nothing).run_json(async |at: At, (): ()| {
+        let aims = at.run(|c| Ok(c.aims())).await?;
+        let shown = aims.into_iter().map(|(route, aims)| (route, aims.into_iter().map(Target::from).collect::<Vec<_>>()));
+        Ok(to_vec(&Keyed(shown.collect())))
+    });
+    api.op("GetRouteStats", routes).rest("GET /v1/routes/{id}/stats", id).run_json(async |at: At, id: String| {
+        let aims = at.run(move |c| Ok(c.aims().remove(&id))).await?;
+        Ok(to_vec(&aims.unwrap_or_default().into_iter().map(Target::from).collect::<Vec<_>>()))
+    });
+}
+
+fn numbers(api: &mut Api) {
+    api.op("GetTotals", READ)
+        .rest("GET /v1/diag/agg-stats", nothing)
+        .run_json(async |at: At, (): ()| Ok(to_vec(&Totals::from(&at.run(|c| Ok(c.measures())).await?))));
+    api.op("GetLimitStats", READ).rest("GET /v1/diag/limit-stats", nothing).run_json(async |_: At, (): ()| {
+        Ok(to_vec(&Limits {
+            rate_limit_rejected: keyed(&["local", "redis"]),
+            inflight_rejected: keyed(&["max_connections", "max_connections_per_ip"]),
+            buffering_rejected: keyed(&["max_request_body_bytes"]),
+        }))
+    });
+    let none = async |_: At, (): ()| Ok(b"[]".to_vec());
+    api.op("ListBreakerEvents", READ).rest("GET /v1/diag/circuit-breaker/events", nothing).run_json(none);
+    api.op("ListPathStats", READ).rest("GET /v1/diag/path-stats", nothing).run_json(none);
+    api.op("GetMetrics", READ)
+        .rest("GET /v1/diag/metrics", nothing)
+        .run_json(async |at: At, (): ()| at.run(|c| Ok(to_vec(&snapshot(c)))).await);
+}
+
+/// What one who watches everything was told last.
+struct Seen {
+    entry: u64,
+    numbers: Option<Instant>,
+}
+
+fn told(control: &Control, seen: &mut Seen) -> Vec<String> {
+    let (new, latest) = control.trail().since(seen.entry);
+    seen.entry = latest;
+    let mut told: Vec<String> = new.iter().map(|entry| event("audit", &to_string(&**entry))).collect();
+    if seen.numbers.is_none_or(|at| at.elapsed() >= TICK) {
+        seen.numbers = Some(Instant::now());
+        told.push(event("metrics", &to_string(&snapshot(control))));
+    }
+    told
+}
+
+fn event(kind: &str, data: &str) -> String {
+    format!("{{\"type\":\"{kind}\",\"data\":{data}}}")
+}
+
+fn watched(api: &mut Api) {
+    let right = (Action::Read, Resource::Diagnostics);
+    watch::bind(
+        api,
+        "GET /v1/watch",
+        right,
+        SOON,
+        |control: &Control| Seen { entry: control.trail().latest(), numbers: None },
+        told,
+    );
+    let numbers = |control: &Control, (): &mut ()| vec![to_string(&snapshot(control))];
+    watch::bind(api, "GET /v1/diag/metrics/watch", right, TICK, |_| (), numbers);
+}
+
+fn traces(api: &mut Api) {
+    api.op("ListTraces", READ)
+        .rest("GET /v1/traces", |input| {
+            Ok(v1::ListTracesRequest { limit: number(input, "limit"), summary: text(input, "summary") == "true" })
+        })
+        .run(async |_: At, _: v1::ListTracesRequest| -> Result<_> { Ok(v1::ListTracesResponse::default()) });
+    api.op("GetTrace", READ)
+        .rest("GET /v1/traces/detail", |input| {
+            Ok(v1::GetTraceRequest { id: text(input, "id"), timestamp: text(input, "timestamp") })
+        })
+        .run(async |at: At, asked: v1::GetTraceRequest| at.run(move |c| c.trace(&asked)).await);
+    api.op("QueryTraces", READ).run(async |at: At, asked: v1::QueryTracesRequest| at.run(move |c| c.traces_of(&asked)).await);
+    api.op("ListTraceArchives", READ)
+        .run(async |at: At, asked: v1::ListTraceArchivesRequest| at.run(move |c| c.trace_archives(&asked)).await);
+    api.op("ReadTraceArchive", READ)
+        .rest("GET /v1/traces/archives/{name}", |input| {
+            input.path("name").map(std::borrow::Cow::into_owned).ok_or_else(|| invalid("a file name is required"))
+        })
+        .of_type("application/zstd")
+        .run_json(async |at: At, name: String| at.run(move |c| c.trace_archive(&name)).await);
+}

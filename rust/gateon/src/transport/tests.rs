@@ -213,16 +213,16 @@ fn move_in(dir: &scratch::Dir) -> impl FnOnce(&mut Env) {
     move |env| (env.data_dir, env.files) = (home.clone(), Files::find(|_, name| home.join(name)))
 }
 
-#[test]
-fn who_watches_the_trail_sees_it_until_they_are_signed_out() -> Result<()> {
+/// What somebody who watches `path` is told until they are signed out.
+fn watched(path: &str) -> Result<String> {
     let dir = scratch::Dir::new()?;
     let caller = set_up(&dir)?;
+    let mut told = String::new();
     gated(move_in(&dir), |addr| {
         let credentials = [JSON, ("authorization", caller.as_str())];
         let mut watching = TcpStream::connect(addr)?;
         watching.set_read_timeout(Some(Duration::from_secs(10)))?;
-        let request =
-            format!("GET /v1/audit/logs/watch HTTP/1.1\r\nhost: {addr}\r\nauthorization: {caller}\r\nconnection: close\r\n\r\n");
+        let request = format!("GET {path} HTTP/1.1\r\nhost: {addr}\r\nauthorization: {caller}\r\nconnection: close\r\n\r\n");
         watching.write_all(request.as_bytes())?;
         let mut head = [0; 2048];
         let read = watching.read(&mut head)?;
@@ -246,8 +246,26 @@ fn who_watches_the_trail_sees_it_until_they_are_signed_out() -> Result<()> {
             }
         }
         assert!(seen.contains(r#""userId":"mallory""#) && seen.contains(r#""action":"logout""#), "{seen}");
+        told = seen;
         Ok(())
-    })
+    })?;
+    Ok(told)
+}
+
+#[test]
+fn who_watches_the_trail_sees_it_until_they_are_signed_out() -> Result<()> {
+    watched("/v1/audit/logs/watch").map(drop)
+}
+
+#[test]
+fn who_watches_everything_gets_the_numbers_too() -> Result<()> {
+    let told = watched("/v1/watch")?;
+    let of = |kind: &str| told.lines().filter(|line| line.starts_with(&format!(r#"data: {{"type":"{kind}","data":{{"#))).count();
+    assert!(of("audit") >= 2 && of("metrics") >= 1, "{told}");
+    // They come every few seconds, not each time the trail is looked at, and
+    // what was told once is not told again.
+    assert!(of("metrics") == 1 && told.matches(r#""userId":"mallory""#).count() == 1, "{told}");
+    Ok(())
 }
 
 #[test]

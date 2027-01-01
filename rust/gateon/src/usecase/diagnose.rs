@@ -105,6 +105,11 @@ impl Control {
         *self.reached.lock().unwrap_or_else(PoisonError::into_inner) = Some(answered);
     }
 
+    /// Whether a client that can agrees on a key no quantum computer finds.
+    pub fn is_post_quantum() -> bool {
+        default_provider().kx_groups.iter().any(|group| group.name() == NamedGroup::X25519MLKEM768)
+    }
+
     fn internet(&self) -> Result<Duration, String> {
         let reached = self.reached.lock().unwrap_or_else(PoisonError::into_inner).clone();
         reached.unwrap_or_else(|| Err("It has not been tried yet.".into()))
@@ -120,7 +125,7 @@ impl Control {
         v1::TitanStats {
             ai_model_status: "Not loaded".into(),
             ai_policy_service_count: count(objects.services.values().filter(is_predicted).count()),
-            pqc_enabled: default_provider().kx_groups.iter().any(|group| group.name() == NamedGroup::X25519MLKEM768),
+            pqc_enabled: Self::is_post_quantum(),
             ..v1::TitanStats::default()
         }
     }

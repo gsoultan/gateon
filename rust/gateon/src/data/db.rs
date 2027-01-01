@@ -4,6 +4,7 @@
 //! The open database.
 
 use beerus::{Code, Error, Result};
+use stormbreaker::dialect::Dialect;
 use stormbreaker::driver::postgres::PgDb;
 use stormbreaker::driver::sqlite::SqliteDb;
 use stormbreaker::migrate::{self, AutoOptions};
@@ -45,10 +46,19 @@ pub(super) fn failed(e: stormbreaker::Error) -> Error {
 }
 
 /// Makes `tx` the one that writes to `table`, before it reads what it will
-/// write by. SQLite lets a transaction that has only read see others write,
-/// and then refuses it: begun like this it waits for its turn instead.
-pub(super) fn claim(tx: &impl Executor, table: &TableDef) -> Result<()> {
-    tx.execute(&format!("DELETE FROM {} WHERE 1 = 0", table.name), &[]).map(drop).map_err(failed)
+/// write by; whoever else does waits for its turn, and others go on reading.
+///
+/// SQLite lets a transaction that has only read see others write, and then
+/// refuses it: begun like this it waits instead. PostgreSQL would let all of
+/// them read the same, and write by it. The lock ends with the transaction,
+/// and nobody waits for one that was forgotten.
+pub(super) fn claim<E: Executor>(tx: &E, table: &TableDef) -> Result<()> {
+    let run = |statement: &str| tx.execute(statement, &[]).map(drop).map_err(failed);
+    if E::Dialect::ROW_LOCKS {
+        run("SET LOCAL lock_timeout = '10s'")?;
+        return run(&format!("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE", table.name));
+    }
+    run(&format!("DELETE FROM {} WHERE 1 = 0", table.name))
 }
 
 impl Db {

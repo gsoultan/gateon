@@ -90,6 +90,11 @@ impl Control {
         certificate::judge(&pair, authority.as_deref())
     }
 
+    /// What is in the file a certificate is in.
+    pub(super) fn certificate_file(&self, one: &v1::Certificate) -> Result<Vec<u8>> {
+        Files::of(&self.env).read("cert_file", &one.cert_file)
+    }
+
     /// Says of each certificate whether it can be presented.
     pub fn validated(&self, mut certificates: Vec<v1::Certificate>) -> Vec<v1::Certificate> {
         for one in &mut certificates {

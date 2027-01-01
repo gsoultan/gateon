@@ -171,6 +171,14 @@ fn end(certificate: &X509Certificate<'_>) -> String {
     written(certificate.validity().not_after.timestamp().saturating_mul(1_000_000))
 }
 
+/// Whose the first certificate of a file is, and when it ends, in seconds.
+pub fn expiry(pem: &[u8]) -> Option<(String, i64)> {
+    let chain = chain(pem).ok()?;
+    let leaf = parsed(chain.first()?).ok()?;
+    let name = leaf.subject().iter_common_name().next().and_then(|name| name.as_str().ok()).unwrap_or_default();
+    Some((name.to_owned(), leaf.validity().not_after.timestamp()))
+}
+
 /// What there is to say of a certificate that loads. `authority` is the PEM
 /// of its `ca_file`, when it has one.
 ///

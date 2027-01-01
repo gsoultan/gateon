@@ -134,6 +134,11 @@ fn a_certificate_no_listener_could_present_is_not_saved() -> Result<()> {
     }
     with(&control, &good)?;
     assert!(control.validated(vec![good.clone()]).iter().all(|c| c.validation.as_ref().is_some_and(|v| v.valid)));
+    let ends: Vec<_> = control.measures().expiries.iter().map(|e| (e.domain.clone(), e.name.clone())).collect();
+    assert_eq!(ends, [("shop.example".to_owned(), "shop".to_owned())]);
+    with(&control, &v1::Certificate { name: "store".into(), ..good.clone() })?;
+    assert_eq!(control.measures().expiries.first().map(|e| e.name.clone()).as_deref(), Some("store"));
+    with(&control, &good)?;
     // Losing the file shows, and keeps nobody from saving something else.
     fs::remove_file(dir.path().join("certs").join("a.key"))?;
     let shown = control.validated(vec![good.clone()]);
