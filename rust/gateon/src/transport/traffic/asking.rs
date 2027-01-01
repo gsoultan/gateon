@@ -13,7 +13,6 @@ use crate::domain::form::form;
 use crate::domain::forward::is_hop;
 use crate::domain::multipart::{boundary, is_form, parts};
 use crate::domain::policy::{Change, Forward, Turnstile};
-use crate::transport::caller::SESSIONS;
 use crate::usecase::{Asked, Body, Trouble};
 
 /// The largest refusal that is passed on.
@@ -35,18 +34,9 @@ impl<'a> Passage<'a> {
             let is_own = TOLD.iter().any(|told| crate::domain::forward::is_alike(told, name))
                 || ["host", "content-length", "expect"].iter().any(|own| own.eq_ignore_ascii_case(name));
             let is_wanted = how.tell.is_empty() || how.tell.iter().any(|tell| tell.eq_ignore_ascii_case(name));
-            // The dashboard's credentials are not theirs to see.
-            let is_secret = self.draft.has_credential && name.eq_ignore_ascii_case("authorization");
-            is_wanted && !is_own && !is_secret && !is_hop(name, connection)
+            is_wanted && !is_own && !is_hop(name, connection)
         };
-        let mut all: Vec<_> = self.draft.headers().into_iter().filter(|(name, _)| is_told(name)).collect();
-        for (name, value) in &mut all {
-            if name.eq_ignore_ascii_case("cookie")
-                && let Some(kept) = crate::domain::forward::without_session(value, &SESSIONS)
-            {
-                *value = kept;
-            }
-        }
+        let mut all: Vec<_> = self.draft.for_others().into_iter().filter(|(name, _)| is_told(name)).collect();
         all.retain(|(_, value)| !value.contains(['\r', '\n', '\0']));
         let query = self.draft.query().map(|query| format!("?{query}")).unwrap_or_default();
         let client = || self.draft.client.to_string();

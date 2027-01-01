@@ -38,7 +38,7 @@ pub struct Draft<'a> {
     has_trailers: bool,
     changes: Vec<(Cow<'a, str>, Cow<'a, Change>)>,
     /// Headers that only the gateway sends.
-    claimed: Vec<&'a str>,
+    claimed: Vec<Cow<'a, str>>,
 }
 
 impl<'a> Draft<'a> {
@@ -91,9 +91,10 @@ impl<'a> Draft<'a> {
 
     /// Changes one of its headers, and lets the client send none of that name
     /// or of one that some backends take for it.
-    pub fn set_named(&mut self, name: &'a str, change: Change) {
-        self.claimed.push(name);
-        self.set(name, change);
+    pub fn set_named(&mut self, name: impl Into<Cow<'a, str>>, change: Change) {
+        let name = name.into();
+        self.claimed.push(name.clone());
+        self.changes.push((name, Cow::Owned(change)));
     }
 
     /// Its headers as the middlewares have left them so far, and what the
@@ -111,6 +112,19 @@ impl<'a> Draft<'a> {
         }
         self.vouch(&mut put, self.hops());
         self.changed(&mut put);
+        all
+    }
+
+    /// The same for who is not the gateway: without the credentials of its
+    /// dashboard.
+    pub fn for_others(&self) -> Vec<(String, String)> {
+        let mut all = self.headers();
+        all.retain(|(name, _)| !(self.has_credential && name.eq_ignore_ascii_case("authorization")));
+        for (_, value) in all.iter_mut().filter(|(name, _)| name.eq_ignore_ascii_case("cookie")) {
+            if let Some(kept) = forward::without_session(value, &SESSIONS) {
+                *value = kept;
+            }
+        }
         all
     }
 

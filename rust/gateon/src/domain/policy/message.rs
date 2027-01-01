@@ -42,6 +42,11 @@ pub struct Headers {
 const FRAMING: [&str; 8] =
     ["connection", "content-length", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
 
+/// Whether it is one of those.
+pub fn is_framing(name: &str) -> bool {
+    FRAMING.iter().any(|framing| framing.eq_ignore_ascii_case(name))
+}
+
 fn changes(f: &Fields<'_>, of: &str) -> Result<Changes> {
     let mut found = Vec::new();
     for (word, change) in
@@ -49,11 +54,10 @@ fn changes(f: &Fields<'_>, of: &str) -> Result<Changes> {
     {
         for (name, value) in f.named(&format!("{word}_{of}_")) {
             let setting = format!("{word}_{of}_{name}");
-            let lower = name.to_ascii_lowercase();
             if !is_token(name) {
                 return Err(invalid(format!("{setting}: {name:?} is no name of a header")));
             }
-            if FRAMING.contains(&lower.as_str()) || (of == "request" && lower == "host") {
+            if is_framing(name) || (of == "request" && name.eq_ignore_ascii_case("host")) {
                 return Err(invalid(format!("{setting}: the gateway itself decides about this header")));
             }
             if value.contains(|c: char| c.is_control() && c != '\t') {

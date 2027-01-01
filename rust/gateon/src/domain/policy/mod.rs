@@ -26,12 +26,12 @@ pub use cross::{Refusal, Ruling};
 pub use everywhere::{check_everywhere, decoys, everywhere};
 pub use fields::{Secret, Url, duration, is_token};
 pub use limits::{Breaker, Cache, Coding, Compress, Counted, InFlight, Rate};
-pub use message::{Change, Changes, Cors, Headers, Proto, Reroute, Rewrite, Transform, for_anybody};
+pub use message::{Change, Changes, Cors, Headers, Proto, Reroute, Rewrite, Transform, for_anybody, is_framing};
 pub use protect::{Bots, Crawlers, Graphql, Schema, Severity, Tarpit, Turnstile, Uploads, Work as Effort};
 
 use self::fields::Fields;
 use super::fail::invalid;
-use super::withheld;
+use super::{plugin, withheld};
 
 /// What a middleware does.
 #[derive(Clone, Debug)]
@@ -252,13 +252,11 @@ fn guard(kind: &str, f: &Fields<'_>, needs: &mut Needs) -> Result<Option<Work>> 
     }))
 }
 
-/// A module's first bytes: that it is one, and of the version there is.
-const MODULE: &[u8] = b"\0asm\x01\0\0\0";
-
 fn module(middleware: &Middleware) -> Result<Work> {
-    if !middleware.wasm_blob.starts_with(MODULE) {
+    if middleware.wasm_blob.is_empty() {
         return Err(invalid("wasmBlob: a WebAssembly module is needed"));
     }
+    plugin::check(&middleware.wasm_blob)?;
     Ok(Work::Module(middleware.wasm_blob.to_vec()))
 }
 

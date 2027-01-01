@@ -4,12 +4,13 @@
 //! What the bodies of a route have to be.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 
 use beerus::Result;
 use kinetio::spawn_blocking;
 use kinetio_http::json::from_slice;
 
+use super::turn::Turn;
 use crate::domain::json::is_ambiguous;
 use crate::domain::policy;
 use crate::domain::schema::{Fault, Schema, read};
@@ -62,30 +63,12 @@ impl Rule {
             let found = look(&self.schema, &body);
             return (body, found);
         }
-        let turn = Turn::of(&self.busy);
-        if turn.0 >= most {
-            return (body, Match::Busy);
-        }
+        let Some(_turn) = Turn::now(&self.busy, most) else { return (body, Match::Busy) };
         let schema = self.schema.clone();
         spawn_blocking(move || {
             let found = look(&schema, &body);
             (body, found)
         })
         .await
-    }
-}
-
-/// A place among those, and how many were there before.
-struct Turn<'a>(usize, &'a AtomicUsize);
-
-impl<'a> Turn<'a> {
-    fn of(busy: &'a AtomicUsize) -> Self {
-        Self(busy.fetch_add(1, Ordering::AcqRel), busy)
-    }
-}
-
-impl Drop for Turn<'_> {
-    fn drop(&mut self) {
-        self.1.fetch_sub(1, Ordering::AcqRel);
     }
 }

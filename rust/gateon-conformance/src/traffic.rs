@@ -41,12 +41,17 @@ impl Names {
     }
 
     fn headers(&self, headers: &[(String, String)]) -> Value {
+        // A compressed text is longer or shorter by what is in it, and ports
+        // are in it.
+        let is_compressed = headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("Content-Encoding"));
         let mut listed: Vec<String> = headers
             .iter()
             .map(|(name, value)| {
                 // The time left of a minute depends on how fast the test is.
                 let counting = name.eq_ignore_ascii_case("Retry-After") && value.parse().is_ok_and(|s: u32| s > 1);
-                let varies = counting || VARIES.iter().any(|v| v.eq_ignore_ascii_case(name)) && !value.starts_with("client-");
+                let length = is_compressed && name.eq_ignore_ascii_case("Content-Length");
+                let varies =
+                    counting || length || VARIES.iter().any(|v| v.eq_ignore_ascii_case(name)) && !value.starts_with("client-");
                 format!("{}: {}", usual(name), if varies { "<varies>".to_owned() } else { self.apply(value) })
             })
             .collect();

@@ -120,6 +120,8 @@ pub struct TrafficEnv {
     /// The largest body that is held against a schema, in bytes, and how many
     /// large ones at once.
     pub schemas: (Option<usize>, Option<usize>),
+    /// How many modules of the operator's run at once that take long.
+    pub plugins: Option<usize>,
 }
 
 impl TrafficEnv {
@@ -137,6 +139,7 @@ impl TrafficEnv {
             most_ranges: bytes("GATEON_AI_AGENT_MAX_PREFIXES")?,
             uploads: (most("GATEON_FILE_SCAN_MAX_CONCURRENT")?, most("GATEON_FILE_SCAN_MAX_MB")?),
             schemas: (bytes("GATEON_SCHEMA_VALIDATION_MAX_BODY_BYTES")?, most("GATEON_SCHEMA_VALIDATION_MAX_LARGE_BODIES")?),
+            plugins: most("GATEON_WASM_MAX_LONG_RUNS")?,
         })
     }
 }

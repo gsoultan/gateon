@@ -212,6 +212,7 @@ impl<'a> Passage<'a> {
             (Work::Uploads(how), Memory::Inspector(inspector)) => self.inspected(how, inspector).await,
             (Work::Graphql(how), _) => self.questioned(how).await,
             (Work::Schema(_), Memory::Schema(rule)) => self.validated(rule).await,
+            (Work::Module(_), Memory::Runner(runner)) => self.extended(runner).await,
             (Work::Turnstile(how), Memory::People(people)) => self.personal(how, people).await,
             _ => self.remembered(link),
         }

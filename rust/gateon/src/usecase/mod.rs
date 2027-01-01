@@ -74,8 +74,8 @@ pub use health::Health;
 pub use holding::Share;
 pub use incoming::{Held, Incoming};
 pub use link::{
-    Atlas, Busy, Cache, CachedAnswer, Caller, Inspector, Judgment, Link, Login, Match, Memory, Porter, QUESTION, Rule, Seal,
-    Stamp, Ticket, Who, is_pretending, is_worked,
+    Atlas, Busy, Cache, CachedAnswer, Caller, Inspector, Judgment, Link, Login, Match, Memory, Porter, QUESTION, Rule, Runner,
+    Seal, Stamp, Ticket, Who, is_pretending, is_worked,
 };
 pub use managed::By;
 pub use measure::{Aim, Expiry, Measures};

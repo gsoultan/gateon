@@ -18,7 +18,9 @@ mod login;
 mod porter;
 mod rate;
 mod rule;
+mod runner;
 mod seal;
+mod turn;
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -36,6 +38,7 @@ pub use self::login::Login;
 pub use self::porter::{Porter, is_pretending};
 pub use self::rate::Rate;
 pub use self::rule::{Match, Rule};
+pub use self::runner::Runner;
 pub use self::seal::{QUESTION, Seal, Stamp, is_worked};
 use super::asked::Asked;
 use super::files::Files;
@@ -105,6 +108,8 @@ pub enum Memory {
     Inspector(Box<Inspector>),
     /// What its bodies have to be.
     Schema(Rule),
+    /// What runs the operator's module.
+    Runner(Runner),
 }
 
 /// What a middleware is given of the gateway.
@@ -156,6 +161,7 @@ impl Memory {
             }
             Work::Uploads(how) => Self::Inspector(Box::new(Inspector::new(how, around.files, around.scanner)?)),
             Work::Schema(schema) => Self::Schema(Rule::new(schema)?),
+            Work::Module(blob) => Self::Runner(Runner::new(blob)?),
             _ => Self::None,
         })
     }

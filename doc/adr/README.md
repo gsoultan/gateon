@@ -135,6 +135,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0123](./0123-a-request-shows-who-it-is-to-one-place-in-the-rust-gateway.md) | A request shows who it is to one place in the Rust gateway | Accepted |
 | [0124](./0124-one-record-of-how-a-client-behaved-in-the-rust-gateway.md) | The Rust gateway keeps one record of how a client behaved | Accepted |
 | [0125](./0125-what-bodies-hold-is-looked-at-within-one-limit-in-the-rust-gateway.md) | What bodies hold is looked at within one limit in the Rust gateway | Accepted |
+| [0126](./0126-the-operators-own-modules-run-in-an-interpreter-in-the-rust-gateway.md) | The operator's own modules run in an interpreter in the Rust gateway | Accepted |
 
 ## Conventions
 

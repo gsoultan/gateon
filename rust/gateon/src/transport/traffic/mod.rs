@@ -45,6 +45,9 @@ mod guards;
 mod keep;
 mod login;
 mod outlet;
+#[cfg(test)]
+mod plugin_tests;
+mod plugins;
 mod queries;
 mod reply;
 mod schemas;

@@ -5,14 +5,14 @@
 
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
 
 use beerus::Result;
 use kinetio::spawn_blocking;
-use kinetio::time::sleep;
 
 use super::super::files::Files;
+use super::turn::Turn;
 use crate::data::clamav::{Scanner, Unknown};
 use crate::domain::fail::invalid;
 use crate::domain::policy::Uploads;
@@ -24,9 +24,6 @@ const MOST: u64 = 16 * 1024 * 1024;
 /// What is looked through at once. More than that would keep the other
 /// requests of the core waiting.
 const SMALL: usize = 64 * 1024;
-/// How long one waits for another to be done, and how often it looks.
-const PATIENCE: Duration = Duration::from_secs(10);
-const PAUSE: Duration = Duration::from_millis(10);
 
 /// What it goes by.
 #[derive(Debug)]
@@ -41,15 +38,6 @@ pub struct Inspector {
     rules: Arc<Rules>,
     scanner: Option<(Scanner, Duration)>,
     busy: AtomicUsize,
-}
-
-/// A place among those that are looked through.
-struct Turn<'a>(&'a AtomicUsize);
-
-impl Drop for Turn<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
 }
 
 /// What came of a form.
@@ -92,21 +80,6 @@ impl Inspector {
         })
     }
 
-    async fn turn(&self, most: usize) -> Option<Turn<'_>> {
-        let began = Instant::now();
-        loop {
-            let turn = (self.busy.fetch_add(1, Ordering::AcqRel), Turn(&self.busy));
-            if turn.0 < most.max(1) {
-                return Some(turn.1);
-            }
-            drop(turn);
-            if began.elapsed() > PATIENCE {
-                return None;
-            }
-            sleep(PAUSE).await;
-        }
-    }
-
     async fn look(&self, kind: &str, body: Vec<u8>) -> (Vec<u8>, Result<Vec<Range<usize>>, Refusal>) {
         let (rules, kind) = (self.rules.clone(), kind.to_owned());
         let is_short = body.len() <= SMALL;
@@ -119,7 +92,7 @@ impl Inspector {
 
     /// Looks through a form, of which there may be `most` at once.
     pub async fn inspect(&self, kind: &str, body: Vec<u8>, most: usize) -> (Vec<u8>, Judgment) {
-        let Some(_turn) = self.turn(most).await else {
+        let Some(_turn) = Turn::wait(&self.busy, most).await else {
             return (body, Judgment::Unknown("too many others are looked through".into()));
         };
         let (body, files) = self.look(kind, body).await;

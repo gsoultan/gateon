@@ -45,6 +45,16 @@ impl Control {
         Room { largest, at_once, total: self.room_for_uploads().total }
     }
 
+    /// How many of the operator's modules run at once that take long.
+    pub fn long_runs(&self) -> usize {
+        let usual = match self.tier().as_str() {
+            "minimal" => 2,
+            "enterprise" => 8,
+            _ => 4,
+        };
+        self.env().traffic.plugins.unwrap_or(usual).max(1)
+    }
+
     /// What a request has of the memory for bodies: nothing yet.
     pub fn share(&self) -> Share<'_> {
         self.holding.share()

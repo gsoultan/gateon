@@ -42,7 +42,7 @@ impl Passage<'_> {
 
     /// Passes `oidc`.
     pub(super) async fn signed_in(&mut self, login: &Login) -> Result<(), Said> {
-        WHO.iter().for_each(|(name, _)| self.draft.set_named(name, Change::Remove));
+        WHO.iter().for_each(|(name, _)| self.draft.set_named(*name, Change::Remove));
         if self.is_asking {
             return self.refuse(Said::nothing(StatusCode::UNAUTHORIZED));
         }
