@@ -157,7 +157,13 @@ impl<'a> Fields<'a> {
             return Ok(None);
         }
         let pattern = RegexBuilder::new(text).size_limit(PATTERN).build();
-        pattern.map(Some).map_err(|e| self.refuse(name, &format!("is no regular expression: {e}")))
+        pattern.map(Some).map_err(|e| {
+            // It draws the expression over several lines, and says in the
+            // last one what is wrong.
+            let drawn = e.to_string();
+            let why = drawn.lines().last().unwrap_or_default().trim_start_matches("error: ");
+            self.refuse(name, &format!("is no regular expression: {why}"))
+        })
     }
 
     /// One of a few words, when it is set.
