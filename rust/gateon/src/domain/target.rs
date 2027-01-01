@@ -186,17 +186,71 @@ pub fn is_metadata_host(host: &str) -> bool {
     host.parse().map_or_else(|_| METADATA_NAMES.contains(&name.as_str()), |ip| is_metadata(ip, false))
 }
 
+/// The address that is reached: the IPv4 one, where an IPv6 address only
+/// carries it.
+fn carried(ip: IpAddr) -> IpAddr {
+    let v4 = |a, b, c, d| IpAddr::V4(Ipv4Addr::new(a, b, c, d));
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => match (v6.segments(), v6.octets()) {
+            // NAT64 has it in its last four bytes, 6to4 after the first two.
+            ([0x64, 0xff9b, 0, 0, 0, 0, ..], [.., a, b, c, d]) | ([0x2002, ..], [_, _, a, b, c, d, ..]) => v4(a, b, c, d),
+            _ => ip,
+        },
+        ip => ip,
+    }
+}
+
+/// Where an address leads, for a connection that somebody asks the gateway
+/// to make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// The Internet.
+    Public,
+    /// This network.
+    Private,
+    /// This host.
+    Loopback,
+    /// Nowhere a service is: metadata services, link-local, multicast, and
+    /// what is reserved.
+    Nowhere,
+}
+
+impl Reach {
+    /// Where `ip` leads.
+    pub fn of(ip: IpAddr) -> Self {
+        let ip = carried(ip);
+        if is_metadata(ip, false) || ip.is_multicast() || ip.is_unspecified() {
+            return Self::Nowhere;
+        }
+        if ip.is_loopback() {
+            return Self::Loopback;
+        }
+        match ip {
+            IpAddr::V4(v4) => match v4.octets() {
+                [0 | 240.., ..] => Self::Nowhere,
+                // Shared with a provider's other customers, and for
+                // protocols, documentation and benchmarks.
+                [100, 64..=127, ..] | [192, 0, 0 | 2, _] | [198, 18 | 19, ..] | [198, 51, 100, _] | [203, 0, 113, _] => {
+                    Self::Private
+                }
+                _ if v4.is_private() => Self::Private,
+                _ => Self::Public,
+            },
+            IpAddr::V6(v6) => match v6.segments() {
+                [0xfc00..=0xfdff, ..] | [0x2001, 0xdb8, ..] => Self::Private,
+                // Teredo carries an IPv4 address that is not shown.
+                [0x2001, 0, ..] => Self::Nowhere,
+                [0x2000..=0x3fff, ..] => Self::Public,
+                _ => Self::Nowhere,
+            },
+        }
+    }
+}
+
 /// Whether an address is a cloud's metadata service. All that is link-local
 /// counts unless the operator said otherwise.
 pub fn is_metadata(ip: IpAddr, may_be_link_local: bool) -> bool {
-    let ip = match ip.to_canonical() {
-        // NAT64 carries an IPv4 address in its last four bytes.
-        IpAddr::V6(v6) if v6.segments().starts_with(&[0x64, 0xff9b, 0, 0, 0, 0]) => {
-            let [.., a, b, c, d] = v6.octets();
-            IpAddr::V4(Ipv4Addr::new(a, b, c, d))
-        }
-        ip => ip,
-    };
+    let ip = carried(ip);
     let is_link_local = match ip {
         IpAddr::V4(ip) => ip.is_link_local(),
         IpAddr::V6(ip) => ip.is_unicast_link_local(),
@@ -256,6 +310,47 @@ mod tests {
             ("mail:25/x", Scheme::Tcp),
         ] {
             assert_eq!(read(text, usual), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_address_leads_where_what_it_carries_leads() {
+        for (at, reach) in [
+            ("8.8.8.8", Reach::Public),
+            ("2606:4700::1111", Reach::Public),
+            ("64:ff9b::808:808", Reach::Public),
+            ("10.1.2.3", Reach::Private),
+            ("172.16.0.1", Reach::Private),
+            ("192.168.1.1", Reach::Private),
+            ("100.64.0.1", Reach::Private),
+            ("198.18.0.1", Reach::Private),
+            ("192.0.2.1", Reach::Private),
+            ("fd12::1", Reach::Private),
+            ("2001:db8::1", Reach::Private),
+            ("::ffff:10.0.0.1", Reach::Private),
+            ("64:ff9b::a00:1", Reach::Private),
+            ("2002:a00:1::1", Reach::Private),
+            ("127.9.9.9", Reach::Loopback),
+            ("::1", Reach::Loopback),
+            ("::ffff:127.0.0.1", Reach::Loopback),
+            ("2002:7f00:1::1", Reach::Loopback),
+            ("0.0.0.0", Reach::Nowhere),
+            ("0.1.2.3", Reach::Nowhere),
+            ("::", Reach::Nowhere),
+            ("169.254.169.254", Reach::Nowhere),
+            ("168.63.129.16", Reach::Nowhere),
+            ("64:ff9b::a9fe:a9fe", Reach::Nowhere),
+            ("2002:a9fe:a9fe::1", Reach::Nowhere),
+            ("fd00:ec2::254", Reach::Nowhere),
+            ("fe80::1", Reach::Nowhere),
+            ("224.0.0.1", Reach::Nowhere),
+            ("ff02::1", Reach::Nowhere),
+            ("255.255.255.255", Reach::Nowhere),
+            ("2001::1", Reach::Nowhere),
+            ("64:ff9b:1::a00:1", Reach::Nowhere),
+            ("::7f00:1", Reach::Nowhere),
+        ] {
+            assert_eq!(at.parse().ok().map(Reach::of), Some(reach), "{at}");
         }
     }
 

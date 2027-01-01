@@ -29,6 +29,8 @@ pub struct Env {
     /// Whether a backend may have a link-local address. All but the clouds'
     /// metadata services, which none may.
     pub link_local_targets: bool,
+    /// Whether a service on this host may be looked at.
+    pub loopback_probes: bool,
     /// Image repositories ClamAV may be run from, beside its own.
     pub clamav_images: Vec<String>,
     /// The references to secrets a middleware may use.
@@ -114,11 +116,7 @@ impl Env {
     }
 
     fn from(var: &dyn Fn(&str) -> Option<OsString>, is_dir: &dyn Fn(&str) -> bool) -> Result<Self> {
-        let text = |name: &str| match var(name).map(OsString::into_string) {
-            None => Ok(None),
-            Some(Ok(text)) => Ok(Some(text.trim().to_owned()).filter(|t| !t.is_empty())),
-            Some(Err(_)) => Err(invalid(format!("{name} is not valid UTF-8"))),
-        };
+        let text = |name: &str| text(name, var(name));
         let number = |name: &str, default: usize| match text(name)? {
             None => Ok(default),
             Some(text) => count(name, &text),
@@ -155,6 +153,7 @@ impl Env {
             trusted_proxies: networks("GATEON_TRUSTED_PROXIES", text("GATEON_TRUSTED_PROXIES")?)?,
             never_blocked: networks("GATEON_MITIGATION_ALLOWLIST", text("GATEON_MITIGATION_ALLOWLIST")?)?,
             link_local_targets: is_on("GATEON_ALLOW_LINK_LOCAL_TARGETS")?,
+            loopback_probes: is_on("GATEON_ALLOW_LOOPBACK_PROBE")?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
             trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,
             clamav_images: list(text("GATEON_CLAMAV_IMAGE_REPOSITORIES")?),
@@ -167,6 +166,13 @@ impl Env {
             workers: number("GATEON_MANAGEMENT_WORKERS", cores().min(2))?,
         })
     }
+}
+
+/// A variable's value as text; an empty one is not set.
+fn text(name: &str, value: Option<OsString>) -> Result<Option<String>> {
+    let value = value.map(OsString::into_string).transpose();
+    let value = value.map_err(|_| invalid(format!("{name} is not valid UTF-8")))?;
+    Ok(value.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()))
 }
 
 fn list(text: Option<String>) -> Vec<String> {

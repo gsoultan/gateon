@@ -135,7 +135,7 @@ impl Control {
         #[expect(clippy::cast_precision_loss, reason = "shown with two digits")]
         let memory = usage.resident as f64 / (1024.0 * 1024.0);
         v1::SystemInfo {
-            public_ip: "unknown".into(),
+            public_ip: self.public_address().map_or_else(|| "unknown".into(), |ip| ip.to_string()),
             cloudflare_reachable: self.internet().is_ok(),
             uptime: spent(self.started.elapsed()),
             goroutines: i64::try_from(usage.threads).unwrap_or(i64::MAX),

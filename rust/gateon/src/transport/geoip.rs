@@ -5,23 +5,22 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use beerus::{Code, Ctx, Error, Result};
+use gateon_proto::v1::GeoIPConfig;
 use kinetio_http::Request;
 use kinetio_http::json::{ToJson, to_vec};
 use kinetio_http::stream::{BodyReader, ResponseWriter};
 
-use super::api::{Access, Api, At, may, nothing};
+use super::api::{Access, Api, At, json, may, nothing};
 use super::caller::Caller;
 use super::form::Incoming;
 use super::{answer, watch};
 use crate::domain::fail;
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{Control, GEOIP, Note};
+use crate::usecase::{Arriving, Control, Note};
 
 /// The largest database: the one of cities has 70 MB.
 const MOST: u64 = 128 * 1024 * 1024;
@@ -62,6 +61,16 @@ pub fn bind(api: &mut Api) {
             Ok(to_vec(&Status { exists: !path.is_empty(), path, info, geofence }))
         },
     );
+    api.op("UpdateGeoIP", Access::Role(Action::Write, Resource::Middlewares))
+        .rest("POST /v1/geoip/update", json)
+        .of_type("text/plain; charset=utf-8")
+        .long()
+        .run_json(async |at: At, typed: GeoIPConfig| {
+            let note = at.says("update", "geoip", String::new());
+            let kept = at.control.update_geoip(&typed.maxmind_license_key).await?;
+            at.control.note(Note { details: format!("Downloaded {}", kept.join(", ")), ..note });
+            Ok(b"geoip database updated successfully".to_vec())
+        });
     let control = api.control.clone();
     api.rest.handle_stream(
         "POST /v1/geoip/upload",
@@ -73,30 +82,6 @@ pub fn bind(api: &mut Api) {
             watch::whole(response, answer).await;
         },
     );
-}
-
-/// Where an upload is while it arrives. However it ends, it is not left
-/// there, and the next one may begin.
-struct Arriving {
-    control: Arc<Control>,
-    path: PathBuf,
-}
-
-impl Arriving {
-    fn begin(control: &Arc<Control>) -> Result<Self> {
-        if control.receiving.swap(true, Ordering::AcqRel) {
-            return Err(Error::new(*fail::BUSY, "another database is being uploaded; try again when it is done"));
-        }
-        let path = control.env().data_dir.join(GEOIP).join(".upload.partial");
-        Ok(Self { control: control.clone(), path })
-    }
-}
-
-impl Drop for Arriving {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-        self.control.receiving.store(false, Ordering::Release);
-    }
 }
 
 async fn upload(ctx: &Ctx, req: &Request<'_>, mut body: BodyReader, control: &Arc<Control>) -> Result<String> {
@@ -111,7 +96,7 @@ async fn upload(ctx: &Ctx, req: &Request<'_>, mut body: BodyReader, control: &Ar
     };
     let mut form = Incoming::new(req.header("content-type"), "file")?;
     let arriving = Arriving::begin(control)?;
-    let path = arriving.path.clone();
+    let path = arriving.path().to_owned();
     let mut file = control
         .run(move |_| {
             path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
@@ -138,7 +123,7 @@ async fn upload(ctx: &Ctx, req: &Request<'_>, mut body: BodyReader, control: &Ar
         }
     }
     form.finish()?;
-    let path = arriving.path.clone();
+    let path = arriving.path().to_owned();
     let kept = control.run(move |control| {
         file.sync_all()?;
         let kept = control.keep_geoip(&path)?;
@@ -146,25 +131,4 @@ async fn upload(ctx: &Ctx, req: &Request<'_>, mut body: BodyReader, control: &Ar
         Ok(kept)
     });
     kept.await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::scratch;
-    use crate::usecase::first_run_tests::env;
-
-    #[test]
-    fn one_upload_at_a_time_and_nothing_of_it_stays() -> Result<()> {
-        let dir = scratch::Dir::new()?;
-        let control = Control::open(env(dir.path())?)?;
-        let first = Arriving::begin(&control)?;
-        std::fs::create_dir_all(dir.path().join(GEOIP))?;
-        std::fs::write(&first.path, "half of it")?;
-        assert!(Arriving::begin(&control).is_err());
-        let path = first.path.clone();
-        drop(first);
-        assert!(!path.exists() && Arriving::begin(&control).is_ok());
-        Ok(())
-    }
 }

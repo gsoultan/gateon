@@ -55,6 +55,11 @@ pub struct Control {
     /// Whether the Internet could be reached when it was last tried, and how
     /// long that took.
     pub(super) reached: Mutex<Option<Result<Duration, String>>>,
+    /// From where the Internet sees this host.
+    pub(super) seen_from: super::public_address::Seen,
+    pub(super) geoip_tried: super::geoip_update::Tried,
+    /// Who puts findings in words.
+    pub(super) assistant: super::assistant::Assistant,
     /// Whether a large file is being received: one at a time, or they could
     /// fill the disk.
     pub receiving: AtomicBool,
@@ -100,6 +105,9 @@ impl Control {
             study: Mutex::default(),
             known: Mutex::default(),
             reached: Mutex::default(),
+            seen_from: super::public_address::Seen::default(),
+            geoip_tried: super::geoip_update::Tried::default(),
+            assistant: super::assistant::Assistant::default(),
             receiving: AtomicBool::new(false),
         };
         let config = control.globals.get();

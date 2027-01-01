@@ -14,7 +14,7 @@ const TAIL: u64 = 128 * 1024;
 /// How deep the description's values may be in each other. They are two.
 const DEPTH: usize = 8;
 /// What lies between the tree of networks and what it says of them.
-const GAP: u64 = 16;
+pub const GAP: u64 = 16;
 
 /// What a database says it is.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -23,8 +23,12 @@ pub struct Database {
     pub kind: String,
     /// In English, if it has one.
     pub description: String,
-    nodes: u64,
-    record_size: u64,
+    /// How many nodes its tree has.
+    pub nodes: u64,
+    /// How many bits say where a node leads for one bit of the address.
+    pub record_size: u64,
+    /// Of IP, for which its tree is.
+    pub version: u64,
 }
 
 /// A value of the description.
@@ -96,6 +100,7 @@ fn described(tail: &[u8]) -> Option<(usize, Database)> {
         match (name.as_str(), value) {
             ("database_type", Value::Text(kind)) => found.kind = kind,
             ("node_count", Value::Number(count)) => found.nodes = count,
+            ("ip_version", Value::Number(version)) => found.version = version,
             ("record_size", Value::Number(size)) => found.record_size = size,
             ("description", Value::Map(texts)) => {
                 let english = texts.into_iter().find(|(language, _)| language == "en");
@@ -140,9 +145,14 @@ pub mod tests {
 
     /// A database of a kind that knows of no network.
     pub fn empty(kind: &str) -> Vec<u8> {
+        [&[0; 6 + 16][..], &described_as(kind, 24, 6)].concat()
+    }
+
+    /// The end of a database with one node.
+    pub fn described_as(kind: &str, record_size: u8, version: u8) -> Vec<u8> {
         let description = [&[7 << 5 | 1][..], &text("en"), &text("for a test")].concat();
         let about = [
-            &[7 << 5 | 5][..],
+            &[7 << 5 | 6][..],
             &text("database_type"),
             &text(kind),
             &text("description"),
@@ -153,9 +163,11 @@ pub mod tests {
             &text("node_count"),
             &[6 << 5 | 1, 1],
             &text("record_size"),
-            &[5 << 5 | 1, 24],
+            &[5 << 5 | 1, record_size],
+            &text("ip_version"),
+            &[5 << 5 | 1, version],
         ];
-        [&[0; 6 + 16][..], MARK, &about.concat()].concat()
+        [MARK, &about.concat()].concat()
     }
 
     #[test]

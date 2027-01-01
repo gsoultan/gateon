@@ -153,6 +153,7 @@ impl Api {
             routes: Vec::new(),
             status: answer::status,
             shape: Shape { status: 200, media: "application/json", file: None },
+            is_long: false,
         }
     }
 }
@@ -201,6 +202,7 @@ pub struct Operation<'a, Q> {
     routes: Vec<(&'static str, Decode<Q>)>,
     status: fn(&Error) -> u16,
     shape: Shape,
+    is_long: bool,
 }
 
 impl<Q: Clone + 'static> Operation<'_, Q> {
@@ -213,6 +215,12 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
     /// The REST status of its refusals, where it is not the usual.
     pub fn status(mut self, status: fn(&Error) -> u16) -> Self {
         self.status = status;
+        self
+    }
+
+    /// It takes as long as it takes over REST, such as a download.
+    pub fn long(mut self) -> Self {
+        self.is_long = true;
         self
     }
 
@@ -281,8 +289,11 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
             self.api.open.extend(paths);
             self.api.open.insert(format!("/gateon.v1.ApiService/{}", self.name));
         }
+        // The limit on time is the last of them.
+        let all = self.api.shared.as_slice();
+        let shared = if self.is_long { all.split_last().map_or(all, |(_, rest)| rest) } else { all };
         for (pattern, decode) in self.routes {
-            let endpoint = wrap(Op::new("gateon", self.name).on("http"), endpoint.clone(), &self.api.shared);
+            let endpoint = wrap(Op::new("gateon", self.name).on("http"), endpoint.clone(), shared);
             let (status, shape, control) = (self.status, self.shape, self.api.control.clone());
             self.api.rest.handle_fn(pattern, async move |ctx: Ctx, req: &Request<'_>| {
                 let answered = async {

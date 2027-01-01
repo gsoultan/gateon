@@ -7,26 +7,33 @@
 //! cores run them through [`Control::run`].
 
 mod accounts;
+mod assistant;
+mod backend_tls;
 mod bindings;
 mod blocks;
 mod certificates;
+mod cloudflare;
 mod control;
 mod cross;
 mod diagnose;
 mod factor;
 mod files;
 mod fixes;
+mod geoip_update;
 mod guard;
 mod manage;
 mod measure;
 mod objects;
 mod posture;
+mod probe;
+mod public_address;
 mod rules;
 mod settings;
 mod setup;
 mod study;
 mod system;
 mod tokens;
+mod trace_route;
 mod traces;
 mod trail;
 mod transfer;
@@ -36,15 +43,18 @@ mod unlisted;
 pub use certificates::Stored;
 pub use control::Control;
 pub use fixes::Fixer;
+pub use geoip_update::Arriving;
 pub use measure::{Aim, Expiry, Measures};
 pub use objects::Kept;
 pub use posture::Report;
 pub use rules::Wanted;
-pub use system::{GEOIP, VERSION};
+pub use system::VERSION;
 pub use tokens::is_api_token;
 pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
 
+#[cfg(test)]
+mod assistant_tests;
 #[cfg(test)]
 mod block_tests;
 #[cfg(test)]
@@ -55,6 +65,8 @@ mod diagnose_tests;
 pub mod first_run_tests;
 #[cfg(test)]
 mod object_tests;
+#[cfg(test)]
+mod probe_tests;
 #[cfg(test)]
 mod rule_tests;
 #[cfg(test)]

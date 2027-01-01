@@ -18,7 +18,9 @@ gateon-waf = { path = "../gateon-waf" }
 # The platform. beerus is not on crates.io yet, so it is pinned by commit.
 beerus = { git = "https://github.com/gsoultan/beerus", rev = "fd8821a1fc0fd2b0a57949aebd5ea71b5884a890" }
 kinetio = "0.3.6"
-kinetio-http = { workspace = true }
+kinetio-http = { workspace = true, features = ["tls"] }
+# TLS on a connection to an address that was judged first.
+kinetio-http-tls = "0.2.7"
 stormbreaker = { version = "0.2", default-features = false, features = ["sqlite", "postgres"] }
 
 # Sign-in.
@@ -33,6 +35,9 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 x509-parser = { version = "0.18", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 time = { version = "0.3", default-features = false }
+
+# Downloaded archives, in Rust all the way down.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 # The machine.
 nix = { version = "0.32", default-features = false, features = ["net", "fs", "hostname"] }

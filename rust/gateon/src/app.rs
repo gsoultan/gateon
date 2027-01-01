@@ -57,7 +57,10 @@ pub fn run() -> Result<()> {
         let log = Logger::default();
         let app = App::new("gateon").logger(log.clone());
         let app = if core == 0 {
-            app.server(tend(&control, log.clone())).server(renew(&control, log.clone())).server(reach(&control, log.clone()))
+            app.server(tend(&control, log.clone()))
+                .server(renew(&control, log.clone()))
+                .server(reach(&control, log.clone()))
+                .server(locate(&control, log.clone()))
         } else {
             app
         };
@@ -126,6 +129,23 @@ fn reach(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("reach", soon, work).logger(log)
+}
+
+/// How often it is looked whether there is something to fetch.
+const FETCH: Duration = Duration::from_secs(30);
+
+/// Fetches what others publish: newer GeoIP databases when they are due, and
+/// the address this host has on the Internet while somebody looks at it.
+fn locate(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, told) = (control.clone(), log.clone());
+    let work = async move |_: Ctx| {
+        control.look_from_outside().await;
+        if let Some(kept) = control.renew_geoip().await? {
+            told.info("newer GeoIP databases are in use", &[("files", &kept.join(", "))]);
+        }
+        Ok(())
+    };
+    Job::new("fetch", FETCH, work).logger(log)
 }
 
 fn listener(control: &Arc<Control>, management: &Management, log: &Logger) -> Result<impl Server + use<>> {

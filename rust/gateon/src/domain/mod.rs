@@ -4,6 +4,7 @@
 //! The rules of the gateway's accounts and its bounds on sign-in, free of
 //! storage and transport.
 
+pub mod advice;
 pub mod audit;
 pub mod boundary;
 pub mod bounded;
@@ -14,6 +15,7 @@ pub mod fail;
 pub mod gate;
 pub mod geofence;
 pub mod lockout;
+pub mod log_lines;
 pub mod network;
 pub mod objects;
 pub mod password;
@@ -21,6 +23,7 @@ pub mod password;
 #[expect(dead_code, reason = "the data plane comes next")]
 pub mod policy;
 pub mod posture;
+pub mod redact;
 pub mod role;
 pub mod routing;
 pub mod rule;

@@ -121,19 +121,19 @@ pub fn pair(certificates: &[u8], private: &[u8]) -> Result<CertifiedKey> {
     Ok(pair)
 }
 
-/// Checks a revocation list, PEM or DER. What it says is for the connections
-/// that are checked against it.
+/// A revocation list, PEM or DER. What it says is for the connections that
+/// are checked against it.
 ///
 /// # Errors
 /// When it is none.
-pub fn revocations(list: &[u8]) -> Result<()> {
+pub fn revocations(list: &[u8]) -> Result<CertificateRevocationListDer<'static>> {
     let refused = || invalid("this is no revocation list that can be read");
     let der = match CertificateRevocationListDer::from_pem_slice(list) {
         Ok(der) => der,
-        Err(_) => CertificateRevocationListDer::from(list),
+        Err(_) => CertificateRevocationListDer::from(list.to_vec()),
     };
-    let (rest, _) = CertificateRevocationList::from_der(&der).map_err(|_| refused())?;
-    if rest.is_empty() { Ok(()) } else { Err(refused()) }
+    let is_whole = CertificateRevocationList::from_der(&der).is_ok_and(|(rest, _)| rest.is_empty());
+    if is_whole { Ok(der) } else { Err(refused()) }
 }
 
 /// The name a certificate is for, as a file can be called.
