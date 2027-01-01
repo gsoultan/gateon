@@ -102,3 +102,43 @@ func TestGateonProfileRulesAreDeliberate(t *testing.T) {
 		}
 	}
 }
+
+// TestAScopeThatWasAcceptedStillIs guards the limit against the profiles growing
+// under it. Naming gateon's counterparts makes each profile longer, and a scope
+// over the limit is dropped whole: an install whose scope fit 2000 before would
+// have lost every exemption it had.
+func TestAScopeThatWasAcceptedStillIs(t *testing.T) {
+	const before = 2000
+	for _, name := range Names() {
+		shipped := len(byName[Profile(name)]())
+		all, _ := Exceptions([]string{name})
+		largest := before / (shipped + 2*len(gateonRules[Profile(name)]))
+		if got := len(uniqueOnceScoped(all)) * largest; got > maxScopedExceptions {
+			t.Errorf("%s: a scope of %d paths times fields was accepted and now makes %d exceptions, over %d",
+				name, largest, got, maxScopedExceptions)
+		}
+	}
+}
+
+// TestScopingRepeatsNothing holds the scoped list to one entry per rule, path and
+// field. A profile names a rule for several fields, and each used to be expanded
+// to the operator's whole list again.
+func TestScopingRepeatsNothing(t *testing.T) {
+	in, _ := Exceptions([]string{string(IssueTracker), string(WordPress)})
+	out, err := ApplyScope(in, Scope{Paths: []string{"/a", "/b"}, Fields: []string{"x", "y"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type entry struct {
+		rule      types.RuleID
+		path, key string
+	}
+	seen := map[entry]bool{}
+	for _, e := range out {
+		k := entry{e.RuleID, e.Path, e.Key}
+		if seen[k] {
+			t.Errorf("%+v is there twice", k)
+		}
+		seen[k] = true
+	}
+}

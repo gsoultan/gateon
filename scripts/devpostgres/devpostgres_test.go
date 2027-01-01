@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const defaultPort = 54329
@@ -80,18 +81,46 @@ func (e env) run(t *testing.T, args ...string) (string, error) {
 	return string(out), err
 }
 
-// occupy holds port the way a local Postgres would, or reports that something
-// already holds it, which is the same thing for these tests.
+// occupy holds port the way a local Postgres would, or leaves it to whatever
+// already serves there, which is the same thing for these tests.
+//
+// A failed listen alone does not mean something serves there. These ports are
+// inside Linux's ephemeral range, so another package's outbound connection can
+// own one for a moment: nothing accepts on it, the script rightly sees no
+// server, and the test would fail over a port it never occupied. So wait until
+// the port is either ours or answers.
 func occupy(t *testing.T, port int) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
-	if err != nil {
+	addr := "127.0.0.1:" + strconv.Itoa(port)
+	for deadline := time.Now().Add(20 * time.Second); ; <-time.After(50 * time.Millisecond) {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil {
+			t.Cleanup(func() { _ = ln.Close() })
+			return
+		}
 		if errors.Is(err, os.ErrPermission) {
 			t.Skipf("cannot listen on %d: %v", port, err)
 		}
-		return // already held by something else
+		if c, dialErr := net.DialTimeout("tcp", addr, time.Second); dialErr == nil {
+			_ = c.Close()
+			return // already served by something else
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("port %d is neither free nor served: %v", port, err)
+		}
+	}
+}
+
+// occupyAny holds a port the kernel says is free, for tests that do not care
+// which one it is.
+func occupyAny(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
+	return ln.Addr().(*net.TCPAddr).Port
 }
 
 func (e env) publishedPort(t *testing.T) string {
@@ -155,8 +184,7 @@ func TestStoppedContainerOnATakenPortSaysWhatToDo(t *testing.T) {
 // either used or refused, never swapped for another.
 func TestExplicitPortIsNotSilentlyReplaced(t *testing.T) {
 	e := newEnv(t)
-	occupy(t, defaultPort+7)
-	t.Setenv("GATEON_PG_PORT", strconv.Itoa(defaultPort+7))
+	t.Setenv("GATEON_PG_PORT", strconv.Itoa(occupyAny(t)))
 
 	out, err := e.run(t, "up")
 	if err == nil || !strings.Contains(out, "GATEON_PG_PORT") {

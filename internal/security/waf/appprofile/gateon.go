@@ -5,6 +5,7 @@ package appprofile
 
 import (
 	"github.com/gsoultan/gwaf/rules"
+	"github.com/gsoultan/gwaf/ruleset/core"
 	"github.com/gsoultan/gwaf/types"
 )
 
@@ -44,17 +45,31 @@ var gateonRules = map[Profile][]types.RuleID{
 		// `proxy_pass http://127.0.0.1:8080` or a `.env.example` carrying
 		// `postgres://user:pass@localhost:5432` is the ordinary shape of it.
 		1150003,
-
-		// 1151008, "Advanced shell injection attempt": a shell metacharacter
-		// followed by a binary name — `&& make test`, a backticked command in a
-		// README, `; python`.
-		//
-		// Same reasoning as gwaf's IDShelliSemantic, which this profile already
-		// exempts: the finding is about a string reaching a shell. In a field
-		// that is displayed it reaches a renderer. A CI workflow and a fenced
-		// code block are what these applications exist to hold.
-		1151008,
 	},
+}
+
+// counterparts names, for a gwaf detector, the other rules that look for the same
+// thing in the same place: gateon's, and gwaf's own at Medium confidence, which
+// paranoia 2 loads and which gwaf's platform profiles leave out.
+//
+// A profile that says "this field is displayed, never executed" has answered for
+// the pair: PHP in a comment is no more executed when a substring finds it than
+// when a parser does. So where a profile exempts the detector on a path and a
+// field, its counterparts are exempt there too, and nowhere else.
+//
+// Up to gwaf v0.7.0 none of this was needed, for a bad reason: an exempted match
+// ended evaluation, so every rule after it, these included, was switched off for
+// the whole request. Sending what one field was exempted for hid an attack in
+// any other. With that fixed, each rule that should stay quiet has to be named.
+var counterparts = map[types.RuleID][]types.RuleID{
+	// "<?php" in an argument, and the names of PHP's dangerous functions.
+	core.IDPHPSemantic: {1100005, 1210003, core.IDPHPSuspicious},
+	// A separator followed by a command's name: `| sh`, `&& make test`.
+	core.IDShelliSemantic: {1151002, 1151008, core.IDShelliSuspicious},
+	// "<script", an inline handler, and the calls obfuscated scripts use.
+	core.IDXSSSemantic: {1141000, 1141002, 1210002, core.IDXSSSuspicious},
+	// A tautology, a time delay and a schema table.
+	core.IDSQLiSemantic: {1140001, 1140000, 1140002, core.IDSQLiSuspicious},
 }
 
 // GateonExceptions returns gateon's own contribution to a profile.
@@ -64,15 +79,20 @@ var gateonRules = map[Profile][]types.RuleID{
 // halves, and one which does gets both re-pointed by ApplyScope.
 // A keyed exception is what that function re-scopes, so these carry keys.
 func GateonExceptions(p Profile) []rules.Exception {
-	ids := gateonRules[p]
-	if len(ids) == 0 {
-		return nil
-	}
 	const note = "this application stores attack payloads as content by design; " +
 		"the field is displayed, never executed or queried (gateon rule)"
 
-	out := make([]rules.Exception, 0, len(ids)*2)
-	for _, id := range ids {
+	var out []rules.Exception
+	if shipped, ok := byName[p]; ok {
+		for _, e := range shipped() {
+			for _, id := range counterparts[e.RuleID] {
+				twin := e
+				twin.RuleID = id
+				out = append(out, twin)
+			}
+		}
+	}
+	for _, id := range gateonRules[p] {
 		for _, k := range []string{"description", "body"} {
 			out = append(out, rules.Exception{
 				RuleID: id, Path: "/rest/api/*", Target: types.TargetArgs, Key: k, Note: note,
