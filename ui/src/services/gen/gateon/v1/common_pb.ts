@@ -753,7 +753,8 @@ export enum CertificateSource {
   CLOUDFLARE_ORIGIN_CA = 2,
 
   /**
-   * Let's Encrypt over DNS-01 through Cloudflare. Not yet offered.
+   * Let's Encrypt over DNS-01 through Cloudflare: the token writes the
+   * _acme-challenge TXT record in the host's zone and removes it again.
    *
    * @generated from enum value: CERTIFICATE_SOURCE_ACME_DNS01_CLOUDFLARE = 3;
    */

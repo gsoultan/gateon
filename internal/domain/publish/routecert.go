@@ -40,7 +40,8 @@ func (r RouteCertificates) PrepareRouteCertificate(ctx context.Context, rt *gate
 // it does not have one for its host already. AUTO is decided by the host's
 // zone: a Cloudflare Origin CA certificate when the zone is on Cloudflare,
 // the token can act on it and the record is proxied; Let's Encrypt over
-// HTTP-01 otherwise. The returned function undoes the work when the save
+// DNS-01 through Cloudflare when the token can act on the zone but the
+// record is not proxied, and over HTTP-01 when the zone is not on Cloudflare. The returned function undoes the work when the save
 // does not happen, and releases the route's previous managed certificate,
 // if no other route uses it, when it does.
 func (s *Service) PrepareRouteCertificate(ctx context.Context, rt *gateonv1.Route) (func(context.Context, bool), error) {
@@ -53,8 +54,8 @@ func (s *Service) prepareRouteCertificate(ctx context.Context, rt *gateonv1.Rout
 	if src == gateonv1.CertificateSource_CERTIFICATE_SOURCE_UNSPECIFIED {
 		return nil, nil
 	}
-	if src != srcAuto && src != srcOriginCA && src != srcHTTP01 {
-		return nil, invalid("a route's certificate can be Automatic, Cloudflare Origin CA or Let's Encrypt (HTTP-01)")
+	if src != srcAuto && src != srcOriginCA && src != srcDNS01 && src != srcHTTP01 {
+		return nil, invalid("a route's certificate can be Automatic, Cloudflare Origin CA or Let's Encrypt (DNS-01 or HTTP-01)")
 	}
 	host := cloudflare.NormalizeHost(router.HostFromRule(rt.GetRule()))
 	if host == "" || strings.ContainsAny(host, "*{}") {
@@ -83,10 +84,7 @@ func (s *Service) obtainForRoute(ctx context.Context, rt *gateonv1.Route, host s
 	previous := s.storedManagedIDs(ctx, rt.GetId())
 	zone := s.d.Zones.Detect(ctx, host)
 	if src == srcAuto {
-		src = srcHTTP01
-		if zone.GetZoneId() != "" && zone.GetRecordExists() && zone.GetRecordProxied() {
-			src = srcOriginCA
-		}
+		src = autoRouteSource(zone)
 	}
 	tlsConf := rt.GetTls()
 	if src == srcHTTP01 {
@@ -94,12 +92,12 @@ func (s *Service) obtainForRoute(ctx context.Context, rt *gateonv1.Route, host s
 		tlsConf.CertificateIds = slices.DeleteFunc(tlsConf.CertificateIds, isManagedID)
 		return s.afterRouteSave(rt, previous, nil), nil
 	}
+	issuer := issuerOf(src)
 	if zone.GetZoneId() == "" {
-		return nil, invalid("a Cloudflare Origin CA certificate for %s needs an API token that can see its zone, "+
-			"with Zone · SSL and Certificates · Edit", host)
+		return nil, invalid("a %s needs an API token that can see its zone, with %s", certName(issuer, host), permissionFor(issuer))
 	}
-	id, undo, err := s.installOriginCA(ctx, host, keyTypeOf(gateonv1.CertificateKeyType_CERTIFICATE_KEY_TYPE_UNSPECIFIED),
-		zone.GetZoneId())
+	id, undo, err := s.installManaged(ctx, issuer, host,
+		keyTypeOf(gateonv1.CertificateKeyType_CERTIFICATE_KEY_TYPE_UNSPECIFIED), zone.GetZoneId())
 	if err != nil {
 		return nil, err
 	}
@@ -108,11 +106,34 @@ func (s *Service) obtainForRoute(ctx context.Context, rt *gateonv1.Route, host s
 	return s.afterRouteSave(rt, previous, undo), nil
 }
 
+// autoRouteSource is what Automatic means for a route on zone: Origin CA
+// behind a proxied record, Let's Encrypt over DNS-01 on any other record in
+// a zone the token can act on, and over HTTP-01 when it cannot.
+func autoRouteSource(zone *gateonv1.ZoneDetection) gateonv1.CertificateSource {
+	switch {
+	case zone.GetZoneId() == "":
+		return srcHTTP01
+	case zone.GetRecordExists() && zone.GetRecordProxied():
+		return srcOriginCA
+	default:
+		return srcDNS01
+	}
+}
+
+// permissionFor is the token permission an issuer needs on the zone.
+func permissionFor(issuer managedcert.Issuer) string {
+	if issuer == managedcert.IssuerACMEDNS01 {
+		return "Zone · DNS · Edit"
+	}
+	return "Zone · SSL and Certificates · Edit"
+}
+
 // covered reports whether rt already has what src asks for, for host. A
 // route saved again unchanged therefore costs nothing, and a published route,
 // which carries its certificate already, is not given a second one.
 func (s *Service) covered(ctx context.Context, rt *gateonv1.Route, host string, src gateonv1.CertificateSource) bool {
-	if src != srcOriginCA && rt.GetTls().GetAcmeEnabled() && !slices.ContainsFunc(rt.GetTls().GetCertificateIds(), isManagedID) {
+	if (src == srcAuto || src == srcHTTP01) && rt.GetTls().GetAcmeEnabled() &&
+		!slices.ContainsFunc(rt.GetTls().GetCertificateIds(), isManagedID) {
 		return true
 	}
 	if src == srcHTTP01 {
@@ -126,7 +147,8 @@ func (s *Service) covered(ctx context.Context, rt *gateonv1.Route, host string, 
 		if !isManagedID(id) {
 			continue
 		}
-		if c, err := store.Get(ctx, strings.TrimPrefix(id, managedCertPrefix)); err == nil && slices.Contains(c.Hosts, host) {
+		c, err := store.Get(ctx, strings.TrimPrefix(id, managedCertPrefix))
+		if err == nil && slices.Contains(c.Hosts, host) && (src == srcAuto || c.Issuer == issuerOf(src)) {
 			return true
 		}
 	}

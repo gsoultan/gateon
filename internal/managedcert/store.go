@@ -31,7 +31,16 @@ const (
 	// IssuerGateonServiceClient is the gateway's own client certificate for
 	// mutual TLS to services, signed by its service CA (ADR 0115, phase 2).
 	IssuerGateonServiceClient Issuer = "gateon_service_client"
+	// IssuerGateonOriginPull is a zone's origin-pull certificate, signed by
+	// the gateway's origin-pull CA and uploaded to Cloudflare, which presents
+	// it (ADR 0115, phase 3). The gateway never serves it, so no node writes
+	// its files.
+	IssuerGateonOriginPull Issuer = "gateon_origin_pull"
 )
+
+// Served reports whether the gateway presents certificates from i itself,
+// and so whether each node writes their files.
+func (i Issuer) Served() bool { return i != IssuerGateonOriginPull }
 
 // MaxPageSize bounds one List page.
 const MaxPageSize = 100
