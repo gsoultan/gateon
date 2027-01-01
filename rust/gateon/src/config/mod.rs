@@ -13,3 +13,4 @@ pub use env::Env;
 pub use env::Files;
 pub use global::Globals;
 pub use management::Management;
+pub use sealed::seal;

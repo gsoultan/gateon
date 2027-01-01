@@ -28,4 +28,5 @@ pub mod settings;
 pub mod target;
 pub mod token;
 pub mod totp;
+pub mod trust;
 pub mod withheld;

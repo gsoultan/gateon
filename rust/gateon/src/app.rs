@@ -54,7 +54,7 @@ pub fn run() -> Result<()> {
     beerus::serve(workers, |core| {
         let log = Logger::default();
         let app = App::new("gateon").logger(log.clone());
-        let app = if core == 0 { app.server(tend(&control, log.clone())) } else { app };
+        let app = if core == 0 { app.server(tend(&control, log.clone())).server(renew(&control, log.clone())) } else { app };
         match listener(&control, &management, &log) {
             Ok(server) => app.server(server),
             Err(e) => app.server(Failed(e)),
@@ -81,6 +81,17 @@ fn tend(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("audit-retention", ROUND, work).logger(log)
+}
+
+/// How often it is seen to that the certificates between the gateway and its
+/// services are good, and are the ones every gateway on the database has.
+const RENEWAL: Duration = Duration::from_secs(60);
+
+/// Renews those certificates and the list of the revoked.
+fn renew(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| if control.is_setup_required() { Ok(()) } else { control.run(Control::tend_trust).await };
+    Job::new("service-trust", RENEWAL, work).logger(log)
 }
 
 fn listener(control: &Arc<Control>, management: &Management, log: &Logger) -> Result<impl Server + use<>> {

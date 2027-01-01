@@ -27,6 +27,8 @@ pub static TOO_LARGE: LazyLock<Code> = LazyLock::new(|| Code::new("too_large"));
 pub static SET_UP: LazyLock<Code> = LazyLock::new(|| Code::new("setup_completed"));
 /// Entries of the audit trail are not signed, so there is no chain.
 pub static UNSIGNED: LazyLock<Code> = LazyLock::new(|| Code::new("audit_unsigned"));
+/// The gateway has to be set up otherwise for this.
+pub static NOT_READY: LazyLock<Code> = LazyLock::new(|| Code::new("failed_precondition"));
 /// The role of the caller does not allow it.
 pub static ROLE: LazyLock<Code> = LazyLock::new(|| Code::new("insufficient_role"));
 

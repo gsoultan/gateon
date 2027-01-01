@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use beerus::{Error, Result};
+use beerus::{Code, Error, Result};
 use gateon_proto::{json, v1};
 use kinetio_http::protobuf::Message;
 
@@ -301,6 +301,24 @@ impl Control {
     /// written.
     pub fn save_object<T: Kept>(&self, item: T, is_admin: bool) -> Result<T> {
         let _one_at_a_time = self.objects.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.keep(item, is_admin)
+    }
+
+    /// Changes the object `id` with nobody else changing it meanwhile.
+    ///
+    /// # Errors
+    /// [`Code::NOT_FOUND`]; those of `change`; as
+    /// [`Control::save_object`].
+    pub(super) fn edit_object<T: Kept>(&self, id: &str, is_admin: bool, change: impl FnOnce(&mut T) -> Result<()>) -> Result<T> {
+        let _one_at_a_time = self.objects.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = self.objects.all::<T>().get(id).cloned();
+        let held = held.ok_or_else(|| Error::new(Code::NOT_FOUND, format!("there is no {} {id:?}", T::KIND)))?;
+        let mut item = T::clone(&held);
+        change(&mut item)?;
+        self.keep(item, is_admin)
+    }
+
+    fn keep<T: Kept>(&self, item: T, is_admin: bool) -> Result<T> {
         let item = self.judged(&self.objects, item, is_admin)?;
         self.records()?.put(T::KIND, item.id(), &written(&item)?)?;
         self.objects.hold(item.clone());

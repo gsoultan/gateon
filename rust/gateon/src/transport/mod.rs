@@ -23,6 +23,7 @@ mod shield;
 mod sign_in;
 mod trail;
 mod transfer;
+mod trust;
 mod watch;
 
 use std::rc::Rc;
@@ -49,6 +50,7 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
     transfer::bind(&mut api);
     trail::bind(&mut api);
     certificates::bind(&mut api);
+    trust::bind(&mut api);
     health::bind(&mut api, control);
     Gate::new(api, control.clone(), management.clone())
 }

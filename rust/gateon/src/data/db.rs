@@ -14,6 +14,7 @@ use super::audit::{Floor, Line};
 use super::objects::Object;
 use super::place::Place;
 use super::tokens::ApiToken;
+use super::trust::{InstanceCertificate, ManagedCertificate, ServiceCa};
 use super::users::User;
 
 /// A pool of connections to either engine.
@@ -55,7 +56,8 @@ impl Db {
     /// # Errors
     /// When it cannot be reached, or is not one this gateway can use.
     pub fn open(place: &Place) -> Result<Self> {
-        Self::with(place, &[User::TABLE, Object::TABLE, ApiToken::TABLE, Line::TABLE, Floor::TABLE])
+        let trust = [ServiceCa::TABLE, InstanceCertificate::TABLE, ManagedCertificate::TABLE];
+        Self::with(place, &[&[User::TABLE, Object::TABLE, ApiToken::TABLE, Line::TABLE, Floor::TABLE], &trust[..]].concat())
     }
 
     /// Opens a database for the audit trail alone.

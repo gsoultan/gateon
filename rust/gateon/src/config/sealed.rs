@@ -205,16 +205,23 @@ fn resolve(text: &str, var: Var<'_>) -> Result<String> {
     var(name).ok_or_else(|| invalid(format!("the environment variable {name} is not set")))
 }
 
+/// A seal under the operator's key.
+///
+/// # Errors
+/// When the cipher refuses it.
+pub fn seal(key: &str) -> Result<Seal> {
+    let mut derived = [0; 32];
+    derived.iter_mut().zip(digest(&SHA256, key.as_bytes()).as_ref()).for_each(|(d, s)| *d = *s);
+    Seal::new(&derived)
+}
+
 impl Vault {
     /// A vault under the operator's key, if there is one.
     ///
     /// # Errors
     /// When the cipher refuses it.
     pub fn new(key: Option<&str>) -> Result<Self> {
-        let Some(key) = key else { return Ok(Self(None)) };
-        let mut derived = [0; 32];
-        derived.iter_mut().zip(digest(&SHA256, key.as_bytes()).as_ref()).for_each(|(d, s)| *d = *s);
-        Seal::new(&derived).map(|seal| Self(Some(seal)))
+        key.map(seal).transpose().map(Self)
     }
 
     /// Puts each secret's value in its place.

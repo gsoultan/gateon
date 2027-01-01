@@ -20,6 +20,7 @@ mod setup;
 mod tokens;
 mod trail;
 mod transfer;
+mod trust;
 
 pub use certificates::Stored;
 pub use control::Control;
@@ -39,3 +40,5 @@ mod settings_tests;
 mod tests;
 #[cfg(test)]
 mod trail_tests;
+#[cfg(test)]
+mod trust_tests;

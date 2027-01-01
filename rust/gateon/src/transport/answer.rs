@@ -29,6 +29,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
     [
         (Code::INVALID, 400, Rpc::InvalidArgument),
         (*fail::UNSIGNED, 400, Rpc::FailedPrecondition),
+        (*fail::NOT_READY, 400, Rpc::FailedPrecondition),
         (Code::UNAUTHORIZED, 401, Rpc::Unauthenticated),
         (*fail::CHALLENGE, 401, Rpc::Unauthenticated),
         (Code::FORBIDDEN, 403, Rpc::PermissionDenied),

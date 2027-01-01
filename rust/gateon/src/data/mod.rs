@@ -13,6 +13,7 @@ pub mod geoip;
 mod objects;
 mod place;
 mod tokens;
+mod trust;
 mod users;
 
 pub use archive::Archive;
@@ -21,4 +22,5 @@ pub use db::Db;
 pub use objects::Records;
 pub use place::Place;
 pub use tokens::{ApiToken, Tokens};
+pub use trust::{InstanceCertificate, MOST_LISTED, ManagedCertificate, ServiceCa, Trust};
 pub use users::{User, Users};

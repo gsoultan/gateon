@@ -72,6 +72,11 @@ impl Scheme {
         }
     }
 
+    /// Whether it is bytes or datagrams that are passed on, and not requests.
+    pub fn is_stream(self) -> bool {
+        matches!(self, Self::Tcp | Self::Udp)
+    }
+
     /// Whether it runs on UDP.
     pub fn is_datagram(self) -> bool {
         matches!(self, Self::H3 | Self::Udp)
@@ -107,12 +112,11 @@ impl Target {
             }
             None => (usual, text),
         };
-        let is_stream = |s: Scheme| matches!(s, Scheme::Tcp | Scheme::Udp);
-        if is_stream(scheme) != is_stream(usual) || (is_stream(usual) && scheme != usual) {
+        if scheme.is_stream() != usual.is_stream() || (usual.is_stream() && scheme != usual) {
             return Err(refused("is of another kind than its service"));
         }
         let (authority, base) = rest.find('/').and_then(|at| rest.split_at_checked(at)).unwrap_or((rest, ""));
-        if base.contains(['?', '#', '\\']) || base.contains(char::is_whitespace) || (is_stream(scheme) && !base.is_empty()) {
+        if base.contains(['?', '#', '\\']) || base.contains(char::is_whitespace) || (scheme.is_stream() && !base.is_empty()) {
             return Err(refused("has something after its address that no backend is given"));
         }
         let (host, port) = split(authority).ok_or_else(|| refused("names no host and port that could be connected to"))?;
