@@ -14,7 +14,7 @@ import { certificateModeOf, withCertificateMode, type CertificateMode } from "./
 
 /** What each certificate choice does, in the words the Publish an app wizard uses. */
 const CERTIFICATE_HELP: Record<CertificateMode, string> = {
-  auto: "On Cloudflare and proxied: a Cloudflare Origin CA certificate, issued when you save. Otherwise: Let's Encrypt. Gateon renews it.",
+  auto: "On Cloudflare: Cloudflare Origin CA when proxied, Let's Encrypt over DNS-01 when DNS only, issued when you save. Elsewhere: Let's Encrypt over HTTP-01. Gateon renews it.",
   acme: "Let's Encrypt over HTTP-01, obtained on the first visit; port 80 must reach this gateway.",
   choose: "Serve certificates you manage yourself.",
 };

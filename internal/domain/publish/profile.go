@@ -53,20 +53,46 @@ const originPullAuthorityID = "publish-cloudflare-origin-pull"
 
 var originPullCA = builtinca.Prefix + "cloudflare-origin-pull-ca"
 
+// pullCheck is what a published route checks the client for.
+type pullCheck int
+
+const (
+	pullNone   pullCheck = iota // any client
+	pullShared                  // Cloudflare's shared origin-pull certificate
+	pullZone                    // the zone's own, signed by the gateway's origin-pull CA
+)
+
 // tlsOption is the shared TLS option for s: 1.3 only by default, 1.2 and
-// 1.3 when asked, and, for a route only Cloudflare may reach, requiring
-// Cloudflare's origin-pull client certificate. TLS 1.0 and 1.1 are never
-// offered.
+// 1.3 when asked, and, for a route only Cloudflare may reach, requiring an
+// origin-pull client certificate. TLS 1.0 and 1.1 are never offered.
 func tlsOption(s *spec) *gateonv1.TLSOption {
+	check := pullNone
+	switch {
+	case s.zonePull:
+		check = pullZone
+	case s.restrict:
+		check = pullShared
+	}
+	return publishOption(s.tlsPolicy == gateonv1.TlsVersionPolicy_TLS_VERSION_POLICY_TLS12_AND_13, check)
+}
+
+// publishOption is publishing's TLS option for a version policy and check.
+// The name says both, so a route's option is reused by name.
+func publishOption(tls12 bool, check pullCheck) *gateonv1.TLSOption {
 	o := &gateonv1.TLSOption{Name: "publish-tls13", MinTlsVersion: "TLS1.3", MaxTlsVersion: "TLS1.3",
 		AlpnProtocols: []string{"h2", "http/1.1"}}
-	if s.tlsPolicy == gateonv1.TlsVersionPolicy_TLS_VERSION_POLICY_TLS12_AND_13 {
+	if tls12 {
 		o.Name, o.MinTlsVersion = "publish-tls12", "TLS1.2"
 	}
-	if s.restrict {
+	switch check {
+	case pullShared:
 		o.Name += "-cloudflare-only"
 		o.ClientAuthType = "RequireAndVerifyClientCert"
 		o.ClientAuthorityIds = []string{originPullAuthorityID}
+	case pullZone:
+		o.Name += "-cloudflare-zone"
+		o.ClientAuthType = "RequireAndVerifyClientCert"
+		o.ClientAuthorityIds = []string{zoneAuthorityID}
 	}
 	return o
 }

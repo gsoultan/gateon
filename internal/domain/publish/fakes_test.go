@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -157,6 +158,7 @@ func (f fakeEntrypoints) List(context.Context) []*gateonv1.EntryPoint { return f
 type fakeIssuer struct {
 	mu      sync.Mutex
 	issued  int
+	issuers []managedcert.Issuer
 	revoked []string
 	fail    bool
 }
@@ -168,7 +170,14 @@ func (f *fakeIssuer) Issue(_ context.Context, c managedcert.Certificate) (manage
 		return c, errors.New("cloudflare: rate limited")
 	}
 	f.issued++
-	c.Issuer, c.CertPEM, c.KeyPEM, c.ProviderCertID = managedcert.IssuerCloudflareOriginCA, "CERT", "KEY", "cf-cert-1"
+	f.issuers = append(f.issuers, c.Issuer)
+	c.CertPEM, c.KeyPEM, c.ProviderCertID = "CERT", "KEY", ""
+	switch c.Issuer {
+	case managedcert.IssuerCloudflareOriginCA:
+		c.ProviderCertID = "cf-cert-1"
+	case managedcert.IssuerGateonOriginPull:
+		c.ProviderCertID = fmt.Sprintf("aop-%d", f.issued)
+	}
 	return c, nil
 }
 
@@ -290,4 +299,27 @@ func newEnv(t *testing.T, withToken bool) *env {
 
 func cfRecord(name, content string, proxied bool) cloudflare.DNSRecord {
 	return cloudflare.DNSRecord{ID: "r1", Type: "A", Name: name, Content: content, Proxied: proxied}
+}
+
+// fakePullCA is the gateway's origin-pull CA: available unless err is set.
+type fakePullCA struct {
+	err       error
+	installed int
+}
+
+func (f *fakePullCA) Available(context.Context) error { return f.err }
+
+func (f *fakePullCA) Install(context.Context) (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
+	f.installed++
+	return "/data/certs/service-trust/origin-pull-ca.crt", nil
+}
+
+// withZonePull gives e's publish service an origin-pull CA.
+func withZonePull(e *env) *fakePullCA {
+	f := &fakePullCA{}
+	e.svc.d.OriginPull = f
+	return f
 }

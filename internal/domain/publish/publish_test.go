@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/gsoultan/gateon/internal/managedcert"
 	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
@@ -116,8 +118,45 @@ func TestPlanOriginCAWithDNSOnlyIsBlocked(t *testing.T) {
 		t.Fatal("an Origin CA certificate on a DNS-only record was not blocked")
 	}
 	req.CertificateSource = gateonv1.CertificateSource_CERTIFICATE_SOURCE_AUTO
-	if p := mustPlan(t, e, req); p.GetCertificateSource() != gateonv1.CertificateSource_CERTIFICATE_SOURCE_ACME_HTTP01 {
+	if p := mustPlan(t, e, req); p.GetCertificateSource() != gateonv1.CertificateSource_CERTIFICATE_SOURCE_ACME_DNS01_CLOUDFLARE {
 		t.Fatalf("AUTO with DNS-only chose %v", p.GetCertificateSource())
+	}
+}
+
+// A DNS-only host on a zone the token can act on gets Let's Encrypt over
+// DNS-01: no inbound port, and a certificate browsers trust. It used to get
+// HTTP-01, which fails on a gateway that port 80 does not reach.
+func TestPublishingADNSOnlyHostObtainsLetsEncryptOverDNS01(t *testing.T) {
+	e := newEnv(t, true)
+	req := appRequest()
+	req.DnsOnly = true
+	p := mustPlan(t, e, req)
+	if len(p.GetBlockers()) != 0 || !strings.Contains(steps(p.GetSteps()), "certificate:create") {
+		t.Fatalf("plan %s, blockers %v", steps(p.GetSteps()), p.GetBlockers())
+	}
+	res, err := e.svc.Apply(context.Background(), req, p.GetPlanHash())
+	if err != nil || !res.GetOk() {
+		t.Fatalf("Apply = %+v, %v", res, err)
+	}
+	if len(e.issuer.issuers) != 1 || e.issuer.issuers[0] != managedcert.IssuerACMEDNS01 {
+		t.Fatalf("issued by %v, want one Let's Encrypt DNS-01 certificate", e.issuer.issuers)
+	}
+	rt, _ := e.routes.get(res.GetRouteId())
+	if rt.GetTls().GetAcmeEnabled() || len(rt.GetTls().GetCertificateIds()) != 1 {
+		t.Fatalf("route tls %+v: the DNS-01 certificate is attached, autocert is not used", rt.GetTls())
+	}
+}
+
+// Without a token that can act on the zone, DNS-01 is refused at planning
+// rather than failing half way through a publish.
+func TestPublishingOverDNS01WithoutATokenIsBlocked(t *testing.T) {
+	e := newEnv(t, false)
+	req := appRequest()
+	req.DnsOnly, req.SkipDnsRecord = true, true
+	req.CertificateSource = gateonv1.CertificateSource_CERTIFICATE_SOURCE_ACME_DNS01_CLOUDFLARE
+	p := mustPlan(t, e, req)
+	if !slices.ContainsFunc(p.GetBlockers(), func(b string) bool { return strings.Contains(b, "Zone · DNS · Edit") }) {
+		t.Fatalf("blockers %v", p.GetBlockers())
 	}
 }
 

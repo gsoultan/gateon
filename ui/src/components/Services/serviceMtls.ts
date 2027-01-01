@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { ServiceInstanceCertificate } from "../../services/gen/gateon/v1/service_pb";
+import { DAY_MS } from "../../utils/dashboard";
 
 /** What the gateway's certificate names it, for an instance to check. */
 export const GATEWAY_URI = "urn:gateon:service-client";
@@ -111,4 +112,32 @@ export function saveText(name: string, text: string): void {
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** How close an instance certificate is to expiry, as the warning reads it. */
+export interface Expiry {
+  /** Whole days left, 0 or less once it has expired. */
+  days: number;
+  state: "ok" | "soon" | "expired";
+}
+
+/**
+ * An instance certificate is installed by hand and nothing renews it, so the
+ * warning starts as early as for any served certificate (CERT_WARN_DAYS).
+ */
+export function expiryOf(notAfter: string, now: number, warnDays: number): Expiry | null {
+  const end = Date.parse(notAfter);
+  if (Number.isNaN(end)) return null;
+  const days = Math.floor((end - now) / DAY_MS);
+  if (end <= now) return { days: Math.min(days, 0), state: "expired" };
+  return { days, state: days < warnDays ? "soon" : "ok" };
+}
+
+/** The line under a certificate: its date, and how soon when that matters. */
+export function expiryText(notAfter: string, e: Expiry | null): string {
+  const date = notAfter.slice(0, 10);
+  if (!e || e.state === "ok") return `Expires ${date}`;
+  if (e.state === "expired") return `Expired ${date}`;
+  if (e.days === 0) return `Expires today (${date})`;
+  return `Expires in ${e.days} ${e.days === 1 ? "day" : "days"} (${date})`;
 }
