@@ -50,6 +50,7 @@ type rows interface {
 	with(ex runtime.Executor) rows
 	executor() runtime.Executor
 	caGet(ctx context.Context, lock bool) (caRecord, bool, error)
+	caGetID(ctx context.Context, id string) (caRecord, bool, error)
 	caInsert(ctx context.Context, rec *caRecord) error
 	caSetCRL(ctx context.Context, pem string, number int64, next, at time.Time) error
 	certInsert(ctx context.Context, rec *certRecord) error
