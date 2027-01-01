@@ -69,6 +69,16 @@ pub struct At {
 }
 
 impl At {
+    /// Whether an administrator asks.
+    pub fn is_admin(&self) -> bool {
+        self.caller.session.as_ref().is_some_and(|s| s.role == role::ADMIN)
+    }
+
+    /// Whether the caller's role allows it.
+    pub fn may(&self, action: Action, resource: Resource) -> bool {
+        self.caller.session.as_ref().is_some_and(|s| may(&self.control, s, action, resource).is_ok())
+    }
+
     /// Runs `work` where it may block.
     ///
     /// # Errors
@@ -171,7 +181,20 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
         self.bind(work);
     }
 
+    /// What it does, where REST answers with JSON no message describes.
+    pub fn run_json(self, work: impl AsyncFn(At, Q) -> Result<Vec<u8>> + 'static) {
+        self.bind_as(work, Ok);
+    }
+
     fn bind<A: Message + 'static>(self, work: impl AsyncFn(At, Q) -> Result<A> + 'static) -> Endpoint<Q, A> {
+        self.bind_as(work, |answer| gateon_proto::json::encode(&answer).map_err(Error::internal))
+    }
+
+    fn bind_as<A: 'static>(
+        self,
+        work: impl AsyncFn(At, Q) -> Result<A> + 'static,
+        encode: fn(A) -> Result<Vec<u8>>,
+    ) -> Endpoint<Q, A> {
         let (control, access) = (self.api.control.clone(), self.access);
         let endpoint = Endpoint::new(async move |ctx: Ctx, request: Q| {
             let caller = Caller::in_ctx(&ctx)?.clone();
@@ -189,8 +212,7 @@ impl<Q: Clone + 'static> Operation<'_, Q> {
             self.api.rest.handle_fn(pattern, async move |ctx: Ctx, req: &Request<'_>| {
                 let answered = async {
                     let request = decode(&HttpInput::new(req))?;
-                    let answer = endpoint.call(ctx.clone(), request).await?;
-                    gateon_proto::json::encode(&answer).map_err(Error::internal)
+                    encode(endpoint.call(ctx.clone(), request).await?)
                 };
                 match answered.await {
                     Ok(_) if is_empty => Response::new(StatusCode::NO_CONTENT),
@@ -214,7 +236,7 @@ pub fn json<Q: Message + Default>(input: &HttpInput<'_>) -> Result<Q> {
         return Ok(request);
     }
     let mut parser = Parser::new(body);
-    request.merge_json(&mut parser).and_then(|()| parser.finish()).map_err(|e| fail::invalid(format!("invalid JSON: {e}")))?;
+    request.merge_json(&mut parser).and_then(|()| parser.finish()).map_err(|e| fail::invalid(format!("invalid json: {e}")))?;
     Ok(request)
 }
 

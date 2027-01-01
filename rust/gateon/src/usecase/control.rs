@@ -60,7 +60,7 @@ impl Control {
     /// When the configuration cannot be used.
     pub fn open(env: Env) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&env.data_dir)?;
-        let globals = Globals::load(&env.global_file, env.encryption_key.as_deref())?;
+        let globals = Globals::load(&env.files.global, env.encryption_key.as_deref())?;
         let control = Self {
             budget: Budget::new(env.sign_ins_per_minute),
             env,

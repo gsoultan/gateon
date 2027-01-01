@@ -4,8 +4,9 @@
 //! The configured objects: the database's, and a copy in memory that is what
 //! traffic and lists read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
@@ -14,9 +15,10 @@ use gateon_proto::{json, v1};
 use kinetio_http::protobuf::Message;
 
 use super::control::Control;
-use crate::config::Env;
+use super::guard;
+use crate::config::{Env, Management};
 use crate::data::Records;
-use crate::domain::{fail, objects, secret};
+use crate::domain::{entrypoint, fail, objects, secret, service};
 
 /// A kind of object.
 pub trait Kept: Message + Default + Clone + Send + Sync + 'static {
@@ -28,11 +30,23 @@ pub trait Kept: Message + Default + Clone + Send + Sync + 'static {
     fn set_id(&mut self, id: String);
     /// The fields a search looks in.
     fn searched(&self) -> Vec<&str>;
-    /// Whether it can be put in force.
+    /// Fills in what follows from the rest, and refuses what could not be
+    /// carried out as it is written.
     ///
     /// # Errors
     /// Why not.
-    fn check(&self) -> Result<()>;
+    fn check(&mut self) -> Result<()>;
+    /// Judges it among the others, when somebody saves it.
+    ///
+    /// # Errors
+    /// Why it has no place there, or is not theirs to save.
+    fn admit(&mut self, _: &Around<'_>) -> Result<()> {
+        Ok(())
+    }
+    /// The routes that have to change when the one of this id goes.
+    fn left_behind(_: &Objects, _: &str) -> Vec<v1::Route> {
+        Vec::new()
+    }
     /// The file a new database takes its first ones from.
     fn first(env: &Env) -> &Path;
     /// Where they are in memory.
@@ -46,64 +60,121 @@ pub type Shelf<T> = RwLock<Arc<BTreeMap<String, Arc<T>>>>;
 #[derive(Debug, Default)]
 pub struct Objects {
     routes: Shelf<v1::Route>,
+    services: Shelf<v1::Service>,
+    entrypoints: Shelf<v1::EntryPoint>,
+    middlewares: Shelf<v1::Middleware>,
     tls_options: Shelf<v1::TLSOption>,
     /// Held while one changes, so that memory and database change alike.
     changing: Mutex<()>,
 }
 
+/// What an object is saved into.
+#[derive(Debug)]
+pub struct Around<'a> {
+    /// The others.
+    pub objects: &'a Objects,
+    /// Whether an administrator saves it.
+    pub is_admin: bool,
+    /// Where the management listener is.
+    pub management: SocketAddr,
+    /// Whether the operator lets backends have link-local addresses.
+    pub may_be_link_local: bool,
+}
+
+/// What is the same for every kind.
+macro_rules! kept {
+    ($kind:literal, $shelf:ident, [$($field:ident),+]) => {
+        const KIND: &str = $kind;
+
+        fn id(&self) -> &str {
+            &self.id
+        }
+
+        fn set_id(&mut self, id: String) {
+            self.id = id;
+        }
+
+        fn searched(&self) -> Vec<&str> {
+            vec![&self.id, &self.name, $(&self.$field),+]
+        }
+
+        fn first(env: &Env) -> &Path {
+            &env.files.$shelf
+        }
+
+        fn shelf(objects: &Objects) -> &Shelf<Self> {
+            &objects.$shelf
+        }
+    };
+}
+
 impl Kept for v1::Route {
-    const KIND: &str = "route";
+    kept!("route", routes, [rule, service_id]);
 
-    fn id(&self) -> &str {
-        &self.id
+    fn check(&mut self) -> Result<()> {
+        objects::check_route(self)
     }
 
-    fn set_id(&mut self, id: String) {
-        self.id = id;
+    fn admit(&mut self, around: &Around<'_>) -> Result<()> {
+        guard::route(self, around)
+    }
+}
+
+impl Kept for v1::Service {
+    kept!("service", services, [backend_type, discovery_url]);
+
+    fn check(&mut self) -> Result<()> {
+        service::check(self)
     }
 
-    fn searched(&self) -> Vec<&str> {
-        vec![&self.id, &self.name, &self.rule, &self.service_id]
+    fn admit(&mut self, around: &Around<'_>) -> Result<()> {
+        guard::service(self, around)
     }
 
-    fn check(&self) -> Result<()> {
-        Ok(())
+    fn left_behind(objects: &Objects, id: &str) -> Vec<v1::Route> {
+        let mut routes = objects.routes_with(|route| route.service_id == id);
+        routes.iter_mut().for_each(|route| route.service_id.clear());
+        routes
+    }
+}
+
+impl Kept for v1::EntryPoint {
+    kept!("entrypoint", entrypoints, [address]);
+
+    fn check(&mut self) -> Result<()> {
+        entrypoint::settle(self)
     }
 
-    fn first(env: &Env) -> &Path {
-        &env.routes_file
+    // A route that names a deleted entrypoint keeps the name: one that names
+    // none is served on every entrypoint there is.
+    fn admit(&mut self, around: &Around<'_>) -> Result<()> {
+        guard::entrypoint(self, around)
+    }
+}
+
+impl Kept for v1::Middleware {
+    kept!("middleware", middlewares, [r#type]);
+
+    fn check(&mut self) -> Result<()> {
+        objects::check_middleware(self)
     }
 
-    fn shelf(objects: &Objects) -> &Shelf<Self> {
-        &objects.routes
+    fn admit(&mut self, around: &Around<'_>) -> Result<()> {
+        guard::middleware(self, around)
+    }
+
+    fn left_behind(objects: &Objects, id: &str) -> Vec<v1::Route> {
+        let mut routes = objects.routes_with(|route| route.middlewares.iter().any(|m| m == id));
+        routes.iter_mut().for_each(|route| route.middlewares.retain(|m| m != id));
+        routes
     }
 }
 
 impl Kept for v1::TLSOption {
-    const KIND: &str = "tls_option";
+    kept!("tls_option", tls_options, [min_tls_version]);
 
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn set_id(&mut self, id: String) {
-        self.id = id;
-    }
-
-    fn searched(&self) -> Vec<&str> {
-        vec![&self.id, &self.name, &self.min_tls_version]
-    }
-
-    fn check(&self) -> Result<()> {
+    fn check(&mut self) -> Result<()> {
         objects::check_tls_option(self)
-    }
-
-    fn first(env: &Env) -> &Path {
-        &env.tls_options_file
-    }
-
-    fn shelf(objects: &Objects) -> &Shelf<Self> {
-        &objects.tls_options
     }
 }
 
@@ -116,10 +187,11 @@ fn read<T: Kept>(file: &Path) -> Result<Vec<T>> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(refused(e.to_string())),
     };
-    let list: Vec<T> = json::decode_list(&text).map_err(|e| refused(e.to_string()))?;
-    for (i, item) in list.iter().enumerate() {
+    let mut list: Vec<T> = json::decode_list(&text).map_err(|e| refused(e.to_string()))?;
+    let mut ids = HashSet::with_capacity(list.len());
+    for item in &mut list {
         item.check().map_err(|e| refused(format!("{} {:?}: {}", T::KIND, item.id(), e.message)))?;
-        if item.id().is_empty() || list.iter().skip(i + 1).any(|other| other.id() == item.id()) {
+        if item.id().is_empty() || !ids.insert(item.id().to_owned()) {
             return Err(refused(format!("{} {:?}: an id is required, and no two may share one", T::KIND, item.id())));
         }
     }
@@ -140,6 +212,9 @@ impl Objects {
     pub(super) fn load(&self, records: &Records, env: &Env) -> Result<()> {
         let _one_at_a_time = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         self.load_kind::<v1::Route>(records, env)?;
+        self.load_kind::<v1::Service>(records, env)?;
+        self.load_kind::<v1::EntryPoint>(records, env)?;
+        self.load_kind::<v1::Middleware>(records, env)?;
         self.load_kind::<v1::TLSOption>(records, env)
     }
 
@@ -163,8 +238,14 @@ impl Objects {
         Ok(())
     }
 
-    fn all<T: Kept>(&self) -> Arc<BTreeMap<String, Arc<T>>> {
+    /// The objects of a kind.
+    pub fn all<T: Kept>(&self) -> Arc<BTreeMap<String, Arc<T>>> {
         T::shelf(self).read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Copies of the routes that are so.
+    pub fn routes_with(&self, is_so: impl Fn(&v1::Route) -> bool) -> Vec<v1::Route> {
+        self.all::<v1::Route>().values().filter(|route| is_so(route)).map(|route| v1::Route::clone(route)).collect()
     }
 
     fn change<T: Kept>(&self, change: impl FnOnce(&mut BTreeMap<String, Arc<T>>)) {
@@ -191,8 +272,14 @@ impl Control {
     /// gets one.
     ///
     /// # Errors
-    /// When it cannot be put in force, or not be written.
-    pub fn save_object<T: Kept>(&self, mut item: T) -> Result<T> {
+    /// When it cannot be put in force, is not theirs to save, or not be
+    /// written.
+    pub fn save_object<T: Kept>(&self, mut item: T, is_admin: bool) -> Result<T> {
+        let _one_at_a_time = self.objects.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let management = Management::of(self.env(), self.config().management.as_ref())?.addr;
+        let may_be_link_local = self.env().link_local_targets;
+        // First what it takes its stored secrets from, then the whole.
+        item.admit(&Around { objects: &self.objects, is_admin, management, may_be_link_local })?;
         item.check()?;
         if item.id().is_empty() {
             item.set_id(secret::identifier()?);
@@ -200,14 +287,14 @@ impl Control {
         if item.id().len() > 255 || item.id().contains(|c: char| c == '/' || c.is_control()) {
             return Err(fail::invalid("an id has at most 255 bytes, with no slash and no control character"));
         }
-        let _one_at_a_time = self.objects.changing.lock().unwrap_or_else(PoisonError::into_inner);
         self.records()?.put(T::KIND, item.id(), &written(&item)?)?;
         let kept = item.clone();
         self.objects.change(|shelf| drop(shelf.insert(item.id().to_owned(), Arc::new(item))));
         Ok(kept)
     }
 
-    /// Removes an object; one that is not there is removed already.
+    /// Removes an object, and takes its name off the routes that have it;
+    /// all or nothing. One that is not there is removed already.
     ///
     /// # Errors
     /// When the database cannot be written.
@@ -216,7 +303,10 @@ impl Control {
             return Err(fail::invalid("an id is required"));
         }
         let _one_at_a_time = self.objects.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        self.records()?.delete(T::KIND, id)?;
+        let routes = T::left_behind(&self.objects, id);
+        let bodies = routes.iter().map(|route| Ok((route.id.clone(), written(route)?))).collect::<Result<Vec<_>>>()?;
+        self.records()?.delete(T::KIND, id, v1::Route::KIND, &bodies)?;
+        self.objects.change::<v1::Route>(|shelf| shelf.extend(routes.into_iter().map(|r| (r.id.clone(), Arc::new(r)))));
         self.objects.change::<T>(|shelf| drop(shelf.remove(id)));
         Ok(())
     }

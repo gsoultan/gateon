@@ -90,13 +90,23 @@ impl Records {
         })
     }
 
-    /// Removes an object; false when there was none.
+    /// Removes an object and rewrites those of `others` that named it, all
+    /// or nothing; false when there was none.
     ///
     /// # Errors
     /// When the database cannot be written.
-    pub fn delete(&self, kind: &str, id: &str) -> Result<bool> {
+    pub fn delete(&self, kind: &str, id: &str, others: &str, rewritten: &[(String, String)]) -> Result<bool> {
         let key = object(kind, id, "").key;
-        on!(&self.0, db => Object::query().filter(Object::KEY.eq(key)).delete(db)).map(|n| n > 0).map_err(failed)
+        on!(&self.0, db => {
+            let tx = db.begin().map_err(failed)?;
+            for (id, body) in rewritten {
+                let held = Object::query().filter(Object::KEY.eq(object(others, id, "").key));
+                held.update(&tx, vec![Object::BODY.set(body.as_str())]).map_err(failed)?;
+            }
+            let gone = Object::query().filter(Object::KEY.eq(key)).delete(&tx).map_err(failed)?;
+            tx.commit().map_err(failed)?;
+            Ok(gone > 0)
+        })
     }
 }
 
@@ -117,7 +127,10 @@ mod tests {
             let mut routes = records.all("route")?;
             routes.sort();
             assert_eq!(routes, ["2", "3"], "{place:?}");
-            assert!(records.delete("route", "a")? && records.delete("route", "b")? && !records.delete("route", "b")?);
+            assert!(records.delete("tls", "b", "route", &[("a".into(), "5".into())]).is_ok_and(|gone| !gone));
+            assert!(records.all("route")?.contains(&"5".to_owned()));
+            let delete = |id: &str| records.delete("route", id, "route", &[]);
+            assert!(delete("a")? && delete("b")? && !delete("b")?);
             assert!(records.has_begun("route")? && records.all("route")?.is_empty());
             assert_eq!(records.all("tls")?, ["4"]);
             assert!(records.begin("route", &[]).is_err(), "{place:?}: two gateways both wrote the first objects");

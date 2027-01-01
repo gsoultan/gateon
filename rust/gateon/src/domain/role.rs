@@ -33,6 +33,12 @@ pub enum Resource {
     Users,
     /// Routes.
     Routes,
+    /// Services.
+    Services,
+    /// Entrypoints.
+    Entrypoints,
+    /// Middlewares.
+    Middlewares,
     /// TLS options.
     TlsOptions,
 }
@@ -43,6 +49,9 @@ impl Resource {
         match self {
             Self::Users => "users",
             Self::Routes => "routes",
+            Self::Services => "services",
+            Self::Entrypoints => "entrypoints",
+            Self::Middlewares => "middlewares",
             Self::TlsOptions => "tls_options",
         }
     }

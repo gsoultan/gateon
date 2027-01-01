@@ -31,6 +31,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         (Code::UNAUTHORIZED, 401, Rpc::Unauthenticated),
         (*fail::CHALLENGE, 401, Rpc::Unauthenticated),
         (Code::FORBIDDEN, 403, Rpc::PermissionDenied),
+        (*fail::ROLE, 403, Rpc::PermissionDenied),
         (*fail::DISABLED, 403, Rpc::PermissionDenied),
         (*fail::SET_UP, 403, Rpc::FailedPrecondition),
         (Code::NOT_FOUND, 404, Rpc::NotFound),
@@ -92,6 +93,9 @@ impl ToJson for Body<'_> {
 
 /// A REST refusal, under a number its log line has too.
 pub fn refusal(ctx: &Ctx, e: &Error, status: u16) -> Response {
+    if e.code == *fail::ROLE {
+        return json(status, short(e));
+    }
     let id = secret::random::<8>().map_or_else(|_| String::new(), |id| HEXLOWER.encode(&id));
     let is_fault = e.code == Code::INTERNAL;
     if is_fault {
@@ -130,10 +134,7 @@ pub fn turn_away(req: &Request<'_>, e: &Error, wait: Option<Duration>) -> Respon
         body.push(b'}');
         json(http, body)
     } else if e.code != Code::UNAUTHORIZED && e.code != Code::UNAVAILABLE {
-        let mut body = b"{\"error\":".to_vec();
-        e.message.as_str().write_json(&mut body);
-        body.push(b'}');
-        json(http, body)
+        json(http, short(e))
     } else {
         refusal(&Ctx::background(), e, http)
     };
@@ -141,6 +142,14 @@ pub fn turn_away(req: &Request<'_>, e: &Error, wait: Option<Duration>) -> Respon
         Some(wait) => response.header("retry-after", wait.as_secs().max(1).to_string()),
         None => response,
     }
+}
+
+/// What a request that got no further than the door is told.
+fn short(e: &Error) -> Vec<u8> {
+    let mut body = b"{\"error\":".to_vec();
+    e.message.as_str().write_json(&mut body);
+    body.push(b'}');
+    body
 }
 
 fn connect_name(code: grpc::Code) -> &'static str {

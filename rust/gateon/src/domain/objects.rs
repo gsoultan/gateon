@@ -4,13 +4,100 @@
 //! What may be configured.
 
 use beerus::Result;
-use gateon_proto::v1::TLSOption;
+use gateon_proto::v1::{Middleware, Route, TLSOption};
 
 use super::fail::invalid;
+use super::rule::Rule;
+use super::withheld;
 
 const VERSIONS: [&str; 2] = ["TLS1.2", "TLS1.3"];
 const CLIENT_AUTH: [&str; 5] =
     ["NoClientCert", "RequestClientCert", "RequireAnyClientCert", "VerifyClientCertIfGiven", "RequireAndVerifyClientCert"];
+
+/// Every kind of middleware there is.
+const MIDDLEWARES: [&str; 47] = [
+    "accesslog",
+    "addprefix",
+    "auth",
+    "bot_management",
+    "buffering",
+    "cache",
+    "circuit_breaker",
+    "compress",
+    "cors",
+    "deception",
+    "entropy",
+    "errors",
+    "file_security",
+    "forwardauth",
+    "forwardedheaders",
+    "geoip",
+    "graphql_firewall",
+    "grpcweb",
+    "headers",
+    "hmac",
+    "honeypot",
+    "inflightreq",
+    "ipfilter",
+    "metrics",
+    "oidc",
+    "policy",
+    "pow",
+    "ratelimit",
+    "replacepath",
+    "replacepathregex",
+    "request_id",
+    "retry",
+    "rewrite",
+    "schema_validation",
+    "security_headers",
+    "sqli_recognition",
+    "stripprefix",
+    "stripprefixregex",
+    "tarpit",
+    "threat_recognition",
+    "tls_binding",
+    "transform",
+    "turnstile",
+    "waf",
+    "wasm",
+    "xfcc",
+    "xss_recognition",
+];
+
+/// Whether a route can be chosen and served.
+///
+/// # Errors
+/// What keeps it from that.
+pub fn check_route(route: &Route) -> Result<()> {
+    if route.service_id.is_empty() {
+        return Err(invalid("missing service_id"));
+    }
+    let kind = route.r#type.to_ascii_lowercase();
+    if !["", "http", "grpc", "graphql", "tcp", "udp"].contains(&kind.as_str()) {
+        return Err(invalid(format!("route type {kind:?} is not http, grpc, graphql, tcp or udp")));
+    }
+    if !route.rule.trim().is_empty() {
+        return Rule::parse(&route.rule).map(drop);
+    }
+    // TCP and UDP are chosen by entrypoint.
+    if matches!(kind.as_str(), "tcp" | "udp") { Ok(()) } else { Err(invalid("missing rule (required for http/grpc routes)")) }
+}
+
+/// Whether a middleware is of a kind there is, with whole settings.
+///
+/// # Errors
+/// What is wrong with it.
+pub fn check_middleware(middleware: &Middleware) -> Result<()> {
+    if !MIDDLEWARES.contains(&middleware.r#type.as_str()) {
+        return Err(invalid(format!("unknown middleware type: {}", middleware.r#type)));
+    }
+    let held = withheld::held(middleware);
+    if !held.is_empty() {
+        return Err(invalid(format!("{}: the placeholder for a stored secret is no value", held.join(", "))));
+    }
+    Ok(())
+}
 
 /// Whether a set of TLS options can be put in force. One that cannot is
 /// refused when it is saved: kept, it would be a setting that does nothing.

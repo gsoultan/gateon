@@ -11,7 +11,7 @@ use beerus::{Code, Result};
 use gateon_proto::v1;
 
 use super::Control;
-use crate::config::Env;
+use crate::config::{Env, Files};
 use crate::data::Place;
 use crate::domain::fail;
 use crate::scratch;
@@ -23,9 +23,7 @@ const PASSWORD: &str = "Conform-Passw0rd!";
 pub fn env(dir: &Path) -> Result<Env> {
     let mut env = Env::read()?;
     env.data_dir = dir.to_owned();
-    env.global_file = dir.join("global.json");
-    env.routes_file = dir.join("routes.json");
-    env.tls_options_file = dir.join("tls_options.json");
+    env.files = Files::find(|_, name| dir.join(name));
     env.setup_token = None;
     env.encryption_key = None;
     Ok(env)
@@ -63,7 +61,7 @@ fn a_gateway_is_set_up_once_and_stays_so() -> Result<()> {
         change(&mut refused);
         let why = control.setup(&refused).err().map(|e| e.message).unwrap_or_default();
         assert!(why.contains(name), "{name}: {why}");
-        assert!(!control.is_setup_required() || !env(dir.path())?.global_file.exists(), "{name}: something was saved");
+        assert!(!control.is_setup_required() || !env(dir.path())?.files.global.exists(), "{name}: something was saved");
         assert!(control.is_setup_required(), "{name}");
     }
     control.setup(&request(&control))?;
@@ -137,10 +135,10 @@ fn files_begin_a_database_and_then_it_leads() -> Result<()> {
     };
     let control = started(dir.path())?;
     assert_eq!(ids(&control), ["old"]);
-    let new = control.save_object(v1::TLSOption { name: "New".into(), ..v1::TLSOption::default() })?;
+    let new = control.save_object(v1::TLSOption { name: "New".into(), ..v1::TLSOption::default() }, true)?;
     assert!(!new.id.is_empty());
-    assert!(control.save_object(v1::TLSOption { min_tls_version: "SSL3".into(), ..v1::TLSOption::default() }).is_err());
-    assert!(control.save_object(v1::TLSOption { id: "a/b".into(), ..v1::TLSOption::default() }).is_err());
+    assert!(control.save_object(v1::TLSOption { min_tls_version: "SSL3".into(), ..v1::TLSOption::default() }, true).is_err());
+    assert!(control.save_object(v1::TLSOption { id: "a/b".into(), ..v1::TLSOption::default() }, true).is_err());
     control.delete_object::<v1::TLSOption>("old")?;
     assert_eq!(ids(&control), [new.id.as_str()]);
     assert_eq!(control.objects(0, 1, "NEW", |_: &v1::TLSOption| true).1, 1);

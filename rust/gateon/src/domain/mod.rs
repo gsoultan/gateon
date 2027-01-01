@@ -6,6 +6,7 @@
 
 pub mod bounded;
 pub mod budget;
+pub mod entrypoint;
 pub mod fail;
 pub mod gate;
 pub mod lockout;
@@ -13,6 +14,11 @@ pub mod network;
 pub mod objects;
 pub mod password;
 pub mod role;
+#[cfg_attr(not(test), expect(dead_code, reason = "the router is the next to use it"))]
+pub mod rule;
 pub mod secret;
+pub mod service;
+pub mod target;
 pub mod token;
 pub mod totp;
+pub mod withheld;

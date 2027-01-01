@@ -25,6 +25,8 @@ pub static MEDIA: LazyLock<Code> = LazyLock::new(|| Code::new("unsupported_media
 pub static TOO_LARGE: LazyLock<Code> = LazyLock::new(|| Code::new("too_large"));
 /// The gateway has its first administrator.
 pub static SET_UP: LazyLock<Code> = LazyLock::new(|| Code::new("setup_completed"));
+/// The role of the caller does not allow it.
+pub static ROLE: LazyLock<Code> = LazyLock::new(|| Code::new("insufficient_role"));
 
 /// A wrong password, or no such account. One answer for both.
 pub fn credentials() -> Error {
@@ -63,7 +65,7 @@ pub fn session() -> Error {
 
 /// The role may not do this.
 pub fn forbidden() -> Error {
-    Error::new(Code::FORBIDDEN, "insufficient permissions")
+    Error::new(*ROLE, "insufficient permissions")
 }
 
 /// A request that cannot be carried out as written.

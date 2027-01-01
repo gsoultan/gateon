@@ -503,6 +503,7 @@ dependencies = [
  "kinetio-http",
  "pasetors",
  "qrcode",
+ "regex",
  "stormbreaker",
 ]
 

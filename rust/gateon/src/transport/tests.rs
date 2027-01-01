@@ -12,7 +12,7 @@ use beerus::{App, Error, Logger, Result, Stop, grpcx};
 use gateon_proto::v1;
 use kinetio::net::TcpListener;
 
-use crate::config::{Env, Management};
+use crate::config::{Env, Files, Management};
 use crate::scratch;
 use crate::usecase::Control;
 use crate::usecase::first_run_tests::env;
@@ -200,7 +200,7 @@ fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
     let caller = format!("Bearer {token}");
     drop((accounts, control));
     let home = dir.path().to_owned();
-    let move_in = |env: &mut Env| (env.data_dir, env.global_file) = (home.clone(), home.join("global.json"));
+    let move_in = |env: &mut Env| (env.data_dir, env.files) = (home.clone(), Files::find(|_, name| home.join(name)));
     gated(move_in, |addr| {
         for (line, status) in [
             ("GET /v1/routes", 200),

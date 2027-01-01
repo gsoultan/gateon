@@ -16,18 +16,17 @@ use crate::domain::network::Network;
 pub struct Env {
     /// Where the gateway keeps what it writes.
     pub data_dir: PathBuf,
-    /// `global.json`.
-    pub global_file: PathBuf,
-    /// The routes a new database starts with.
-    pub routes_file: PathBuf,
-    /// The TLS options a new database starts with.
-    pub tls_options_file: PathBuf,
+    /// What is configured in files.
+    pub files: Files,
     /// The management port when `global.json` names none.
     pub port: Option<u16>,
     /// What the environment says of the management listener.
     pub management: ManagementEnv,
     /// The proxies that are believed about who the client is.
     pub trusted_proxies: Vec<Network>,
+    /// Whether a backend may have a link-local address. All but the clouds'
+    /// metadata services, which none may.
+    pub link_local_targets: bool,
     /// The first-run setup token, instead of a random one.
     pub setup_token: Option<String>,
     /// Encrypts the secrets in `global.json`.
@@ -38,6 +37,38 @@ pub struct Env {
     pub password_checks: usize,
     /// Cores the management plane runs on.
     pub workers: usize,
+}
+
+/// The configuration files. A new database takes its first objects from all
+/// but the first.
+#[derive(Clone, Debug)]
+pub struct Files {
+    /// The settings, which stay in their file.
+    pub global: PathBuf,
+    /// Routes.
+    pub routes: PathBuf,
+    /// Services.
+    pub services: PathBuf,
+    /// Entrypoints.
+    pub entrypoints: PathBuf,
+    /// Middlewares.
+    pub middlewares: PathBuf,
+    /// TLS options.
+    pub tls_options: PathBuf,
+}
+
+impl Files {
+    /// Finds each by its environment variable and its usual name.
+    pub fn find(file: impl Fn(&str, &str) -> PathBuf) -> Self {
+        Self {
+            global: file("GLOBAL_CONFIG_FILE", "global.json"),
+            routes: file("ROUTES_FILE", "routes.json"),
+            services: file("SERVICES_FILE", "services.json"),
+            entrypoints: file("ENTRYPOINTS_FILE", "entrypoints.json"),
+            middlewares: file("MIDDLEWARES_FILE", "middlewares.json"),
+            tls_options: file("TLS_OPTIONS_FILE", "tls_options.json"),
+        }
+    }
 }
 
 /// The environment's word on the management listener, which goes before the
@@ -107,13 +138,13 @@ impl Env {
             origins: text("GATEON_CORS_ORIGINS")?,
         };
         Ok(Self {
-            global_file: file("GLOBAL_CONFIG_FILE", "global.json"),
-            routes_file: file("ROUTES_FILE", "routes.json"),
-            tls_options_file: file("TLS_OPTIONS_FILE", "tls_options.json"),
+            files: Files::find(file),
             data_dir,
             port: port("PORT")?,
             management,
             trusted_proxies: networks(text("GATEON_TRUSTED_PROXIES")?)?,
+            link_local_targets: text("GATEON_ALLOW_LINK_LOCAL_TARGETS")?
+                .is_some_and(|t| ["1", "true", "yes"].contains(&t.to_ascii_lowercase().as_str())),
             setup_token: secret("GATEON_SETUP_TOKEN")?,
             encryption_key: secret("GATEON_ENCRYPTION_KEY")?,
             sign_ins_per_minute: u32::try_from(number("GATEON_AUTH_ATTEMPTS_PER_MINUTE", 10)?).unwrap_or(10),
@@ -152,11 +183,11 @@ mod tests {
             (&[("GLOBAL_CONFIG_FILE", "/x/g.json")], &[], ".", "/x/g.json"),
         ] {
             let env = env(set, dirs)?;
-            assert_eq!((env.data_dir, env.global_file), (data.into(), global.into()), "{set:?}");
+            assert_eq!((env.data_dir, env.files.global), (data.into(), global.into()), "{set:?}");
         }
         if cfg!(target_os = "linux") {
             let env = env(&[], &["/var/lib/gateon", "/etc/gateon"])?;
-            assert_eq!((env.data_dir, env.global_file), ("/var/lib/gateon".into(), "/etc/gateon/global.json".into()));
+            assert_eq!((env.data_dir, env.files.global), ("/var/lib/gateon".into(), "/etc/gateon/global.json".into()));
         }
         Ok(())
     }
