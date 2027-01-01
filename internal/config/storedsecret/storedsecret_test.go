@@ -32,6 +32,7 @@ func fullConfig() *gateonv1.GlobalConfig {
 		Geoip:      &gateonv1.GeoIPConfig{Enabled: true},
 		Ai:         &gateonv1.AIConfig{Enabled: true, Provider: "anthropic"},
 		Cloudflare: &gateonv1.CloudflareConfig{AccountId: "acc"},
+		Wardeon:    &gateonv1.WardeonConfig{Enabled: true, Url: "https://siem.example:7880"},
 		Waf:        &gateonv1.WafConfig{BotManagement: &gateonv1.BotManagementConfig{Enabled: true}},
 		SecurityAdvanced: &gateonv1.SecurityAdvancedConfig{
 			Deception: &gateonv1.DeceptionConfig{Enabled: true},
@@ -122,6 +123,7 @@ var notCredentials = map[string]string{
 	"waf.bot_management.ai_agent_ranges.url":    "a vendor's public address list for its crawler",
 	"ai.base_url":                               "the provider's endpoint; llm.Validate refuses credentials, a query or a fragment in it",
 	"update.source_url":                         "the release source; selfupdate.ValidateSource refuses credentials, a query or a fragment in it",
+	"wardeon.url":                               "the hub's address; wardeon.Validate refuses credentials, a query or a fragment in it",
 }
 
 // TestEveryCredentialFieldIsCovered walks every string field of GlobalConfig

@@ -16,8 +16,10 @@ import (
 	"github.com/gsoultan/gateon/internal/security/correlation"
 	"github.com/gsoultan/gateon/internal/security/mitigation"
 	"github.com/gsoultan/gateon/internal/security/siem"
+	"github.com/gsoultan/gateon/internal/security/wardeon"
 	"github.com/gsoultan/gateon/internal/syncutil"
 	"github.com/gsoultan/gateon/internal/telemetry"
+	gateonv1 "github.com/gsoultan/gateon/proto/gateon/v1"
 )
 
 // Mitigation tuning environment variables.
@@ -40,13 +42,18 @@ const envShipRawThreats = "GATEON_SIEM_RAW_THREATS"
 // always runs and logs incidents; SIEM export is enabled only when configured
 // via GATEON_SIEM_* environment variables. All goroutines exit when ctx is
 // cancelled.
-func startThreatPipeline(ctx context.Context, version string) {
+//
+// Every threat and incident also goes to a Wardeon hub when the global
+// configuration's wardeon section enables it (ADR 0116); that setting is
+// read from configs and applies on save.
+func startThreatPipeline(ctx context.Context, version string, configs wardeonConfigSource) {
 	// First, and whatever the tier decides about correlation below: the
 	// allowlist governs the request path's enforcement, not only the responder.
 	publishMitigationAllowlist()
 
 	shipper := initSIEMShipper(ctx, version)
 	shipRaw := shipper != nil && boolEnvTrue(envShipRawThreats)
+	hub := initWardeonExporter(ctx, configs)
 
 	// The correlation engine is the largest bounded RAM consumer (up to
 	// MaxSources x MaxSignalsPerSource retained signals), so its bounds — and
@@ -72,6 +79,9 @@ func startThreatPipeline(ctx context.Context, version string) {
 				if shipper != nil {
 					shipper.Ship(incidentToEvent(inc))
 				}
+				if hub.Enabled() {
+					hub.Ship(incidentToWardeon(inc))
+				}
 			},
 		})
 		signals = make(chan correlation.Signal, signalQueueSize)
@@ -81,12 +91,46 @@ func startThreatPipeline(ctx context.Context, version string) {
 			"profile", string(config.ResolveProfile()))
 	}
 
-	// Only subscribe to the threat broadcaster if there is a consumer: the
-	// correlation engine and/or raw SIEM shipping.
-	if correlate || shipRaw {
-		sinks := threatSinks{signals: signals, shipper: shipper, shipRaw: shipRaw, correlate: correlate}
-		go syncutil.Supervise(ctx.Done(), "threat consumer", func() { consumeThreats(ctx, sinks) })
+	// The Wardeon exporter is always a consumer, because export can be turned
+	// on from the dashboard at any time; while it is off, a threat costs the
+	// consumer one atomic load.
+	sinks := threatSinks{signals: signals, shipper: shipper, shipRaw: shipRaw, correlate: correlate, hub: hub}
+	go syncutil.Supervise(ctx.Done(), "threat consumer", func() { consumeThreats(ctx, sinks) })
+}
+
+// wardeonConfigSource is where the Wardeon settings come from: the global
+// configuration registry, which also says when they change.
+type wardeonConfigSource interface {
+	Get(ctx context.Context) *gateonv1.GlobalConfig
+	Subscribe(fn config.ConfigChangeFunc)
+}
+
+// envWardeonQueueSize overrides the tier's Wardeon queue size.
+const envWardeonQueueSize = "GATEON_WARDEON_QUEUE_SIZE"
+
+// initWardeonExporter starts the Wardeon exporter and keeps it in line with
+// the saved settings, so turning export on, pointing it at another hub or
+// changing its token takes effect on save. It never returns nil.
+func initWardeonExporter(ctx context.Context, configs wardeonConfigSource) *wardeon.Exporter {
+	size := config.CurrentTierDefaults().WardeonQueueEvents
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(envWardeonQueueSize))); err == nil && n > 0 {
+		size = n
 	}
+	hub := wardeon.New(size)
+	if configs != nil {
+		hub.Apply(configs.Get(ctx).GetWardeon())
+		configs.Subscribe(func(_, newCfg *gateonv1.GlobalConfig) {
+			if newCfg != nil {
+				hub.Apply(newCfg.GetWardeon())
+			}
+		})
+	}
+	go syncutil.Supervise(ctx.Done(), "Wardeon exporter", func() { hub.Run(ctx) })
+	wardeon.SetCurrent(hub)
+	if st := hub.Status(); st.Enabled {
+		logger.L.LogInfo("Wardeon export enabled", "url", st.URL, "sender", st.Sender, "queue", st.QueueSize)
+	}
+	return hub
 }
 
 // publishMitigationAllowlist installs GATEON_MITIGATION_ALLOWLIST where every
@@ -228,6 +272,7 @@ type threatSinks struct {
 	shipper   *siem.Shipper
 	shipRaw   bool
 	correlate bool
+	hub       *wardeon.Exporter
 }
 
 // forward hands one threat to each sink that wants it.
@@ -243,6 +288,9 @@ type threatSinks struct {
 func (s threatSinks) forward(t *telemetry.SecurityThreat) {
 	if s.shipRaw {
 		s.shipper.Ship(threatToEvent(t))
+	}
+	if s.hub.Enabled() {
+		s.hub.Ship(threatToWardeon(t))
 	}
 	if s.correlate && t.HeldAgainstSource() {
 		select {
@@ -320,6 +368,68 @@ func incidentToEvent(inc correlation.Incident) siem.Event {
 			inc.SignalCount, strings.Join(inc.SignalTypes, ","), inc.SourceKey),
 		Fields: fields,
 	}
+}
+
+// threatToWardeon renders a threat as a Wardeon event, its fields named by
+// the Elastic Common Schema where one fits and under gateon. otherwise.
+func threatToWardeon(t *telemetry.SecurityThreat) wardeon.Event {
+	f := make([]wardeon.Field, 0, 18)
+	f = appendField(f, "rule.name", t.Type)
+	f = appendField(f, "rule.id", t.TriggeredRules)
+	f = appendField(f, "event.action", t.ActionTaken)
+	f = appendField(f, "source.ip", t.SourceIP)
+	f = appendField(f, "source.geo.country_iso_code", t.CountryCode)
+	f = appendField(f, "url.original", t.RequestURI)
+	f = appendField(f, "http.request.method", t.Method)
+	f = appendField(f, "user_agent.original", t.UserAgent)
+	f = appendField(f, "tls.client.ja4", t.JA4)
+	f = appendField(f, "threat.technique.id", techniqueIDs(correlation.Techniques(t.Type)))
+	f = appendField(f, "gateon.category", t.Category)
+	f = appendField(f, "gateon.route_id", t.RouteID)
+	f = appendField(f, "gateon.fingerprint", t.Fingerprint)
+	f = appendField(f, "gateon.ja4h", t.JA4H)
+	f = appendField(f, "gateon.asn", t.ASN)
+	// Whether the gateway held this against its source: a bystander's or an
+	// echo of the gateway's own decision is not evidence against it (ADR 0055).
+	f = appendField(f, "gateon.held_against_source", strconv.FormatBool(t.HeldAgainstSource()))
+	if t.Score != 0 {
+		f = appendField(f, "event.risk_score", strconv.FormatFloat(t.Score, 'f', 2, 64))
+	}
+	msg := t.Details
+	if msg == "" {
+		msg = t.Type
+	}
+	return wardeon.Event{Time: t.Time, Source: wardeon.SourceWAF, Severity: t.Severity, Message: msg, Fields: f}
+}
+
+// incidentToWardeon renders a correlated incident as a Wardeon event.
+func incidentToWardeon(inc correlation.Incident) wardeon.Event {
+	f := make([]wardeon.Field, 0, 10)
+	f = appendField(f, "event.id", inc.ID)
+	f = appendField(f, "source.ip", inc.SourceIP)
+	f = appendField(f, "source.geo.country_iso_code", strings.Join(inc.Countries, ","))
+	f = appendField(f, "threat.technique.id", techniqueIDs(inc.Techniques))
+	f = appendField(f, "event.risk_score", strconv.FormatFloat(inc.Score, 'f', 2, 64))
+	f = appendField(f, "gateon.source_key", inc.SourceKey)
+	f = appendField(f, "gateon.signal_count", strconv.Itoa(inc.SignalCount))
+	f = appendField(f, "gateon.signal_types", strings.Join(inc.SignalTypes, ","))
+	f = appendField(f, "gateon.fingerprint", inc.Fingerprint)
+	return wardeon.Event{
+		Time:     inc.LastSeen,
+		Source:   wardeon.SourceCorrelation,
+		Severity: inc.Severity,
+		Message: fmt.Sprintf("%d correlated signals (%s) from %s",
+			inc.SignalCount, strings.Join(inc.SignalTypes, ","), inc.SourceKey),
+		Fields: f,
+	}
+}
+
+// appendField adds a Wardeon field only when the value is non-empty.
+func appendField(f []wardeon.Field, name, value string) []wardeon.Field {
+	if value == "" {
+		return f
+	}
+	return append(f, wardeon.Field{Name: name, Value: value})
 }
 
 // logIncident emits a structured warning for a correlated incident so the

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gsoultan/gateon/internal/security/wardeon"
+
 	"github.com/gsoultan/gateon/internal/ai/llm"
 
 	"google.golang.org/grpc/codes"
@@ -421,6 +423,12 @@ func validateGlobalSave(stored, proposed *gateonv1.GlobalConfig) error {
 		stored.GetWaf().GetBotManagement().GetAiAgentRanges(),
 		proposed.GetWaf().GetBotManagement().GetAiAgentRanges(),
 	); err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	// The hub is a host the gateway sends every security event to, with a
+	// token; a URL it could not use, or plain http:// to another host with
+	// the token on it, is refused here rather than failing quietly (ADR 0116).
+	if err := wardeon.Validate(proposed.GetWardeon()); err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
 	return nil

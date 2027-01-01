@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file gateon/v1/global.proto.
  */
 export const file_gateon_v1_global: GenFile = /*@__PURE__*/
-  fileDesc("ChZnYXRlb24vdjEvZ2xvYmFsLnByb3RvEglnYXRlb24udjEiGAoWR2V0R2xvYmFsQ29uZmlnUmVxdWVzdCJCChdHZXRHbG9iYWxDb25maWdSZXNwb25zZRInCgZjb25maWcYASABKAsyFy5nYXRlb24udjEuR2xvYmFsQ29uZmlnIkQKGVVwZGF0ZUdsb2JhbENvbmZpZ1JlcXVlc3QSJwoGY29uZmlnGAEgASgLMhcuZ2F0ZW9uLnYxLkdsb2JhbENvbmZpZyItChpVcGRhdGVHbG9iYWxDb25maWdSZXNwb25zZRIPCgdzdWNjZXNzGAEgASgIIvYGCgxHbG9iYWxDb25maWcSIQoDdGxzGAEgASgLMhQuZ2F0ZW9uLnYxLlRsc0NvbmZpZxIlCgVyZWRpcxgCIAEoCzIWLmdhdGVvbi52MS5SZWRpc0NvbmZpZxIjCgRvdGVsGAMgASgLMhUuZ2F0ZW9uLnYxLk90ZWxDb25maWcSIQoDbG9nGAQgASgLMhQuZ2F0ZW9uLnYxLkxvZ0NvbmZpZxIjCgRhdXRoGAUgASgLMhUuZ2F0ZW9uLnYxLkF1dGhDb25maWcSLQoJdHJhbnNwb3J0GAYgASgLMhouZ2F0ZW9uLnYxLlRyYW5zcG9ydENvbmZpZxIhCgN3YWYYByABKAsyFC5nYXRlb24udjEuV2FmQ29uZmlnEh8KAmhhGAggASgLMhMuZ2F0ZW9uLnYxLkhhQ29uZmlnEjwKEWFub21hbHlfZGV0ZWN0aW9uGAkgASgLMiEuZ2F0ZW9uLnYxLkFub21hbHlEZXRlY3Rpb25Db25maWcSIwoEZWJwZhgKIAEoCzIVLmdhdGVvbi52MS5FYnBmQ29uZmlnEi8KCm1hbmFnZW1lbnQYDCABKAsyGy5nYXRlb24udjEuTWFuYWdlbWVudENvbmZpZxIlCgVnZW9pcBgNIAEoCzIWLmdhdGVvbi52MS5HZW9JUENvbmZpZxIrCghkZWJ1Z2dlchgOIAEoCzIZLmdhdGVvbi52MS5EZWJ1Z2dlckNvbmZpZxI8ChFzZWN1cml0eV9hZHZhbmNlZBgPIAEoCzIhLmdhdGVvbi52MS5TZWN1cml0eUFkdmFuY2VkQ29uZmlnEisKCGFsZXJ0aW5nGBAgASgLMhkuZ2F0ZW9uLnYxLkFsZXJ0aW5nQ29uZmlnEiUKBWF1ZGl0GBEgASgLMhYuZ2F0ZW9uLnYxLkF1ZGl0Q29uZmlnEiMKBHJiYWMYEiABKAsyFS5nYXRlb24udjEuUkJBQ0NvbmZpZxIPCgdwcm9maWxlGBMgASgJEh8KAmFpGBUgASgLMhMuZ2F0ZW9uLnYxLkFJQ29uZmlnEicKBnVwZGF0ZRgWIAEoCzIXLmdhdGVvbi52MS5VcGRhdGVDb25maWcSLwoKY2xvdWRmbGFyZRgXIAEoCzIbLmdhdGVvbi52MS5DbG91ZGZsYXJlQ29uZmlnSgQICxAMSgQIFBAVUgV0aXRhbiI5ChBDbG91ZGZsYXJlQ29uZmlnEhEKCWFwaV90b2tlbhgBIAEoCRISCgphY2NvdW50X2lkGAIgASgJIsgBCgxVcGRhdGVDb25maWcSFgoOY2hlY2tfZGlzYWJsZWQYASABKAgSEgoKc291cmNlX3VybBgCIAEoCRIUCgxhdXRvX2luc3RhbGwYAyABKAgSMgoSYXV0b19pbnN0YWxsX3Njb3BlGAQgASgOMhYuZ2F0ZW9uLnYxLlVwZGF0ZVNjb3BlEiEKGWF1dG9faW5zdGFsbF93aW5kb3dfc3RhcnQYBSABKAkSHwoXYXV0b19pbnN0YWxsX3dpbmRvd19lbmQYBiABKAkirAEKCEFJQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSEAoIcHJvdmlkZXIYAiABKAkSDQoFbW9kZWwYAyABKAkSEAoIYmFzZV91cmwYBCABKAkSDwoHYXBpX2tleRgFIAEoCRIXCg90aW1lb3V0X3NlY29uZHMYBiABKAUSGQoRbWF4X291dHB1dF90b2tlbnMYByABKAUSFwoPc2hhcmVfbG9nX2xpbmVzGAggASgIIn8KDkFsZXJ0aW5nQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSLwoLZGlzcGF0Y2hlcnMYAiADKAsyGi5nYXRlb24udjEuQWxlcnREaXNwYXRjaGVyEisKCXBsYXlib29rcxgDIAMoCzIYLmdhdGVvbi52MS5BbGVydFBsYXlib29rIpsBCg9BbGVydERpc3BhdGNoZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgR0eXBlGAMgASgJEhMKC3dlYmhvb2tfdXJsGAQgASgJEhUKDXNsYWNrX2NoYW5uZWwYBSABKAkSGgoSdGVsZWdyYW1fYm90X3Rva2VuGAYgASgJEhgKEHRlbGVncmFtX2NoYXRfaWQYByABKAkieAoNQWxlcnRQbGF5Ym9vaxIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCmV2ZW50X3R5cGUYAyABKAkSEQoJdGhyZXNob2xkGAQgASgBEhYKDmRpc3BhdGNoZXJfaWRzGAUgAygJEg4KBmFjdGlvbhgGIAEoCSLLAQoLQXVkaXRDb25maWcSDwoHZW5hYmxlZBgBIAEoCBIUCgxzaWduX2VudHJpZXMYAiABKAgSFQoNc2lnbmF0dXJlX2tleRgDIAEoCRIUCgxkYXRhYmFzZV91cmwYBCABKAkSMgoPZGF0YWJhc2VfY29uZmlnGAUgASgLMhkuZ2F0ZW9uLnYxLkRhdGFiYXNlQ29uZmlnEhYKDnJldGVudGlvbl9kYXlzGAYgASgFEhwKFGFyY2hpdmVfb25fcmV0ZW50aW9uGAcgASgIItcCChZTZWN1cml0eUFkdmFuY2VkQ29uZmlnEi0KCWRlY2VwdGlvbhgBIAEoCzIaLmdhdGVvbi52MS5EZWNlcHRpb25Db25maWcSJwoGdGFycGl0GAIgASgLMhcuZ2F0ZW9uLnYxLlRhcnBpdENvbmZpZxIpCgdlbnRyb3B5GAMgASgLMhguZ2F0ZW9uLnYxLkVudHJvcHlDb25maWcSLwoKYmVoYXZpb3JhbBgEIAEoCzIbLmdhdGVvbi52MS5CZWhhdmlvcmFsQ29uZmlnEiEKA3BvdxgFIAEoCzIULmdhdGVvbi52MS5Qb3dDb25maWcSNAoNaXBfcmVwdXRhdGlvbhgGIAEoCzIdLmdhdGVvbi52MS5JUFJlcHV0YXRpb25Db25maWcSMAoLdGxzX2JpbmRpbmcYByABKAsyGy5nYXRlb24udjEuVGxzQmluZGluZ0NvbmZpZyKqAQoSSVBSZXB1dGF0aW9uQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSEQoJZmVlZF91cmxzGAIgAygJEh0KFXVwZGF0ZV9pbnRlcnZhbF9ob3VycxgDIAEoBRIXCg9ibG9ja190aHJlc2hvbGQYBCABKAESOAoMaW50ZWdyYXRpb25zGAUgAygLMiIuZ2F0ZW9uLnYxLklQUmVwdXRhdGlvbkludGVncmF0aW9uIoEBChdJUFJlcHV0YXRpb25JbnRlZ3JhdGlvbhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBHR5cGUYAyABKAkSDwoHYXBpX2tleRgEIAEoCRIPCgdlbmFibGVkGAUgASgIEhwKFGNvbmZpZGVuY2VfdGhyZXNob2xkGAYgASgFItkBCg9EZWNlcHRpb25Db25maWcSDwoHZW5hYmxlZBgBIAEoCBIWCg5ob25leXBvdF9wYXRocxgCIAMoCRIeChZpbmplY3RfaW52aXNpYmxlX2xpbmtzGAMgASgIEhwKFGludmlzaWJsZV9saW5rX3BhdGhzGAQgAygJEhMKC2hvbmV5X2Zvcm1zGAUgAygJEhUKDWNhbmFyeV9oZWFkZXIYBiABKAkSFAoMY2FuYXJ5X3Rva2VuGAcgASgJEh0KFWVuYWJsZV90cm9sbF9yZXNwb25zZRgIIAEoCCI4ChBUbHNCaW5kaW5nQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSEwoLY29va2llX25hbWUYAiABKAkiZQoMVGFycGl0Q29uZmlnEg8KB2VuYWJsZWQYASABKAgSFQoNZGVsYXlfYmFzZV9tcxgCIAEoBRIUCgxkZWxheV9tYXhfbXMYAyABKAUSFwoPc2NvcmVfdGhyZXNob2xkGAQgASgBIjMKDUVudHJvcHlDb25maWcSDwoHZW5hYmxlZBgBIAEoCBIRCgl0aHJlc2hvbGQYAiABKAEiaQoQQmVoYXZpb3JhbENvbmZpZxIPCgdlbmFibGVkGAEgASgIEiAKGGVuYWJsZV9pbXBvc3NpYmxlX3RyYXZlbBgCIAEoCBIiChplbmFibGVfc2VxdWVuY2VfdmFsaWRhdGlvbhgDIAEoCCJZCglQb3dDb25maWcSDwoHZW5hYmxlZBgBIAEoCBISCgpkaWZmaWN1bHR5GAIgASgFEhcKD3Njb3JlX3RocmVzaG9sZBgDIAEoARIOCgZzZWNyZXQYBCABKAkiTAoORGVidWdnZXJDb25maWcSDwoHZW5hYmxlZBgBIAEoCBIVCg1tYXhfYm9keV9zaXplGAMgASgFSgQIAhADUgxtYXhfY2FwdHVyZXMi6QEKC0dlb0lQQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSDwoHZGJfcGF0aBgCIAEoCRIbChNtYXhtaW5kX2xpY2Vuc2Vfa2V5GAMgASgJEhMKC2F1dG9fdXBkYXRlGAQgASgIEhwKFHVwZGF0ZV9pbnRlcnZhbF9kYXlzGAUgASgFEhkKEWJsb2NrZWRfY291bnRyaWVzGAYgAygJEhkKEWFsbG93ZWRfY291bnRyaWVzGAggAygJEhMKC2Fzbl9kYl9wYXRoGAkgASgJEhcKD2NvdW50cnlfZGJfcGF0aBgKIAEoCUoECAcQCCKXAgoQTWFuYWdlbWVudENvbmZpZxIMCgRiaW5kGAEgASgJEgwKBHBvcnQYAiABKAkSEwoLYWxsb3dlZF9pcHMYAyADKAkSIwoEY29ycxgEIAEoCzIVLmdhdGVvbi52MS5Db3JzQ29uZmlnEh8KF2FsbG93X3B1YmxpY19tYW5hZ2VtZW50GAYgASgIEhUKDWFsbG93ZWRfaG9zdHMYByADKAlKBAgFEAZKBAgIEAlKBAgJEApKBAgKEAtKBAgLEAxSBGhvc3RSG3hkcF9tYW5hZ2VtZW50X3doaXRlbGlzdGluZ1IUZW5hYmxlX3BvcnRfa25vY2tpbmdSFnBvcnRfa25vY2tpbmdfc2VxdWVuY2VSBmdpdG9wcyKcAQoKQ29yc0NvbmZpZxIXCg9hbGxvd2VkX29yaWdpbnMYASADKAkSFwoPYWxsb3dlZF9tZXRob2RzGAIgAygJEhcKD2FsbG93ZWRfaGVhZGVycxgDIAMoCRIXCg9leHBvc2VkX2hlYWRlcnMYBCADKAkSGQoRYWxsb3dfY3JlZGVudGlhbHMYBSABKAgSDwoHbWF4X2FnZRgGIAEoBSJDCgpSQkFDQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSJAoFcm9sZXMYAiADKAsyFS5nYXRlb24udjEuUm9sZVBvbGljeSJGCgpSb2xlUG9saWN5EgwKBHJvbGUYASABKAkSKgoLcGVybWlzc2lvbnMYAiADKAsyFS5nYXRlb24udjEuUGVybWlzc2lvbiIuCgpQZXJtaXNzaW9uEhAKCHJlc291cmNlGAEgASgJEg4KBmFjdGlvbhgCIAEoCSK9CAoJV2FmQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSFgoOcGFyYW5vaWFfbGV2ZWwYAyABKAUSGQoRY3VzdG9tX2RpcmVjdGl2ZXMYBCABKAkSEQoJd29yZHByZXNzGA8gASgIEhUKDWlwX3JlcHV0YXRpb24YECABKAgSFgoOZG9zX3Byb3RlY3Rpb24YESABKAgSGQoRbWFsd2FyZV9kZXRlY3Rpb24YEiABKAgSCwoDZGxwGBUgASgIEhkKEWFub21hbHlfdGhyZXNob2xkGBMgASgFEhoKEnJlcXVlc3RfYm9keV9saW1pdBgWIAEoBRIbChNyZXNwb25zZV9ib2R5X2xpbWl0GBcgASgFEhYKDmF1ZGl0X2xvZ19wYXRoGBggASgJEh8KF2F1ZGl0X2xvZ19yZWxldmFudF9vbmx5GBkgASgIEjYKDmJvdF9tYW5hZ2VtZW50GA0gASgLMh4uZ2F0ZW9uLnYxLkJvdE1hbmFnZW1lbnRDb25maWcSGQoRYWxsb3dlZF9hZG1pbl9pcHMYGiADKAkSGQoRYXV0b191cGRhdGVfcnVsZXMYGyABKAgSEwoLY2xhbWF2X2FkZHIYHiABKAkSJwoGY2xhbWF2GB8gASgLMhcuZ2F0ZW9uLnYxLkNsYW1hdkNvbmZpZxIZChFlbnRyb3B5X3RocmVzaG9sZBggIAEoARIXCg9kaXNhYmxlX2VudHJvcHkYISABKAgSDAoEdGllchgiIAEoCRIgChh0cnVzdF9jbG91ZGZsYXJlX2hlYWRlcnMYIyABKAgSGwoTZW5hYmxlX2JvZHlfZW50cm9weRgkIAEoCBIlCh1lbmFibGVfZmluZ2VycHJpbnRfdmFsaWRhdGlvbhglIAEoCBIhChllbmFibGVfY29uZmlkZW5jZV9zY29yaW5nGCYgASgIEhIKCmF1ZGl0X29ubHkYJyABKAgSFAoMYXBwX3Byb2ZpbGVzGCggAygJEhcKD3NzcmZfcHJvdGVjdGlvbhgpIAEoCBIPCgdvcmlnaW5zGCogAygJEhIKCmRscF9hY3Rpb24YKyABKAkSLAoKY2F0ZWdvcmllcxgsIAEoCzIYLmdhdGVvbi52MS5XYWZDYXRlZ29yaWVzEh4KFmF1ZGl0X2xvZ19hbGxfcmVxdWVzdHMYLSABKAhKBAgCEANKBAgFEAZKBAgGEAdKBAgHEAhKBAgIEAlKBAgJEApKBAgKEAtKBAgLEAxKBAgMEA1KBAgOEA9KBAgUEBVKBAgcEB1KBAgdEB5SB3VzZV9jcnNSBHNxbGlSA3hzc1IDbGZpUgNyY2VSA3BocFIHc2Nhbm5lclIIcHJvdG9jb2xSBGphdmFSBm5vZGVqc1IUcmFuc29td2FyZV9kZXRlY3Rpb25SFXVwZGF0ZV9pbnRlcnZhbF9ob3Vyc1IJcnVsZXNfdXJsItECCg1XYWZDYXRlZ29yaWVzEhEKBHNxbGkYASABKAhIAIgBARIQCgN4c3MYAiABKAhIAYgBARIQCgNsZmkYAyABKAhIAogBARIQCgNyY2UYBCABKAhIA4gBARIQCgNwaHAYBSABKAhIBIgBARIRCgRqYXZhGAYgASgISAWIAQESEwoGbm9kZWpzGAcgASgISAaIAQESFAoHc2Nhbm5lchgIIAEoCEgHiAEBEhUKCHByb3RvY29sGAkgASgISAiIAQESIQoUcmFuc29td2FyZV9kZXRlY3Rpb24YCiABKAhICYgBAUIHCgVfc3FsaUIGCgRfeHNzQgYKBF9sZmlCBgoEX3JjZUIGCgRfcGhwQgcKBV9qYXZhQgkKB19ub2RlanNCCgoIX3NjYW5uZXJCCwoJX3Byb3RvY29sQhcKFV9yYW5zb213YXJlX2RldGVjdGlvbiL8AgoMQ2xhbWF2Q29uZmlnEkMKEWluc3RhbGxhdGlvbl9tb2RlGAEgASgOMiguZ2F0ZW9uLnYxLkNsYW1hdkNvbmZpZy5JbnN0YWxsYXRpb25Nb2RlEhQKDGF1dG9faW5zdGFsbBgCIAEoCBIUCgxkb2NrZXJfaW1hZ2UYAyABKAkSGgoSZnVsbF9zY2FuX3NjaGVkdWxlGAQgASgJEhkKEWxvd19yZXNvdXJjZV9tb2RlGAUgASgIEhMKC2NsYW1hdl9hZGRyGAYgASgJEiAKGGRhdGFiYXNlX3VwZGF0ZV9zY2hlZHVsZRgHIAEoCRIbChNhcHBfdXBkYXRlX3NjaGVkdWxlGAggASgJInAKEEluc3RhbGxhdGlvbk1vZGUSIQodSU5TVEFMTEFUSU9OX01PREVfVU5TUEVDSUZJRUQQABIbChdJTlNUQUxMQVRJT05fTU9ERV9MT0NBTBABEhwKGElOU1RBTExBVElPTl9NT0RFX0RPQ0tFUhACItQBChNCb3RNYW5hZ2VtZW50Q29uZmlnEg8KB2VuYWJsZWQYASABKAgSGwoTZW5hYmxlX2pzX2NoYWxsZW5nZRgCIAEoCBIgChhlbmFibGVfYnJvd3Nlcl9pbnRlZ3JpdHkYBSABKAgSIQoZY2hhbGxlbmdlX3RpbWVvdXRfc2Vjb25kcxgDIAEoBRISCgpzZWNyZXRfa2V5GAQgASgJEjYKD2FpX2FnZW50X3JhbmdlcxgGIAMoCzIdLmdhdGVvbi52MS5BSUFnZW50UmFuZ2VTb3VyY2UiMAoSQUlBZ2VudFJhbmdlU291cmNlEg0KBWFnZW50GAEgASgJEgsKA3VybBgCIAEoCSL4AQoISGFDb25maWcSDwoHZW5hYmxlZBgBIAEoCBIRCglpbnRlcmZhY2UYAiABKAkSGQoRdmlydHVhbF9yb3V0ZXJfaWQYAyABKAUSEAoIcHJpb3JpdHkYBCABKAUSEwoLdmlydHVhbF9pcHMYBSADKAkSEgoKYWR2ZXJ0X2ludBgGIAEoBRIRCglhdXRoX3Bhc3MYByABKAkSFQoNZW5hYmxlX2dvc3NpcBgIIAEoCBIYChBnb3NzaXBfYmluZF9hZGRyGAkgASgJEhgKEGdvc3NpcF9iaW5kX3BvcnQYCiABKAUSFAoMZ29zc2lwX3BlZXJzGAsgAygJIqcCChZBbm9tYWx5RGV0ZWN0aW9uQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSHgoWY2hlY2tfaW50ZXJ2YWxfc2Vjb25kcxgDIAEoBRITCgtzZW5zaXRpdml0eRgEIAEoARIhChlzZWN1cml0eV90aHJlYXRfdGhyZXNob2xkGAUgASgBEigKIGVuYWJsZV9iZWhhdmlvcmFsX2ZpbmdlcnByaW50aW5nGAcgASgIEiQKHGVuYWJsZV9icnV0ZV9mb3JjZV9kZXRlY3Rpb24YCCABKAgSIAoYZW5hYmxlX2V4cGxvaXRfZGV0ZWN0aW9uGAkgASgISgQIAhADSgQIBhAHUg5wcm9tZXRoZXVzX3VybFIWYW5vbWFseV9yZXRlbnRpb25fZGF5cyL4AgoKRWJwZkNvbmZpZxIPCgdlbmFibGVkGAEgASgIEhYKDnhkcF9yYXRlX2xpbWl0GAIgASgIEhQKDHRjX2ZpbHRlcmluZxgDIAEoCBIRCglpbnRlcmZhY2UYBCABKAkSFwoPeGRwX2lwX3NodW5uaW5nGAUgASgIEhoKEnhkcF9sb2FkX2JhbGFuY2luZxgGIAEoCBIXCg9lbmFibGVfa25vY2tpbmcYByABKAgSEQoJbWdtdF9wb3J0GAggASgFEhkKEWtub2NraW5nX3NlcXVlbmNlGAkgAygFEhkKEWFsbG93X2dlbmVyaWNfeGRwGA0gASgIEh0KFWVuYWJsZV9tZ210X3doaXRlbGlzdBgOIAEoCBIaChJtZ210X3doaXRlbGlzdF9pcHMYDyADKAlKBAgKEAtKBAgLEAxKBAgMEA1SEXhkcF9jdWNrb29fZmlsdGVyUg5hZl94ZHBfcGhhbnRvbVIReGRwX2phNF9ibG9ja2xpc3QinwEKCkF1dGhDb25maWcSDwoHZW5hYmxlZBgBIAEoCBIVCg1wYXNldG9fc2VjcmV0GAIgASgJEhMKC3NxbGl0ZV9wYXRoGAMgASgJEhQKDGRhdGFiYXNlX3VybBgEIAEoCRIyCg9kYXRhYmFzZV9jb25maWcYBSABKAsyGS5nYXRlb24udjEuRGF0YWJhc2VDb25maWdKBAgGEAdSBG9pZGNClgEKDWNvbS5nYXRlb24udjFCC0dsb2JhbFByb3RvUAFaM2dpdGh1Yi5jb20vZ3NvdWx0YW4vZ2F0ZW9uL3Byb3RvL2dhdGVvbi92MTtnYXRlb252MaICA0dYWKoCCUdhdGVvbi5WMcoCCUdhdGVvblxWMeICFUdhdGVvblxWMVxHUEJNZXRhZGF0YeoCCkdhdGVvbjo6VjFiBnByb3RvMw", [file_gateon_v1_common, file_gateon_v1_status]);
+  fileDesc("ChZnYXRlb24vdjEvZ2xvYmFsLnByb3RvEglnYXRlb24udjEiGAoWR2V0R2xvYmFsQ29uZmlnUmVxdWVzdCJCChdHZXRHbG9iYWxDb25maWdSZXNwb25zZRInCgZjb25maWcYASABKAsyFy5nYXRlb24udjEuR2xvYmFsQ29uZmlnIkQKGVVwZGF0ZUdsb2JhbENvbmZpZ1JlcXVlc3QSJwoGY29uZmlnGAEgASgLMhcuZ2F0ZW9uLnYxLkdsb2JhbENvbmZpZyItChpVcGRhdGVHbG9iYWxDb25maWdSZXNwb25zZRIPCgdzdWNjZXNzGAEgASgIIqEHCgxHbG9iYWxDb25maWcSIQoDdGxzGAEgASgLMhQuZ2F0ZW9uLnYxLlRsc0NvbmZpZxIlCgVyZWRpcxgCIAEoCzIWLmdhdGVvbi52MS5SZWRpc0NvbmZpZxIjCgRvdGVsGAMgASgLMhUuZ2F0ZW9uLnYxLk90ZWxDb25maWcSIQoDbG9nGAQgASgLMhQuZ2F0ZW9uLnYxLkxvZ0NvbmZpZxIjCgRhdXRoGAUgASgLMhUuZ2F0ZW9uLnYxLkF1dGhDb25maWcSLQoJdHJhbnNwb3J0GAYgASgLMhouZ2F0ZW9uLnYxLlRyYW5zcG9ydENvbmZpZxIhCgN3YWYYByABKAsyFC5nYXRlb24udjEuV2FmQ29uZmlnEh8KAmhhGAggASgLMhMuZ2F0ZW9uLnYxLkhhQ29uZmlnEjwKEWFub21hbHlfZGV0ZWN0aW9uGAkgASgLMiEuZ2F0ZW9uLnYxLkFub21hbHlEZXRlY3Rpb25Db25maWcSIwoEZWJwZhgKIAEoCzIVLmdhdGVvbi52MS5FYnBmQ29uZmlnEi8KCm1hbmFnZW1lbnQYDCABKAsyGy5nYXRlb24udjEuTWFuYWdlbWVudENvbmZpZxIlCgVnZW9pcBgNIAEoCzIWLmdhdGVvbi52MS5HZW9JUENvbmZpZxIrCghkZWJ1Z2dlchgOIAEoCzIZLmdhdGVvbi52MS5EZWJ1Z2dlckNvbmZpZxI8ChFzZWN1cml0eV9hZHZhbmNlZBgPIAEoCzIhLmdhdGVvbi52MS5TZWN1cml0eUFkdmFuY2VkQ29uZmlnEisKCGFsZXJ0aW5nGBAgASgLMhkuZ2F0ZW9uLnYxLkFsZXJ0aW5nQ29uZmlnEiUKBWF1ZGl0GBEgASgLMhYuZ2F0ZW9uLnYxLkF1ZGl0Q29uZmlnEiMKBHJiYWMYEiABKAsyFS5nYXRlb24udjEuUkJBQ0NvbmZpZxIPCgdwcm9maWxlGBMgASgJEh8KAmFpGBUgASgLMhMuZ2F0ZW9uLnYxLkFJQ29uZmlnEicKBnVwZGF0ZRgWIAEoCzIXLmdhdGVvbi52MS5VcGRhdGVDb25maWcSLwoKY2xvdWRmbGFyZRgXIAEoCzIbLmdhdGVvbi52MS5DbG91ZGZsYXJlQ29uZmlnEikKB3dhcmRlb24YGCABKAsyGC5nYXRlb24udjEuV2FyZGVvbkNvbmZpZ0oECAsQDEoECBQQFVIFdGl0YW4iTAoNV2FyZGVvbkNvbmZpZxIPCgdlbmFibGVkGAEgASgIEgsKA3VybBgCIAEoCRINCgV0b2tlbhgDIAEoCRIOCgZzZW5kZXIYBCABKAkiOQoQQ2xvdWRmbGFyZUNvbmZpZxIRCglhcGlfdG9rZW4YASABKAkSEgoKYWNjb3VudF9pZBgCIAEoCSLIAQoMVXBkYXRlQ29uZmlnEhYKDmNoZWNrX2Rpc2FibGVkGAEgASgIEhIKCnNvdXJjZV91cmwYAiABKAkSFAoMYXV0b19pbnN0YWxsGAMgASgIEjIKEmF1dG9faW5zdGFsbF9zY29wZRgEIAEoDjIWLmdhdGVvbi52MS5VcGRhdGVTY29wZRIhChlhdXRvX2luc3RhbGxfd2luZG93X3N0YXJ0GAUgASgJEh8KF2F1dG9faW5zdGFsbF93aW5kb3dfZW5kGAYgASgJIqwBCghBSUNvbmZpZxIPCgdlbmFibGVkGAEgASgIEhAKCHByb3ZpZGVyGAIgASgJEg0KBW1vZGVsGAMgASgJEhAKCGJhc2VfdXJsGAQgASgJEg8KB2FwaV9rZXkYBSABKAkSFwoPdGltZW91dF9zZWNvbmRzGAYgASgFEhkKEW1heF9vdXRwdXRfdG9rZW5zGAcgASgFEhcKD3NoYXJlX2xvZ19saW5lcxgIIAEoCCJ/Cg5BbGVydGluZ0NvbmZpZxIPCgdlbmFibGVkGAEgASgIEi8KC2Rpc3BhdGNoZXJzGAIgAygLMhouZ2F0ZW9uLnYxLkFsZXJ0RGlzcGF0Y2hlchIrCglwbGF5Ym9va3MYAyADKAsyGC5nYXRlb24udjEuQWxlcnRQbGF5Ym9vayKbAQoPQWxlcnREaXNwYXRjaGVyEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEdHlwZRgDIAEoCRITCgt3ZWJob29rX3VybBgEIAEoCRIVCg1zbGFja19jaGFubmVsGAUgASgJEhoKEnRlbGVncmFtX2JvdF90b2tlbhgGIAEoCRIYChB0ZWxlZ3JhbV9jaGF0X2lkGAcgASgJIngKDUFsZXJ0UGxheWJvb2sSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgpldmVudF90eXBlGAMgASgJEhEKCXRocmVzaG9sZBgEIAEoARIWCg5kaXNwYXRjaGVyX2lkcxgFIAMoCRIOCgZhY3Rpb24YBiABKAkiywEKC0F1ZGl0Q29uZmlnEg8KB2VuYWJsZWQYASABKAgSFAoMc2lnbl9lbnRyaWVzGAIgASgIEhUKDXNpZ25hdHVyZV9rZXkYAyABKAkSFAoMZGF0YWJhc2VfdXJsGAQgASgJEjIKD2RhdGFiYXNlX2NvbmZpZxgFIAEoCzIZLmdhdGVvbi52MS5EYXRhYmFzZUNvbmZpZxIWCg5yZXRlbnRpb25fZGF5cxgGIAEoBRIcChRhcmNoaXZlX29uX3JldGVudGlvbhgHIAEoCCLXAgoWU2VjdXJpdHlBZHZhbmNlZENvbmZpZxItCglkZWNlcHRpb24YASABKAsyGi5nYXRlb24udjEuRGVjZXB0aW9uQ29uZmlnEicKBnRhcnBpdBgCIAEoCzIXLmdhdGVvbi52MS5UYXJwaXRDb25maWcSKQoHZW50cm9weRgDIAEoCzIYLmdhdGVvbi52MS5FbnRyb3B5Q29uZmlnEi8KCmJlaGF2aW9yYWwYBCABKAsyGy5nYXRlb24udjEuQmVoYXZpb3JhbENvbmZpZxIhCgNwb3cYBSABKAsyFC5nYXRlb24udjEuUG93Q29uZmlnEjQKDWlwX3JlcHV0YXRpb24YBiABKAsyHS5nYXRlb24udjEuSVBSZXB1dGF0aW9uQ29uZmlnEjAKC3Rsc19iaW5kaW5nGAcgASgLMhsuZ2F0ZW9uLnYxLlRsc0JpbmRpbmdDb25maWciqgEKEklQUmVwdXRhdGlvbkNvbmZpZxIPCgdlbmFibGVkGAEgASgIEhEKCWZlZWRfdXJscxgCIAMoCRIdChV1cGRhdGVfaW50ZXJ2YWxfaG91cnMYAyABKAUSFwoPYmxvY2tfdGhyZXNob2xkGAQgASgBEjgKDGludGVncmF0aW9ucxgFIAMoCzIiLmdhdGVvbi52MS5JUFJlcHV0YXRpb25JbnRlZ3JhdGlvbiKBAQoXSVBSZXB1dGF0aW9uSW50ZWdyYXRpb24SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgR0eXBlGAMgASgJEg8KB2FwaV9rZXkYBCABKAkSDwoHZW5hYmxlZBgFIAEoCBIcChRjb25maWRlbmNlX3RocmVzaG9sZBgGIAEoBSLZAQoPRGVjZXB0aW9uQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSFgoOaG9uZXlwb3RfcGF0aHMYAiADKAkSHgoWaW5qZWN0X2ludmlzaWJsZV9saW5rcxgDIAEoCBIcChRpbnZpc2libGVfbGlua19wYXRocxgEIAMoCRITCgtob25leV9mb3JtcxgFIAMoCRIVCg1jYW5hcnlfaGVhZGVyGAYgASgJEhQKDGNhbmFyeV90b2tlbhgHIAEoCRIdChVlbmFibGVfdHJvbGxfcmVzcG9uc2UYCCABKAgiOAoQVGxzQmluZGluZ0NvbmZpZxIPCgdlbmFibGVkGAEgASgIEhMKC2Nvb2tpZV9uYW1lGAIgASgJImUKDFRhcnBpdENvbmZpZxIPCgdlbmFibGVkGAEgASgIEhUKDWRlbGF5X2Jhc2VfbXMYAiABKAUSFAoMZGVsYXlfbWF4X21zGAMgASgFEhcKD3Njb3JlX3RocmVzaG9sZBgEIAEoASIzCg1FbnRyb3B5Q29uZmlnEg8KB2VuYWJsZWQYASABKAgSEQoJdGhyZXNob2xkGAIgASgBImkKEEJlaGF2aW9yYWxDb25maWcSDwoHZW5hYmxlZBgBIAEoCBIgChhlbmFibGVfaW1wb3NzaWJsZV90cmF2ZWwYAiABKAgSIgoaZW5hYmxlX3NlcXVlbmNlX3ZhbGlkYXRpb24YAyABKAgiWQoJUG93Q29uZmlnEg8KB2VuYWJsZWQYASABKAgSEgoKZGlmZmljdWx0eRgCIAEoBRIXCg9zY29yZV90aHJlc2hvbGQYAyABKAESDgoGc2VjcmV0GAQgASgJIkwKDkRlYnVnZ2VyQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSFQoNbWF4X2JvZHlfc2l6ZRgDIAEoBUoECAIQA1IMbWF4X2NhcHR1cmVzIukBCgtHZW9JUENvbmZpZxIPCgdlbmFibGVkGAEgASgIEg8KB2RiX3BhdGgYAiABKAkSGwoTbWF4bWluZF9saWNlbnNlX2tleRgDIAEoCRITCgthdXRvX3VwZGF0ZRgEIAEoCBIcChR1cGRhdGVfaW50ZXJ2YWxfZGF5cxgFIAEoBRIZChFibG9ja2VkX2NvdW50cmllcxgGIAMoCRIZChFhbGxvd2VkX2NvdW50cmllcxgIIAMoCRITCgthc25fZGJfcGF0aBgJIAEoCRIXCg9jb3VudHJ5X2RiX3BhdGgYCiABKAlKBAgHEAgilwIKEE1hbmFnZW1lbnRDb25maWcSDAoEYmluZBgBIAEoCRIMCgRwb3J0GAIgASgJEhMKC2FsbG93ZWRfaXBzGAMgAygJEiMKBGNvcnMYBCABKAsyFS5nYXRlb24udjEuQ29yc0NvbmZpZxIfChdhbGxvd19wdWJsaWNfbWFuYWdlbWVudBgGIAEoCBIVCg1hbGxvd2VkX2hvc3RzGAcgAygJSgQIBRAGSgQICBAJSgQICRAKSgQIChALSgQICxAMUgRob3N0Uht4ZHBfbWFuYWdlbWVudF93aGl0ZWxpc3RpbmdSFGVuYWJsZV9wb3J0X2tub2NraW5nUhZwb3J0X2tub2NraW5nX3NlcXVlbmNlUgZnaXRvcHMinAEKCkNvcnNDb25maWcSFwoPYWxsb3dlZF9vcmlnaW5zGAEgAygJEhcKD2FsbG93ZWRfbWV0aG9kcxgCIAMoCRIXCg9hbGxvd2VkX2hlYWRlcnMYAyADKAkSFwoPZXhwb3NlZF9oZWFkZXJzGAQgAygJEhkKEWFsbG93X2NyZWRlbnRpYWxzGAUgASgIEg8KB21heF9hZ2UYBiABKAUiQwoKUkJBQ0NvbmZpZxIPCgdlbmFibGVkGAEgASgIEiQKBXJvbGVzGAIgAygLMhUuZ2F0ZW9uLnYxLlJvbGVQb2xpY3kiRgoKUm9sZVBvbGljeRIMCgRyb2xlGAEgASgJEioKC3Blcm1pc3Npb25zGAIgAygLMhUuZ2F0ZW9uLnYxLlBlcm1pc3Npb24iLgoKUGVybWlzc2lvbhIQCghyZXNvdXJjZRgBIAEoCRIOCgZhY3Rpb24YAiABKAkivQgKCVdhZkNvbmZpZxIPCgdlbmFibGVkGAEgASgIEhYKDnBhcmFub2lhX2xldmVsGAMgASgFEhkKEWN1c3RvbV9kaXJlY3RpdmVzGAQgASgJEhEKCXdvcmRwcmVzcxgPIAEoCBIVCg1pcF9yZXB1dGF0aW9uGBAgASgIEhYKDmRvc19wcm90ZWN0aW9uGBEgASgIEhkKEW1hbHdhcmVfZGV0ZWN0aW9uGBIgASgIEgsKA2RscBgVIAEoCBIZChFhbm9tYWx5X3RocmVzaG9sZBgTIAEoBRIaChJyZXF1ZXN0X2JvZHlfbGltaXQYFiABKAUSGwoTcmVzcG9uc2VfYm9keV9saW1pdBgXIAEoBRIWCg5hdWRpdF9sb2dfcGF0aBgYIAEoCRIfChdhdWRpdF9sb2dfcmVsZXZhbnRfb25seRgZIAEoCBI2Cg5ib3RfbWFuYWdlbWVudBgNIAEoCzIeLmdhdGVvbi52MS5Cb3RNYW5hZ2VtZW50Q29uZmlnEhkKEWFsbG93ZWRfYWRtaW5faXBzGBogAygJEhkKEWF1dG9fdXBkYXRlX3J1bGVzGBsgASgIEhMKC2NsYW1hdl9hZGRyGB4gASgJEicKBmNsYW1hdhgfIAEoCzIXLmdhdGVvbi52MS5DbGFtYXZDb25maWcSGQoRZW50cm9weV90aHJlc2hvbGQYICABKAESFwoPZGlzYWJsZV9lbnRyb3B5GCEgASgIEgwKBHRpZXIYIiABKAkSIAoYdHJ1c3RfY2xvdWRmbGFyZV9oZWFkZXJzGCMgASgIEhsKE2VuYWJsZV9ib2R5X2VudHJvcHkYJCABKAgSJQodZW5hYmxlX2ZpbmdlcnByaW50X3ZhbGlkYXRpb24YJSABKAgSIQoZZW5hYmxlX2NvbmZpZGVuY2Vfc2NvcmluZxgmIAEoCBISCgphdWRpdF9vbmx5GCcgASgIEhQKDGFwcF9wcm9maWxlcxgoIAMoCRIXCg9zc3JmX3Byb3RlY3Rpb24YKSABKAgSDwoHb3JpZ2lucxgqIAMoCRISCgpkbHBfYWN0aW9uGCsgASgJEiwKCmNhdGVnb3JpZXMYLCABKAsyGC5nYXRlb24udjEuV2FmQ2F0ZWdvcmllcxIeChZhdWRpdF9sb2dfYWxsX3JlcXVlc3RzGC0gASgISgQIAhADSgQIBRAGSgQIBhAHSgQIBxAISgQICBAJSgQICRAKSgQIChALSgQICxAMSgQIDBANSgQIDhAPSgQIFBAVSgQIHBAdSgQIHRAeUgd1c2VfY3JzUgRzcWxpUgN4c3NSA2xmaVIDcmNlUgNwaHBSB3NjYW5uZXJSCHByb3RvY29sUgRqYXZhUgZub2RlanNSFHJhbnNvbXdhcmVfZGV0ZWN0aW9uUhV1cGRhdGVfaW50ZXJ2YWxfaG91cnNSCXJ1bGVzX3VybCLRAgoNV2FmQ2F0ZWdvcmllcxIRCgRzcWxpGAEgASgISACIAQESEAoDeHNzGAIgASgISAGIAQESEAoDbGZpGAMgASgISAKIAQESEAoDcmNlGAQgASgISAOIAQESEAoDcGhwGAUgASgISASIAQESEQoEamF2YRgGIAEoCEgFiAEBEhMKBm5vZGVqcxgHIAEoCEgGiAEBEhQKB3NjYW5uZXIYCCABKAhIB4gBARIVCghwcm90b2NvbBgJIAEoCEgIiAEBEiEKFHJhbnNvbXdhcmVfZGV0ZWN0aW9uGAogASgISAmIAQFCBwoFX3NxbGlCBgoEX3hzc0IGCgRfbGZpQgYKBF9yY2VCBgoEX3BocEIHCgVfamF2YUIJCgdfbm9kZWpzQgoKCF9zY2FubmVyQgsKCV9wcm90b2NvbEIXChVfcmFuc29td2FyZV9kZXRlY3Rpb24i/AIKDENsYW1hdkNvbmZpZxJDChFpbnN0YWxsYXRpb25fbW9kZRgBIAEoDjIoLmdhdGVvbi52MS5DbGFtYXZDb25maWcuSW5zdGFsbGF0aW9uTW9kZRIUCgxhdXRvX2luc3RhbGwYAiABKAgSFAoMZG9ja2VyX2ltYWdlGAMgASgJEhoKEmZ1bGxfc2Nhbl9zY2hlZHVsZRgEIAEoCRIZChFsb3dfcmVzb3VyY2VfbW9kZRgFIAEoCBITCgtjbGFtYXZfYWRkchgGIAEoCRIgChhkYXRhYmFzZV91cGRhdGVfc2NoZWR1bGUYByABKAkSGwoTYXBwX3VwZGF0ZV9zY2hlZHVsZRgIIAEoCSJwChBJbnN0YWxsYXRpb25Nb2RlEiEKHUlOU1RBTExBVElPTl9NT0RFX1VOU1BFQ0lGSUVEEAASGwoXSU5TVEFMTEFUSU9OX01PREVfTE9DQUwQARIcChhJTlNUQUxMQVRJT05fTU9ERV9ET0NLRVIQAiLUAQoTQm90TWFuYWdlbWVudENvbmZpZxIPCgdlbmFibGVkGAEgASgIEhsKE2VuYWJsZV9qc19jaGFsbGVuZ2UYAiABKAgSIAoYZW5hYmxlX2Jyb3dzZXJfaW50ZWdyaXR5GAUgASgIEiEKGWNoYWxsZW5nZV90aW1lb3V0X3NlY29uZHMYAyABKAUSEgoKc2VjcmV0X2tleRgEIAEoCRI2Cg9haV9hZ2VudF9yYW5nZXMYBiADKAsyHS5nYXRlb24udjEuQUlBZ2VudFJhbmdlU291cmNlIjAKEkFJQWdlbnRSYW5nZVNvdXJjZRINCgVhZ2VudBgBIAEoCRILCgN1cmwYAiABKAki+AEKCEhhQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSEQoJaW50ZXJmYWNlGAIgASgJEhkKEXZpcnR1YWxfcm91dGVyX2lkGAMgASgFEhAKCHByaW9yaXR5GAQgASgFEhMKC3ZpcnR1YWxfaXBzGAUgAygJEhIKCmFkdmVydF9pbnQYBiABKAUSEQoJYXV0aF9wYXNzGAcgASgJEhUKDWVuYWJsZV9nb3NzaXAYCCABKAgSGAoQZ29zc2lwX2JpbmRfYWRkchgJIAEoCRIYChBnb3NzaXBfYmluZF9wb3J0GAogASgFEhQKDGdvc3NpcF9wZWVycxgLIAMoCSKnAgoWQW5vbWFseURldGVjdGlvbkNvbmZpZxIPCgdlbmFibGVkGAEgASgIEh4KFmNoZWNrX2ludGVydmFsX3NlY29uZHMYAyABKAUSEwoLc2Vuc2l0aXZpdHkYBCABKAESIQoZc2VjdXJpdHlfdGhyZWF0X3RocmVzaG9sZBgFIAEoARIoCiBlbmFibGVfYmVoYXZpb3JhbF9maW5nZXJwcmludGluZxgHIAEoCBIkChxlbmFibGVfYnJ1dGVfZm9yY2VfZGV0ZWN0aW9uGAggASgIEiAKGGVuYWJsZV9leHBsb2l0X2RldGVjdGlvbhgJIAEoCEoECAIQA0oECAYQB1IOcHJvbWV0aGV1c191cmxSFmFub21hbHlfcmV0ZW50aW9uX2RheXMi+AIKCkVicGZDb25maWcSDwoHZW5hYmxlZBgBIAEoCBIWCg54ZHBfcmF0ZV9saW1pdBgCIAEoCBIUCgx0Y19maWx0ZXJpbmcYAyABKAgSEQoJaW50ZXJmYWNlGAQgASgJEhcKD3hkcF9pcF9zaHVubmluZxgFIAEoCBIaChJ4ZHBfbG9hZF9iYWxhbmNpbmcYBiABKAgSFwoPZW5hYmxlX2tub2NraW5nGAcgASgIEhEKCW1nbXRfcG9ydBgIIAEoBRIZChFrbm9ja2luZ19zZXF1ZW5jZRgJIAMoBRIZChFhbGxvd19nZW5lcmljX3hkcBgNIAEoCBIdChVlbmFibGVfbWdtdF93aGl0ZWxpc3QYDiABKAgSGgoSbWdtdF93aGl0ZWxpc3RfaXBzGA8gAygJSgQIChALSgQICxAMSgQIDBANUhF4ZHBfY3Vja29vX2ZpbHRlclIOYWZfeGRwX3BoYW50b21SEXhkcF9qYTRfYmxvY2tsaXN0Ip8BCgpBdXRoQ29uZmlnEg8KB2VuYWJsZWQYASABKAgSFQoNcGFzZXRvX3NlY3JldBgCIAEoCRITCgtzcWxpdGVfcGF0aBgDIAEoCRIUCgxkYXRhYmFzZV91cmwYBCABKAkSMgoPZGF0YWJhc2VfY29uZmlnGAUgASgLMhkuZ2F0ZW9uLnYxLkRhdGFiYXNlQ29uZmlnSgQIBhAHUgRvaWRjQpYBCg1jb20uZ2F0ZW9uLnYxQgtHbG9iYWxQcm90b1ABWjNnaXRodWIuY29tL2dzb3VsdGFuL2dhdGVvbi9wcm90by9nYXRlb24vdjE7Z2F0ZW9udjGiAgNHWFiqAglHYXRlb24uVjHKAglHYXRlb25cVjHiAhVHYXRlb25cVjFcR1BCTWV0YWRhdGHqAgpHYXRlb246OlYxYgZwcm90bzM", [file_gateon_v1_common, file_gateon_v1_status]);
 
 /**
  * @generated from message gateon.v1.GetGlobalConfigRequest
@@ -205,6 +205,14 @@ export type GlobalConfig = Message<"gateon.v1.GlobalConfig"> & {
    * @generated from field: gateon.v1.CloudflareConfig cloudflare = 23;
    */
   cloudflare?: CloudflareConfig | undefined;
+
+  /**
+   * Where the gateway sends its security events for a Wardeon hub to keep
+   * and correlate (ADR 0116). Off unless enabled.
+   *
+   * @generated from field: gateon.v1.WardeonConfig wardeon = 24;
+   */
+  wardeon?: WardeonConfig | undefined;
 };
 
 /**
@@ -213,6 +221,55 @@ export type GlobalConfig = Message<"gateon.v1.GlobalConfig"> & {
  */
 export const GlobalConfigSchema: GenMessage<GlobalConfig> = /*@__PURE__*/
   messageDesc(file_gateon_v1_global, 4);
+
+/**
+ * WardeonConfig sends every recorded threat and correlated incident to a
+ * Wardeon hub's IngestService. Administrator-only: it decides where the
+ * gateway's security events go, and the token sent with them.
+ *
+ * Export never blocks a request: events wait in a bounded queue sized by the
+ * resource profile (GATEON_WARDEON_QUEUE_SIZE overrides it), go out in
+ * batches, and are dropped and counted when the hub cannot keep up.
+ *
+ * @generated from message gateon.v1.WardeonConfig
+ */
+export type WardeonConfig = Message<"gateon.v1.WardeonConfig"> & {
+  /**
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+
+  /**
+   * The hub's base URL, such as http://127.0.0.1:7880. https:// for any host
+   * other than this one's loopback when a token is set, so the token never
+   * crosses a network in the clear.
+   *
+   * @generated from field: string url = 2;
+   */
+  url: string;
+
+  /**
+   * Sent as "Authorization: Bearer <token>" when set. Stored like every other
+   * secret, and kept only while url names the same origin.
+   *
+   * @generated from field: string token = 3;
+   */
+  token: string;
+
+  /**
+   * How the hub names this gateway. Empty means "gateon@<host name>".
+   *
+   * @generated from field: string sender = 4;
+   */
+  sender: string;
+};
+
+/**
+ * Describes the message gateon.v1.WardeonConfig.
+ * Use `create(WardeonConfigSchema)` to create a new message.
+ */
+export const WardeonConfigSchema: GenMessage<WardeonConfig> = /*@__PURE__*/
+  messageDesc(file_gateon_v1_global, 5);
 
 /**
  * CloudflareConfig holds the credential gateon calls Cloudflare's API with.
@@ -245,7 +302,7 @@ export type CloudflareConfig = Message<"gateon.v1.CloudflareConfig"> & {
  * Use `create(CloudflareConfigSchema)` to create a new message.
  */
 export const CloudflareConfigSchema: GenMessage<CloudflareConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 5);
+  messageDesc(file_gateon_v1_global, 6);
 
 /**
  * UpdateConfig decides whether the gateway asks for the newest release and
@@ -312,7 +369,7 @@ export type UpdateConfig = Message<"gateon.v1.UpdateConfig"> & {
  * Use `create(UpdateConfigSchema)` to create a new message.
  */
 export const UpdateConfigSchema: GenMessage<UpdateConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 6);
+  messageDesc(file_gateon_v1_global, 7);
 
 /**
  * AIConfig selects the language model the dashboard's AI features may ask.
@@ -389,7 +446,7 @@ export type AIConfig = Message<"gateon.v1.AIConfig"> & {
  * Use `create(AIConfigSchema)` to create a new message.
  */
 export const AIConfigSchema: GenMessage<AIConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 7);
+  messageDesc(file_gateon_v1_global, 8);
 
 /**
  * @generated from message gateon.v1.AlertingConfig
@@ -416,7 +473,7 @@ export type AlertingConfig = Message<"gateon.v1.AlertingConfig"> & {
  * Use `create(AlertingConfigSchema)` to create a new message.
  */
 export const AlertingConfigSchema: GenMessage<AlertingConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 8);
+  messageDesc(file_gateon_v1_global, 9);
 
 /**
  * @generated from message gateon.v1.AlertDispatcher
@@ -465,7 +522,7 @@ export type AlertDispatcher = Message<"gateon.v1.AlertDispatcher"> & {
  * Use `create(AlertDispatcherSchema)` to create a new message.
  */
 export const AlertDispatcherSchema: GenMessage<AlertDispatcher> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 9);
+  messageDesc(file_gateon_v1_global, 10);
 
 /**
  * @generated from message gateon.v1.AlertPlaybook
@@ -511,7 +568,7 @@ export type AlertPlaybook = Message<"gateon.v1.AlertPlaybook"> & {
  * Use `create(AlertPlaybookSchema)` to create a new message.
  */
 export const AlertPlaybookSchema: GenMessage<AlertPlaybook> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 10);
+  messageDesc(file_gateon_v1_global, 11);
 
 /**
  * @generated from message gateon.v1.AuditConfig
@@ -564,7 +621,7 @@ export type AuditConfig = Message<"gateon.v1.AuditConfig"> & {
  * Use `create(AuditConfigSchema)` to create a new message.
  */
 export const AuditConfigSchema: GenMessage<AuditConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 11);
+  messageDesc(file_gateon_v1_global, 12);
 
 /**
  * @generated from message gateon.v1.SecurityAdvancedConfig
@@ -611,7 +668,7 @@ export type SecurityAdvancedConfig = Message<"gateon.v1.SecurityAdvancedConfig">
  * Use `create(SecurityAdvancedConfigSchema)` to create a new message.
  */
 export const SecurityAdvancedConfigSchema: GenMessage<SecurityAdvancedConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 12);
+  messageDesc(file_gateon_v1_global, 13);
 
 /**
  * @generated from message gateon.v1.IPReputationConfig
@@ -648,7 +705,7 @@ export type IPReputationConfig = Message<"gateon.v1.IPReputationConfig"> & {
  * Use `create(IPReputationConfigSchema)` to create a new message.
  */
 export const IPReputationConfigSchema: GenMessage<IPReputationConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 13);
+  messageDesc(file_gateon_v1_global, 14);
 
 /**
  * @generated from message gateon.v1.IPReputationIntegration
@@ -692,7 +749,7 @@ export type IPReputationIntegration = Message<"gateon.v1.IPReputationIntegration
  * Use `create(IPReputationIntegrationSchema)` to create a new message.
  */
 export const IPReputationIntegrationSchema: GenMessage<IPReputationIntegration> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 14);
+  messageDesc(file_gateon_v1_global, 15);
 
 /**
  * @generated from message gateon.v1.DeceptionConfig
@@ -744,7 +801,7 @@ export type DeceptionConfig = Message<"gateon.v1.DeceptionConfig"> & {
  * Use `create(DeceptionConfigSchema)` to create a new message.
  */
 export const DeceptionConfigSchema: GenMessage<DeceptionConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 15);
+  messageDesc(file_gateon_v1_global, 16);
 
 /**
  * @generated from message gateon.v1.TlsBindingConfig
@@ -766,7 +823,7 @@ export type TlsBindingConfig = Message<"gateon.v1.TlsBindingConfig"> & {
  * Use `create(TlsBindingConfigSchema)` to create a new message.
  */
 export const TlsBindingConfigSchema: GenMessage<TlsBindingConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 16);
+  messageDesc(file_gateon_v1_global, 17);
 
 /**
  * @generated from message gateon.v1.TarpitConfig
@@ -798,7 +855,7 @@ export type TarpitConfig = Message<"gateon.v1.TarpitConfig"> & {
  * Use `create(TarpitConfigSchema)` to create a new message.
  */
 export const TarpitConfigSchema: GenMessage<TarpitConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 17);
+  messageDesc(file_gateon_v1_global, 18);
 
 /**
  * @generated from message gateon.v1.EntropyConfig
@@ -820,7 +877,7 @@ export type EntropyConfig = Message<"gateon.v1.EntropyConfig"> & {
  * Use `create(EntropyConfigSchema)` to create a new message.
  */
 export const EntropyConfigSchema: GenMessage<EntropyConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 18);
+  messageDesc(file_gateon_v1_global, 19);
 
 /**
  * @generated from message gateon.v1.BehavioralConfig
@@ -847,7 +904,7 @@ export type BehavioralConfig = Message<"gateon.v1.BehavioralConfig"> & {
  * Use `create(BehavioralConfigSchema)` to create a new message.
  */
 export const BehavioralConfigSchema: GenMessage<BehavioralConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 19);
+  messageDesc(file_gateon_v1_global, 20);
 
 /**
  * @generated from message gateon.v1.PowConfig
@@ -879,7 +936,7 @@ export type PowConfig = Message<"gateon.v1.PowConfig"> & {
  * Use `create(PowConfigSchema)` to create a new message.
  */
 export const PowConfigSchema: GenMessage<PowConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 20);
+  messageDesc(file_gateon_v1_global, 21);
 
 /**
  * @generated from message gateon.v1.DebuggerConfig
@@ -903,7 +960,7 @@ export type DebuggerConfig = Message<"gateon.v1.DebuggerConfig"> & {
  * Use `create(DebuggerConfigSchema)` to create a new message.
  */
 export const DebuggerConfigSchema: GenMessage<DebuggerConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 21);
+  messageDesc(file_gateon_v1_global, 22);
 
 /**
  * @generated from message gateon.v1.GeoIPConfig
@@ -971,7 +1028,7 @@ export type GeoIPConfig = Message<"gateon.v1.GeoIPConfig"> & {
  * Use `create(GeoIPConfigSchema)` to create a new message.
  */
 export const GeoIPConfigSchema: GenMessage<GeoIPConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 22);
+  messageDesc(file_gateon_v1_global, 23);
 
 /**
  * ManagementConfig holds the configuration for the Gateon management server.
@@ -1032,7 +1089,7 @@ export type ManagementConfig = Message<"gateon.v1.ManagementConfig"> & {
  * Use `create(ManagementConfigSchema)` to create a new message.
  */
 export const ManagementConfigSchema: GenMessage<ManagementConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 23);
+  messageDesc(file_gateon_v1_global, 24);
 
 /**
  * @generated from message gateon.v1.CorsConfig
@@ -1074,7 +1131,7 @@ export type CorsConfig = Message<"gateon.v1.CorsConfig"> & {
  * Use `create(CorsConfigSchema)` to create a new message.
  */
 export const CorsConfigSchema: GenMessage<CorsConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 24);
+  messageDesc(file_gateon_v1_global, 25);
 
 /**
  * @generated from message gateon.v1.RBACConfig
@@ -1096,7 +1153,7 @@ export type RBACConfig = Message<"gateon.v1.RBACConfig"> & {
  * Use `create(RBACConfigSchema)` to create a new message.
  */
 export const RBACConfigSchema: GenMessage<RBACConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 25);
+  messageDesc(file_gateon_v1_global, 26);
 
 /**
  * @generated from message gateon.v1.RolePolicy
@@ -1118,7 +1175,7 @@ export type RolePolicy = Message<"gateon.v1.RolePolicy"> & {
  * Use `create(RolePolicySchema)` to create a new message.
  */
 export const RolePolicySchema: GenMessage<RolePolicy> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 26);
+  messageDesc(file_gateon_v1_global, 27);
 
 /**
  * @generated from message gateon.v1.Permission
@@ -1144,7 +1201,7 @@ export type Permission = Message<"gateon.v1.Permission"> & {
  * Use `create(PermissionSchema)` to create a new message.
  */
 export const PermissionSchema: GenMessage<Permission> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 27);
+  messageDesc(file_gateon_v1_global, 28);
 
 /**
  * @generated from message gateon.v1.WafConfig
@@ -1379,7 +1436,7 @@ export type WafConfig = Message<"gateon.v1.WafConfig"> & {
  * Use `create(WafConfigSchema)` to create a new message.
  */
 export const WafConfigSchema: GenMessage<WafConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 28);
+  messageDesc(file_gateon_v1_global, 29);
 
 /**
  * WafCategories switches the gateway-wide WAF's attack families. Each is a
@@ -1452,7 +1509,7 @@ export type WafCategories = Message<"gateon.v1.WafCategories"> & {
  * Use `create(WafCategoriesSchema)` to create a new message.
  */
 export const WafCategoriesSchema: GenMessage<WafCategories> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 29);
+  messageDesc(file_gateon_v1_global, 30);
 
 /**
  * @generated from message gateon.v1.ClamavConfig
@@ -1510,7 +1567,7 @@ export type ClamavConfig = Message<"gateon.v1.ClamavConfig"> & {
  * Use `create(ClamavConfigSchema)` to create a new message.
  */
 export const ClamavConfigSchema: GenMessage<ClamavConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 30);
+  messageDesc(file_gateon_v1_global, 31);
 
 /**
  * @generated from enum gateon.v1.ClamavConfig.InstallationMode
@@ -1536,7 +1593,7 @@ export enum ClamavConfig_InstallationMode {
  * Describes the enum gateon.v1.ClamavConfig.InstallationMode.
  */
 export const ClamavConfig_InstallationModeSchema: GenEnum<ClamavConfig_InstallationMode> = /*@__PURE__*/
-  enumDesc(file_gateon_v1_global, 30, 0);
+  enumDesc(file_gateon_v1_global, 31, 0);
 
 /**
  * @generated from message gateon.v1.BotManagementConfig
@@ -1582,7 +1639,7 @@ export type BotManagementConfig = Message<"gateon.v1.BotManagementConfig"> & {
  * Use `create(BotManagementConfigSchema)` to create a new message.
  */
 export const BotManagementConfigSchema: GenMessage<BotManagementConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 31);
+  messageDesc(file_gateon_v1_global, 32);
 
 /**
  * One vendor-published address list for one AI agent: a JSON document of
@@ -1613,7 +1670,7 @@ export type AIAgentRangeSource = Message<"gateon.v1.AIAgentRangeSource"> & {
  * Use `create(AIAgentRangeSourceSchema)` to create a new message.
  */
 export const AIAgentRangeSourceSchema: GenMessage<AIAgentRangeSource> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 32);
+  messageDesc(file_gateon_v1_global, 33);
 
 /**
  * @generated from message gateon.v1.HaConfig
@@ -1680,7 +1737,7 @@ export type HaConfig = Message<"gateon.v1.HaConfig"> & {
  * Use `create(HaConfigSchema)` to create a new message.
  */
 export const HaConfigSchema: GenMessage<HaConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 33);
+  messageDesc(file_gateon_v1_global, 34);
 
 /**
  * @generated from message gateon.v1.AnomalyDetectionConfig
@@ -1727,7 +1784,7 @@ export type AnomalyDetectionConfig = Message<"gateon.v1.AnomalyDetectionConfig">
  * Use `create(AnomalyDetectionConfigSchema)` to create a new message.
  */
 export const AnomalyDetectionConfigSchema: GenMessage<AnomalyDetectionConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 34);
+  messageDesc(file_gateon_v1_global, 35);
 
 /**
  * @generated from message gateon.v1.EbpfConfig
@@ -1827,7 +1884,7 @@ export type EbpfConfig = Message<"gateon.v1.EbpfConfig"> & {
  * Use `create(EbpfConfigSchema)` to create a new message.
  */
 export const EbpfConfigSchema: GenMessage<EbpfConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 35);
+  messageDesc(file_gateon_v1_global, 36);
 
 /**
  * @generated from message gateon.v1.AuthConfig
@@ -1868,5 +1925,5 @@ export type AuthConfig = Message<"gateon.v1.AuthConfig"> & {
  * Use `create(AuthConfigSchema)` to create a new message.
  */
 export const AuthConfigSchema: GenMessage<AuthConfig> = /*@__PURE__*/
-  messageDesc(file_gateon_v1_global, 36);
+  messageDesc(file_gateon_v1_global, 37);
 

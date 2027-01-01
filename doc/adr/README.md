@@ -125,6 +125,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0113](./0113-traces-are-written-in-large-blocks.md) | Traces are written in large blocks | Accepted |
 | [0114](./0114-a-repeated-refusal-is-one-counted-row.md) | A repeated refusal is one counted row | Accepted |
 | [0115](./0115-an-app-is-published-in-one-step-and-its-zone-chooses-the-certificate.md) | An app is published in one step, and its zone chooses the certificate | Proposed |
+| [0116](./0116-security-events-go-to-a-wardeon-hub-in-batches-off-the-request-path.md) | Security events go to a Wardeon hub in batches, off the request path | Proposed |
 
 ## Conventions
 

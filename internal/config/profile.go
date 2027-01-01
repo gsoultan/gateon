@@ -142,6 +142,15 @@ type TierDefaults struct {
 	// overrides it.
 	MitigationCacheEntries int
 
+	// WardeonQueueEvents is how many security events wait for the Wardeon hub
+	// (ADR 0116) before new ones are dropped and counted. An event is cut to
+	// a 2 KiB message and 1 KiB values before it is queued; the ones the
+	// gateway builds are about 1 KiB and at most about 6 KiB, so the queue
+	// costs at most ~3 MiB on minimal, ~12 MiB on standard and ~96 MiB on
+	// enterprise, and nothing while export is off. GATEON_WARDEON_QUEUE_SIZE
+	// overrides it.
+	WardeonQueueEvents int
+
 	// PathStatsMaxPathsPerHost and PathStatsMaxRowsPerDay bound the rows
 	// path_stats gains in a day (internal/telemetry/pathbudget): past them a
 	// host's new paths are counted in one "other" row, and past the day's
@@ -508,6 +517,7 @@ func DefaultsFor(tier Tier) TierDefaults {
 			ThreatArchiveMaxBytes:                   256 << 20, // 256 MiB
 			ArchiveOnRetention:                      false,     // off on every tier
 			MitigationCacheEntries:                  4_000,     // ~2 MiB
+			WardeonQueueEvents:                      512,
 			PathStatsMaxPathsPerHost:                500,
 			PathStatsMaxRowsPerDay:                  5_000,
 			ThreatFoldWindowSeconds:                 300,
@@ -582,6 +592,7 @@ func DefaultsFor(tier Tier) TierDefaults {
 			ThreatArchiveMaxBytes:                   10 << 30,  // 10 GiB
 			ArchiveOnRetention:                      false,     // off on every tier
 			MitigationCacheEntries:                  100_000,   // ~50 MiB
+			WardeonQueueEvents:                      16_384,
 			PathStatsMaxPathsPerHost:                10_000,
 			PathStatsMaxRowsPerDay:                  200_000,
 			ThreatFoldWindowSeconds:                 60,
@@ -656,6 +667,7 @@ func DefaultsFor(tier Tier) TierDefaults {
 			ThreatArchiveMaxBytes:                   1 << 30,   // 1 GiB
 			ArchiveOnRetention:                      false,     // off on every tier
 			MitigationCacheEntries:                  20_000,    // ~10 MiB
+			WardeonQueueEvents:                      2_048,
 			PathStatsMaxPathsPerHost:                2_000,
 			PathStatsMaxRowsPerDay:                  20_000,
 			ThreatFoldWindowSeconds:                 60,

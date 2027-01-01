@@ -15,6 +15,7 @@ import (
 	"github.com/gsoultan/gateon/internal/security/fim"
 	"github.com/gsoultan/gateon/internal/security/posture"
 	"github.com/gsoultan/gateon/internal/security/siem"
+	"github.com/gsoultan/gateon/internal/security/wardeon"
 )
 
 // SecurityPostureProvider produces the current security posture report. It is
@@ -32,8 +33,11 @@ type SecurityPostureReport struct {
 	ClamAV      ClamAVPosture     `json:"clamav"`
 	Signatures  SignaturePosture  `json:"signatures"`
 	SIEM        siem.StatusReport `json:"siem"`
-	FIM         *fim.Status       `json:"fim,omitzero"`
-	Ebpf        EbpfPosture       `json:"ebpf"`
+	// Wardeon is the Wardeon hub exporter: whether it is on, where it sends,
+	// and what it has sent, dropped and failed to send (ADR 0116).
+	Wardeon wardeon.Status `json:"wardeon"`
+	FIM     *fim.Status    `json:"fim,omitzero"`
+	Ebpf    EbpfPosture    `json:"ebpf"`
 	// Score is the posture percentage and the controls behind it, computed
 	// from configuration only (ADR 0048).
 	Score posture.Score `json:"score"`
