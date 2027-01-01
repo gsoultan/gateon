@@ -5,16 +5,18 @@
 //! Connect, gRPC and gRPC-Web.
 //!
 //! [`Gate`] decides which requests get in at all, [`Api`] binds each
-//! operation once for every protocol, and the other modules are the
-//! operations.
+//! operation once for every protocol, [`dashboard`] is the pages, and the
+//! other modules are the operations.
 
 mod accounts;
 mod answer;
 mod api;
 mod caller;
+mod dashboard;
 mod gate;
 mod health;
 mod objects;
+mod shield;
 mod sign_in;
 
 use std::rc::Rc;

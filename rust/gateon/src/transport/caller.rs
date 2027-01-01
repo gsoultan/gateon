@@ -47,6 +47,13 @@ pub fn address(req: &Request<'_>, control: &Control) -> IpAddr {
     network::forwarded(peer, Some(&hops.join(",")), &control.env().trusted_proxies)
 }
 
+/// Whether it came over HTTPS, which a proxy in front may have ended.
+pub fn is_secure(req: &Request<'_>, control: &Control) -> bool {
+    let is_trusted = req.peer().is_some_and(|p| control.env().trusted_proxies.iter().any(|n| n.contains(p.ip())));
+    let scheme = req.header("x-forwarded-proto").filter(|_| is_trusted).and_then(|p| p.split(',').next());
+    scheme.is_some_and(|s| s.trim().eq_ignore_ascii_case("https"))
+}
+
 /// The session a request brings: the cookie of a browser, or a bearer.
 pub fn token<'a>(req: &Request<'a>) -> Option<&'a str> {
     let cookie = |wanted: &str| {
@@ -79,12 +86,10 @@ impl Caller {
             },
             None => None,
         };
-        let is_trusted = req.peer().is_some_and(|p| control.env().trusted_proxies.iter().any(|n| n.contains(p.ip())));
-        let scheme = req.header("x-forwarded-proto").filter(|_| is_trusted).and_then(|p| p.split(',').next());
         Ok(Self {
             ip: address(req, control),
             session,
-            is_secure: scheme.is_some_and(|s| s.trim().eq_ignore_ascii_case("https")),
+            is_secure: is_secure(req, control),
             is_browser: req.header("sec-fetch-mode").is_some(),
             cookies: Rc::default(),
         })

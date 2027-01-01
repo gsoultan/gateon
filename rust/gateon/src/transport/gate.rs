@@ -4,22 +4,23 @@
 //! Which requests get in, decided before their bodies are read and the same
 //! for every protocol.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use beerus::{Code, Error, Result};
+use data_encoding::BASE64;
 use kinetio_http::grpc::{Health, Routes};
-
 use kinetio_http::stream::{BodyReader, ResponseWriter};
 use kinetio_http::{Method, Request, Response, Service, StatusCode};
 
 use super::answer;
 use super::api::Api;
-use super::caller;
+use super::{caller, dashboard, shield};
 use crate::config::Management;
-use crate::domain::fail;
+use crate::domain::{fail, secret};
 use crate::usecase::Control;
 
 /// The largest body of somebody with a session.
@@ -117,6 +118,12 @@ impl<S: Service> Gate<S> {
         }
     }
 
+    /// Whether the dashboard answers: everything to be read that is no
+    /// operation and no probe.
+    fn is_page(&self, req: &Request<'_>) -> bool {
+        matches!(req.method(), Method::Get | Method::Head) && !is_api(req.path()) && !self.open.contains(req.path())
+    }
+
     fn check_shape(&self, req: &Request<'_>) -> Result<(), Refusal> {
         let peer = req.peer().map(|p| p.ip());
         if !peer.is_some_and(|ip| self.management.allowed.iter().any(|n| n.contains(ip))) {
@@ -203,24 +210,32 @@ async fn read(mut body: BodyReader, most: usize) -> Result<Vec<u8>> {
     }
 }
 
-/// What is configured, and who is signed in, is nothing for a cache.
-fn is_private(path: &str) -> bool {
-    is_api(path)
+/// The headers every answer has. What is configured, and who is signed in, is
+/// nothing for a cache.
+fn common(req: &Request<'_>, nonce: Option<&str>, is_secure: bool) -> impl Iterator<Item = (&'static str, Cow<'static, str>)> {
+    let private = is_api(req.path()).then_some(("cache-control", Cow::Borrowed("no-store")));
+    shield::headers(nonce, is_secure).chain(private)
 }
 
 impl<S: Service> Service for Gate<S> {
     async fn call(&self, req: Request<'_>) -> Response {
+        let mut nonce = None;
         let response = if req.method() == Method::Options {
             // No page of another site has business here, so none is told what
             // it might send.
             Response::text("Method Not Allowed\n").status(StatusCode::METHOD_NOT_ALLOWED)
         } else {
             match self.admit(&req).await {
-                Ok(_) => self.inner.call(req).await,
+                Ok(_) if self.is_page(&req) => match secret::random::<16>() {
+                    Ok(random) => dashboard::answer(&req, nonce.insert(BASE64.encode(&random))),
+                    Err(e) => answer::turn_away(&req, &e, None),
+                },
+                Ok(_) => answer::unknown(self.inner.call(req).await),
                 Err(refusal) => answer::turn_away(&req, &refusal.why, refusal.wait),
             }
         };
-        if is_private(req.path()) { response.header("cache-control", "no-store") } else { response }
+        common(&req, nonce.as_deref(), caller::is_secure(&req, &self.control))
+            .fold(response, |response, (name, value)| response.header(name, value))
     }
 
     /// Everything with a body: who sends it is settled before it is read.
@@ -229,14 +244,14 @@ impl<S: Service> Service for Gate<S> {
     }
 
     async fn call_stream(&self, req: Request<'_>, body: BodyReader, mut response: ResponseWriter) {
-        if is_private(req.path()) {
-            let mut headers = kinetio_http::HeaderList::new();
-            let _ = headers.insert("cache-control", "no-store");
-            response.add_headers(headers);
+        let mut headers = kinetio_http::HeaderList::new();
+        for (name, value) in common(&req, None, caller::is_secure(&req, &self.control)) {
+            let _ = headers.insert(name, value);
         }
+        response.add_headers(headers);
         let answered = match self.admit(&req).await {
             Ok(_) if self.inner.is_stream(&req) => return self.inner.call_stream(req, body, response).await,
-            Ok(most) => self.answer(&req, body, most).await,
+            Ok(most) => answer::unknown(self.answer(&req, body, most).await),
             Err(refusal) => answer::turn_away(&req, &refusal.why, refusal.wait),
         };
         let (status, headers, body) = answered.into_parts();

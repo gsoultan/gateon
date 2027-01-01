@@ -13,6 +13,7 @@ use gateon_proto::v1;
 use kinetio::net::TcpListener;
 
 use crate::config::{Env, Files, Management};
+use crate::domain::network::Network;
 use crate::scratch;
 use crate::usecase::Control;
 use crate::usecase::first_run_tests::env;
@@ -137,6 +138,23 @@ fn a_refusal_speaks_the_protocol_of_the_request() -> Result<()> {
 }
 
 #[test]
+fn every_answer_tells_a_browser_what_not_to_do() -> Result<()> {
+    let secure = ("x-forwarded-proto", "https");
+    let check = |addr: SocketAddr, is_secure: bool| -> Result<()> {
+        for line in ["GET /", "GET /v1/me", "POST /v1/login", "OPTIONS /"] {
+            let (_, text) = ask(addr, line, &[secure, JSON], "")?;
+            assert!(text.contains("content-security-policy: default-src 'self';"), "{line}: {text}");
+            assert!(text.contains("x-content-type-options: nosniff"), "{line}: {text}");
+            // Who is no proxy of ours may claim what it likes.
+            assert_eq!(text.contains("strict-transport-security: "), is_secure, "{line}: {text}");
+        }
+        Ok(())
+    };
+    gated(|_| {}, |addr| check(addr, false))?;
+    gated(|env| env.trusted_proxies.extend(Network::parse("127.0.0.1")), |addr| check(addr, true))
+}
+
+#[test]
 fn guesses_share_one_budget_whatever_the_protocol() -> Result<()> {
     gated(
         |env| env.sign_ins_per_minute = 3,
@@ -210,6 +228,9 @@ fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
             ("PUT /v1/tls-options", 403),
             ("POST /gateon.v1.ApiService/UpdateTLSOption", 403),
             ("POST /gateon.v1.ApiService/DeleteTLSOption", 403),
+            ("GET /v1/nothing-here", 404),
+            ("POST /v1/nothing-here", 404),
+            ("PATCH /v1/routes", 405),
             ("POST /v1/logout", 200),
             ("GET /v1/routes", 401),
             ("POST /gateon.v1.ApiService/ListRoutes", 401),
@@ -217,6 +238,7 @@ fn a_session_opens_what_its_role_allows_on_every_protocol() -> Result<()> {
             let body = if line.starts_with("GET") { "" } else { "{}" };
             let (told, text) = ask(addr, line, &[JSON, ("authorization", &caller)], body)?;
             assert_eq!(told, status, "{line}: {text}");
+            assert!(text.contains("content-type: application/json"), "{line}: {text}");
         }
         Ok(())
     })

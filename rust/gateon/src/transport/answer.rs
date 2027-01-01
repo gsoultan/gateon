@@ -106,7 +106,6 @@ pub fn refusal(ctx: &Ctx, e: &Error, status: u16) -> Response {
     let code = (e.code == *fail::CHALLENGE).then(|| e.code.name());
     let response = Response::new(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
         .header("content-type", JSON)
-        .header("x-content-type-options", "nosniff")
         .header("x-request-id", id.clone())
         .body(json::to_vec(&Body { message, code, request_id: &id }));
     if e.code == *fail::BUSY { response.header("retry-after", "1") } else { response }
@@ -141,6 +140,26 @@ pub fn turn_away(req: &Request<'_>, e: &Error, wait: Option<Duration>) -> Respon
     match wait {
         Some(wait) => response.header("retry-after", wait.as_secs().max(1).to_string()),
         None => response,
+    }
+}
+
+/// What the router says of a path or a method it does not know, as the API
+/// says things.
+pub fn unknown(response: Response) -> Response {
+    let (status, why) = match response.status_code() {
+        StatusCode::NOT_FOUND => (404, "there is no such operation"),
+        StatusCode::METHOD_NOT_ALLOWED => (405, "this path does not take that method"),
+        _ => return response,
+    };
+    // Every operation answers JSON; only the router does not.
+    if response.headers().get("content-type").is_some_and(|t| t.starts_with("application/")) {
+        return response;
+    }
+    let allow = response.headers().get("allow").map(str::to_owned);
+    let answer = json(status, short(&Error::new(Code::NOT_FOUND, why)));
+    match allow {
+        Some(allow) => answer.header("allow", allow),
+        None => answer,
     }
 }
 
