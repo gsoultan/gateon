@@ -9,7 +9,9 @@ use std::net::IpAddr;
 use beerus::{Code, Error, Result};
 use gateon_proto::v1::{AIConfig, GeoIPConfig, GlobalConfig, UpdateConfig, WardeonConfig};
 
+use super::cron::Cron;
 use super::fail::invalid;
+use super::release::clock;
 use super::{boundary, target};
 
 /// The crawlers of AI companies that can be told from their addresses.
@@ -67,6 +69,7 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
         proposed.wardeon.as_ref().map_or(Ok(()), hub)?;
     }
     image(stored, proposed, host.clamav_images)?;
+    schedules(stored, proposed)?;
     if let Some(geoip) = &proposed.geoip {
         countries(stored.geoip.as_ref(), geoip, host.is_geoip)?;
     }
@@ -133,6 +136,11 @@ fn base(what: &str, url: &str, near: Near) -> Result<()> {
     fetched(what, url, near)
 }
 
+/// Whether releases can be had from there.
+pub fn is_source(url: &str) -> bool {
+    base("update.source_url", url, Near::Loopback).is_ok()
+}
+
 /// The server that security events go to. A URL is checked also while nothing
 /// is sent, so that a typing error shows when it is made.
 fn hub(hub: &WardeonConfig) -> Result<()> {
@@ -178,16 +186,6 @@ fn assistant(ai: &AIConfig) -> Result<()> {
     Ok(())
 }
 
-/// A time of day, in minutes.
-fn clock(text: &str) -> Option<u32> {
-    let (hours, minutes) = text.split_once(':')?;
-    let number = |t: &str, most: u32| {
-        let is_two = t.len() == 2 && t.bytes().all(|b| b.is_ascii_digit());
-        t.parse::<u32>().ok().filter(|n| is_two && *n <= most)
-    };
-    Some(number(hours, 23)? * 60 + number(minutes, 59)?)
-}
-
 fn updates(update: &UpdateConfig) -> Result<()> {
     if !update.source_url.trim().is_empty() {
         base("update.source_url", update.source_url.trim(), Near::Loopback)?;
@@ -208,6 +206,27 @@ fn repository(image: &str) -> &str {
     let tag = image.rfind(':').filter(|at| image.rfind('/').is_none_or(|slash| slash < *at));
     let image = tag.and_then(|at| image.get(..at)).unwrap_or(image);
     image.strip_prefix("docker.io/").or_else(|| image.strip_prefix("index.docker.io/")).unwrap_or(image)
+}
+
+/// When something is done to `ClamAV`. A time nobody can read never comes.
+fn schedules(stored: &GlobalConfig, proposed: &GlobalConfig) -> Result<()> {
+    let of = |c: &GlobalConfig| {
+        let clamav = c.waf.as_ref().and_then(|w| w.clamav.clone()).unwrap_or_default();
+        [
+            ("full_scan_schedule", clamav.full_scan_schedule),
+            ("database_update_schedule", clamav.database_update_schedule),
+            ("app_update_schedule", clamav.app_update_schedule),
+        ]
+    };
+    let known = of(stored);
+    for (name, schedule) in of(proposed).into_iter().filter(|one| !known.contains(one)) {
+        if !schedule.trim().is_empty() && Cron::read(&schedule).is_none() {
+            return Err(invalid(format!(
+                "waf.clamav.{name} {schedule:?} is not a time such as \"0 2 * * *\", which is every day at two"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The image is an argument to docker on this host, so it is one and from
@@ -317,6 +336,13 @@ mod tests {
             assert_eq!(fetched("x", url, Near::Loopback).is_ok(), loopback, "{url}");
             assert_eq!(fetched("x", url, Near::Private).is_ok(), private, "{url}");
         }
+    }
+
+    #[test]
+    fn a_schedule_is_one_that_comes() {
+        let scan =
+            |at: &str| refuses(|c| c.waf.get_or_insert_default().clamav.get_or_insert_default().full_scan_schedule = at.into());
+        assert!(scan("at night") && scan("0 25 * * *") && !scan("") && !scan("30 1 * * sun"));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use beerus::{Code, Error, Logger, Result};
+use beerus::{Code, Error, Level, Result};
 use gateon_proto::v1;
 use kinetio_http::json::{self, FromJson, ToJson};
 
@@ -228,7 +228,7 @@ impl Control {
         let (action, resource) = (note.action, note.resource);
         if let Err(e) = self.write(config, note) {
             let about: [(&str, &dyn std::fmt::Display); 3] = [("action", &action), ("resource", &resource), ("err", &e)];
-            Logger::default().error("an entry is missing from the audit trail", &about);
+            self.log(Level::Error, "an entry is missing from the audit trail", &about);
         }
     }
 

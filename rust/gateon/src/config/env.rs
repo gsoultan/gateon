@@ -5,11 +5,14 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use beerus::Result;
 
+use super::updates::UpdatesEnv;
 use crate::domain::fail::invalid;
 use crate::domain::network::Network;
+use crate::domain::policy::duration;
 
 /// Everything the gateway reads from its environment, read once.
 #[derive(Clone, Debug)]
@@ -35,6 +38,14 @@ pub struct Env {
     pub clamav_images: Vec<String>,
     /// The references to secrets a middleware may use.
     pub secret_references: Vec<String>,
+    /// Where the host's programs are.
+    pub path: OsString,
+    /// Whether `ENV` says that this is production.
+    pub is_production: bool,
+    /// How long an answer that goes on may, unless it may for ever.
+    pub longest_stream: Option<Duration>,
+    /// What it says of newer releases.
+    pub updates: UpdatesEnv,
     /// Whether Cloudflare's headers are believed, whatever the settings say.
     pub trust_cloudflare: bool,
     /// The first-run setup token, instead of a random one.
@@ -104,6 +115,8 @@ pub struct ManagementEnv {
 
 /// The shortest setup token and encryption key an operator may choose.
 const LEAST_SECRET: usize = 16;
+/// How long a stream may last when nobody says.
+const LONGEST_STREAM: Duration = Duration::from_secs(4 * 60 * 60);
 
 impl Env {
     /// Reads the process's own environment.
@@ -126,8 +139,7 @@ impl Env {
             other => Ok(other),
         };
         let packaged = |path: &str| PathBuf::from(if cfg!(target_os = "linux") && is_dir(path) { path } else { "." });
-        let data_dir = var("GATEON_DATA_DIR").or_else(|| var("GATEON_STATE_DIR"));
-        let data_dir = data_dir.map_or_else(|| packaged("/var/lib/gateon"), PathBuf::from);
+        let data = var("GATEON_DATA_DIR").or_else(|| var("GATEON_STATE_DIR"));
         let config_dir = var("GATEON_CONFIG_DIR").map_or_else(|| packaged("/etc/gateon"), PathBuf::from);
         let file = |name: &str, usual: &str| {
             let file = var(name).map_or_else(|| usual.into(), PathBuf::from);
@@ -140,7 +152,7 @@ impl Env {
         let is_on = |name: &str| text(name).map(|text| text.is_some_and(|text| is_yes(&text)));
         Ok(Self {
             files: Files::find(file),
-            data_dir,
+            data_dir: data.map_or_else(|| packaged("/var/lib/gateon"), PathBuf::from),
             port: port("PORT")?,
             management: ManagementEnv {
                 bind: text("GATEON_MANAGEMENT_BIND")?,
@@ -154,6 +166,10 @@ impl Env {
             never_blocked: networks("GATEON_MITIGATION_ALLOWLIST", text("GATEON_MITIGATION_ALLOWLIST")?)?,
             link_local_targets: is_on("GATEON_ALLOW_LINK_LOCAL_TARGETS")?,
             loopback_probes: is_on("GATEON_ALLOW_LOOPBACK_PROBE")?,
+            path: var("PATH").unwrap_or_else(|| "/usr/sbin:/usr/bin:/sbin:/bin".into()),
+            is_production: text("ENV")?.is_some_and(|env| env == "production"),
+            longest_stream: longest(text("GATEON_STREAM_MAX_LIFETIME")?)?,
+            updates: UpdatesEnv::from(&text, &UpdatesEnv::is_there)?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
             trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,
             clamav_images: list(text("GATEON_CLAMAV_IMAGE_REPOSITORIES")?),
@@ -173,6 +189,17 @@ fn text(name: &str, value: Option<OsString>) -> Result<Option<String>> {
     let value = value.map(OsString::into_string).transpose();
     let value = value.map_err(|_| invalid(format!("{name} is not valid UTF-8")))?;
     Ok(value.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()))
+}
+
+/// How long a stream may last: `0` is without an end.
+fn longest(text: Option<String>) -> Result<Option<Duration>> {
+    let Some(text) = text else { return Ok(Some(LONGEST_STREAM)) };
+    if text == "0" {
+        return Ok(None);
+    }
+    let longest = duration(&text)
+        .ok_or_else(|| invalid(format!("GATEON_STREAM_MAX_LIFETIME must be a time such as 4h, or 0, not {text:?}")))?;
+    Ok(Some(longest).filter(|longest| !longest.is_zero()))
 }
 
 fn list(text: Option<String>) -> Vec<String> {
@@ -226,6 +253,17 @@ mod tests {
     }
 
     #[test]
+    fn a_stream_ends_when_the_environment_says() -> Result<()> {
+        for (said, expected) in
+            [(None, Some(LONGEST_STREAM)), (Some("90m"), Some(Duration::from_secs(5400))), (Some("0"), None), (Some("0s"), None)]
+        {
+            let set: Vec<_> = said.map(|said| ("GATEON_STREAM_MAX_LIFETIME", said)).into_iter().collect();
+            assert_eq!(env(&set, &[])?.longest_stream, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn what_is_set_and_not_understood_is_refused() {
         for (name, value) in [
             ("PORT", "http"),
@@ -236,6 +274,7 @@ mod tests {
             ("GATEON_SETUP_TOKEN", "short"),
             ("GATEON_ENCRYPTION_KEY", "short"),
             ("GATEON_AUTH_ATTEMPTS_PER_MINUTE", "0"),
+            ("GATEON_STREAM_MAX_LIFETIME", "long"),
         ] {
             let refusal = env(&[(name, value)], &[]).err().map(|e| e.message).unwrap_or_default();
             assert!(refusal.contains(name), "{name}={value}: {refusal}");

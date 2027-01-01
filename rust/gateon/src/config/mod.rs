@@ -7,6 +7,7 @@ mod env;
 mod global;
 mod management;
 mod sealed;
+mod updates;
 
 pub use env::Env;
 #[cfg(test)]

@@ -10,6 +10,7 @@
 
 mod accounts;
 mod answer;
+mod antivirus;
 mod api;
 mod caller;
 mod certificates;
@@ -20,6 +21,7 @@ mod form;
 mod gate;
 mod geoip;
 mod health;
+mod logs;
 mod measures;
 mod objects;
 mod outward;
@@ -63,8 +65,10 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
     findings::bind(&mut api);
     diagnose::bind(&mut api);
     measures::bind(&mut api);
+    logs::bind(&mut api);
     geoip::bind(&mut api);
     outward::bind(&mut api);
+    antivirus::bind(&mut api);
     health::bind(&mut api, control);
     Gate::new(api, control.clone(), management.clone())
 }

@@ -7,10 +7,12 @@
 //! cores run them through [`Control::run`].
 
 mod accounts;
+mod antivirus;
 mod assistant;
 mod backend_tls;
 mod bindings;
 mod blocks;
+mod canary;
 mod certificates;
 mod cloudflare;
 mod control;
@@ -21,6 +23,7 @@ mod files;
 mod fixes;
 mod geoip_update;
 mod guard;
+mod journal;
 mod manage;
 mod measure;
 mod objects;
@@ -39,6 +42,7 @@ mod trail;
 mod transfer;
 mod trust;
 mod unlisted;
+mod updates;
 
 pub use certificates::Stored;
 pub use control::Control;

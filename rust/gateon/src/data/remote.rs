@@ -93,6 +93,7 @@ pub async fn fetch(url: &str, most: usize, patience: Duration) -> Result<Vec<u8>
                 }
                 url = next;
             }
+            (404, _) => return Err(Error::new(Code::NOT_FOUND, "the server has no such file")),
             (status, _) => return Err(failed(&format!("the server answered with status {status}"))),
         }
     }

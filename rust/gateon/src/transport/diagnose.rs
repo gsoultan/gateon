@@ -179,7 +179,7 @@ struct Posture {
     blind: Blind,
 }
 
-fn posture(report: Report, config: &v1::GlobalConfig) -> Posture {
+fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool) -> Posture {
     let Coverage { total, enforcing, detecting, off, bare, scanning, bots, limited } = report.routes;
     let waf = config.waf.as_ref();
     let enabled = waf.is_some_and(|waf| waf.enabled);
@@ -192,7 +192,7 @@ fn posture(report: Report, config: &v1::GlobalConfig) -> Posture {
             routes: Routes { total, enforcing, detecting, unprotected: off, scanning, bots, limited, bare },
             has_own_rules: enabled && waf.is_some_and(|waf| waf.auto_update_rules),
         },
-        clamav: Scanner { enabled: waf.is_some_and(|waf| waf.malware_detection), installed: false },
+        clamav: Scanner { enabled: waf.is_some_and(|waf| waf.malware_detection), installed: has_clamav },
         // They come with the firewall that compares uploads with them.
         signatures: Signatures { enabled: scanning > 0, routes: scanning, rules: 0 },
         siem: Shipper::default(),
@@ -225,7 +225,7 @@ pub fn bind(api: &mut Api) {
     api.op("GetSecurityPosture", READ).rest("GET /v1/security/posture", nothing).run_json(async |at: At, (): ()| {
         let config = at.control.config();
         let report = at.run(|c| c.posture()).await?;
-        Ok(to_vec(&posture(report, &config)))
+        Ok(to_vec(&posture(report, &config, at.control.is_clamav_there())))
     });
     let routes = Access::Role(Action::Read, Resource::Routes);
     api.op("ListRouteProblems", routes).rest("GET /v1/routes/problems", nothing).run_json(problems);

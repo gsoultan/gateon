@@ -27,10 +27,10 @@ const LEAST_BODY: usize = 16 * 1024;
 /// When the environment or the configuration cannot be used, or the
 /// management address is taken.
 pub fn run() -> Result<()> {
-    let log = Logger::default();
     let env = Env::read()?;
     let workers = env.workers;
     let control = Control::open(env)?;
+    let log = control.logger();
     let management = Management::of(control.env(), control.config().management.as_ref())?;
     transport::register();
     if management.is_open_to_all() {
@@ -54,13 +54,15 @@ pub fn run() -> Result<()> {
     })?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
     beerus::serve(workers, |core| {
-        let log = Logger::default();
+        let log = control.logger();
         let app = App::new("gateon").logger(log.clone());
         let app = if core == 0 {
             app.server(tend(&control, log.clone()))
                 .server(renew(&control, log.clone()))
                 .server(reach(&control, log.clone()))
                 .server(locate(&control, log.clone()))
+                .server(guard(&control, log.clone()))
+                .server(shift(&control, log.clone()))
         } else {
             app
         };
@@ -134,8 +136,8 @@ fn reach(control: &Arc<Control>, log: Logger) -> Job {
 /// How often it is looked whether there is something to fetch.
 const FETCH: Duration = Duration::from_secs(30);
 
-/// Fetches what others publish: newer GeoIP databases when they are due, and
-/// the address this host has on the Internet while somebody looks at it.
+/// Fetches what others publish: newer GeoIP databases and word of newer
+/// releases when they are due, and the address this host has on the Internet while somebody looks at it.
 fn locate(control: &Arc<Control>, log: Logger) -> Job {
     let (control, told) = (control.clone(), log.clone());
     let work = async move |_: Ctx| {
@@ -143,9 +145,39 @@ fn locate(control: &Arc<Control>, log: Logger) -> Job {
         if let Some(kept) = control.renew_geoip().await? {
             told.info("newer GeoIP databases are in use", &[("files", &kept.join(", "))]);
         }
+        if let Some(newer) = control.check_when_due().await {
+            told.info("there is a newer release of Gateon", &[("latest", &newer)]);
+        }
         Ok(())
     };
     Job::new("fetch", FETCH, work).logger(log)
+}
+
+/// How soon what somebody asks of `ClamAV` is begun.
+const SOON: Duration = Duration::from_secs(2);
+
+/// Does to `ClamAV` what is to be done.
+fn guard(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, told) = (control.clone(), log.clone());
+    let work = async move |_: Ctx| {
+        for one in control.tend_clamav().await {
+            if one.is_bad { told.warn(&one.what, &[]) } else { told.info(&one.what, &[]) }
+        }
+        Ok(())
+    };
+    Job::new("clamav", SOON, work).logger(log)
+}
+
+/// Takes the steps of canary releases that are due.
+fn shift(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, told) = (control.clone(), log.clone());
+    let work = async move |_: Ctx| {
+        for (what, is_bad) in control.run(|c| Ok(c.tend_canaries(Instant::now()))).await? {
+            if is_bad { told.warn(&what, &[]) } else { told.info(&what, &[]) }
+        }
+        Ok(())
+    };
+    Job::new("canary", Duration::from_secs(1), work).logger(log)
 }
 
 fn listener(control: &Arc<Control>, management: &Management, log: &Logger) -> Result<impl Server + use<>> {

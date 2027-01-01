@@ -22,7 +22,7 @@ use gateon_proto::v1::Middleware;
 
 pub use access::Shows;
 pub use cross::{Refusal, Ruling};
-pub use fields::{Secret, Url};
+pub use fields::{Secret, Url, duration};
 pub use message::Cors;
 
 use self::fields::Fields;

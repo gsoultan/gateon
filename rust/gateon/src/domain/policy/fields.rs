@@ -242,7 +242,7 @@ pub fn is_token(text: &str) -> bool {
 }
 
 /// A time as one or more numbers with units.
-fn duration(text: &str) -> Option<Duration> {
+pub fn duration(text: &str) -> Option<Duration> {
     let mut rest = text;
     let mut whole = Duration::ZERO;
     while !rest.is_empty() {

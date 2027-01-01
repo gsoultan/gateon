@@ -5,11 +5,14 @@
 //! storage and transport.
 
 pub mod advice;
+pub mod antivirus;
 pub mod audit;
 pub mod boundary;
 pub mod bounded;
 pub mod budget;
+pub mod canary;
 pub mod certificate;
+pub mod cron;
 pub mod entrypoint;
 pub mod fail;
 pub mod gate;
@@ -23,7 +26,9 @@ pub mod password;
 #[expect(dead_code, reason = "the data plane comes next")]
 pub mod policy;
 pub mod posture;
+pub mod record;
 pub mod redact;
+pub mod release;
 pub mod role;
 pub mod routing;
 pub mod rule;

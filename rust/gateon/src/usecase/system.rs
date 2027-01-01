@@ -82,7 +82,7 @@ impl Control {
             } else {
                 gigabytes(usage.disk_used) * 100.0 / gigabytes(usage.disk_total)
             },
-            clamav_installed: false,
+            clamav_installed: self.is_clamav_there(),
             profile,
             profile_pinned,
         }

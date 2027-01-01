@@ -135,7 +135,7 @@ impl Control {
             match done {
                 Ok(name) => kept.push(name),
                 Err(e) if kept.is_empty() => {
-                    return Err(Error::new(e.code, format!("{edition} could not be had from MaxMind: {}", e.message)));
+                    return Err(Error::new(Code::UNAVAILABLE, format!("{edition} could not be had from MaxMind: {}", e.message)));
                 }
                 Err(_) => {}
             }

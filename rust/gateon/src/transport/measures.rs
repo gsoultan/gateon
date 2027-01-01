@@ -366,7 +366,9 @@ fn numbers(api: &mut Api) {
         }))
     });
     let none = async |_: At, (): ()| Ok(b"[]".to_vec());
-    api.op("ListBreakerEvents", READ).rest("GET /v1/diag/circuit-breaker/events", nothing).run_json(none);
+    api.op("ListBreakerEvents", READ)
+        .rest("GET /v1/diag/circuit-breaker/events", nothing)
+        .run_json(async |at: At, (): ()| at.run(|c| Ok(to_vec(&c.traffic_events()))).await);
     api.op("ListPathStats", READ).rest("GET /v1/diag/path-stats", nothing).run_json(none);
     api.op("GetMetrics", READ)
         .rest("GET /v1/diag/metrics", nothing)

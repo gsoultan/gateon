@@ -12,7 +12,7 @@ use kinetio_http::json::{ToJson, to_vec};
 use kinetio_http::{Request, Response};
 
 use super::answer;
-use super::api::{Access, Api, At, may, nothing};
+use super::api::{Access, Api, At, json, may, nothing};
 use super::caller::{self, Caller};
 use super::gate::METRICS;
 use super::watch;
@@ -56,8 +56,41 @@ struct Interfaces {
     ebpf: Ebpf,
 }
 
+/// Newer releases.
+fn updates(api: &mut Api) {
+    let status = |at: &At| Some(at.control.update_status());
+    api.op("GetUpdateStatus", READ)
+        .rest("GET /v1/update/status", nothing)
+        .run_rest(async |at: At, ()| Ok(at.control.update_status()));
+    api.op("GetUpdateStatus", READ)
+        .run(async move |at: At, _: v1::GetUpdateStatusRequest| Ok(v1::GetUpdateStatusResponse { status: status(&at) }));
+    let check = Access::Role(Action::Write, Resource::Global);
+    api.op("CheckForUpdate", check).rest("POST /v1/update/check", nothing).run_rest(async |at: At, ()| {
+        at.control.check_for_update().await;
+        Ok(at.control.update_status())
+    });
+    api.op("CheckForUpdate", check).run(async move |at: At, _: v1::CheckForUpdateRequest| {
+        at.control.check_for_update().await;
+        Ok(v1::CheckForUpdateResponse { status: status(&at) })
+    });
+    let replace = Access::Administrator(Action::Write, Resource::Global);
+    api.op("InstallUpdate", replace)
+        .rest("POST /v1/update/install", json)
+        .run_rest(async |at: At, _: v1::InstallUpdateRequest| at.control.replace_release());
+    api.op("InstallUpdate", replace).run(async |at: At, _: v1::InstallUpdateRequest| {
+        at.control.replace_release().map(|status| v1::InstallUpdateResponse { status: Some(status) })
+    });
+    api.op("RollbackUpdate", replace)
+        .rest("POST /v1/update/rollback", json)
+        .run_rest(async |at: At, _: v1::RollbackUpdateRequest| at.control.replace_release());
+    api.op("RollbackUpdate", replace).run(async |at: At, _: v1::RollbackUpdateRequest| {
+        at.control.replace_release().map(|status| v1::RollbackUpdateResponse { status: Some(status) })
+    });
+}
+
 /// Binds them.
 pub fn bind(api: &mut Api) {
+    updates(api);
     api.op("GetStatus", READ)
         .rest("GET /v1/status", nothing)
         .run(async |at: At, _: v1::GetStatusRequest| at.run(|c| Ok(c.status())).await);
@@ -126,6 +159,7 @@ async fn scrape(ctx: &Ctx, req: &Request<'_>, control: &std::sync::Arc<Control>)
 
 fn metrics(control: &Control) -> std::result::Result<String, std::fmt::Error> {
     let usage = control.usage();
+    let is_update = control.update_status().update_available;
     let mut out = String::new();
     let whole = |n: u64| n.to_string();
     for (name, help, value) in [
@@ -136,6 +170,7 @@ fn metrics(control: &Control) -> std::result::Result<String, std::fmt::Error> {
         ("memory_usage_percent", "How much of the machine's memory is in use.", usage.memory_percent.to_string()),
         ("storage_usage_bytes", "How much of the disk with the gateway's data is taken.", whole(usage.disk_used)),
         ("storage_total_bytes", "The size of that disk.", whole(usage.disk_total)),
+        ("update_available", "Whether a newer release is known.", u8::from(is_update).to_string()),
     ] {
         writeln!(out, "# HELP gateon_{name} {help}\n# TYPE gateon_{name} gauge\ngateon_{name} {value}")?;
     }

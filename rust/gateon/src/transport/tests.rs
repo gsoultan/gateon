@@ -22,12 +22,13 @@ const LOGIN: &str = "/gateon.v1.ApiService/Login";
 
 /// Runs `check` against the gate of a gateway nobody has set up, whose
 /// environment `change` changes.
-fn gated(change: impl FnOnce(&mut Env), check: impl FnOnce(SocketAddr) -> Result<()>) -> Result<()> {
+pub(super) fn gated(change: impl FnOnce(&mut Env), check: impl FnOnce(SocketAddr) -> Result<()>) -> Result<()> {
     let dir = scratch::Dir::new()?;
     let mut env = env(dir.path())?;
     change(&mut env);
     super::register();
     let control = Control::open(env)?;
+    control.logger().info("this gateway is tried out", &[]);
     let management = Management::of(control.env(), control.config().management.as_ref())?;
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let addr = listener.local_addr()?;
@@ -59,7 +60,7 @@ fn gated(change: impl FnOnce(&mut Env), check: impl FnOnce(SocketAddr) -> Result
 
 /// Sends a request's line and headers and body; answers its status and the
 /// whole text.
-fn ask(addr: SocketAddr, line: &str, headers: &[(&str, &str)], body: &str) -> Result<(u16, String)> {
+pub(super) fn ask(addr: SocketAddr, line: &str, headers: &[(&str, &str)], body: &str) -> Result<(u16, String)> {
     let mut stream = TcpStream::connect(addr)?;
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut text = format!("{line} HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n");
@@ -194,7 +195,7 @@ fn only_those_who_may_connect_are_answered() -> Result<()> {
 }
 
 /// Sets a gateway up in `dir`; answers the header of a viewer's session.
-fn set_up(dir: &scratch::Dir) -> Result<String> {
+pub(super) fn set_up(dir: &scratch::Dir) -> Result<String> {
     let control = Control::open(env(dir.path())?)?;
     let setup = v1::SetupRequest {
         admin_username: "root".into(),
@@ -208,9 +209,21 @@ fn set_up(dir: &scratch::Dir) -> Result<String> {
 }
 
 /// Lives where [`set_up`] did.
-fn move_in(dir: &scratch::Dir) -> impl FnOnce(&mut Env) {
+pub(super) fn move_in(dir: &scratch::Dir) -> impl FnOnce(&mut Env) {
     let home = dir.path().to_owned();
     move |env| (env.data_dir, env.files) = (home.clone(), Files::find(|_, name| home.join(name)))
+}
+
+/// What comes until the gateway ends it, which it does soon.
+fn to_its_end(stream: &mut TcpStream) -> Result<String> {
+    let (mut seen, mut part, started) = (String::new(), [0; 4096], Instant::now());
+    loop {
+        assert!(started.elapsed() < Duration::from_secs(10), "it goes on");
+        match stream.read(&mut part)? {
+            0 => return Ok(seen),
+            read => seen.push_str(&String::from_utf8_lossy(part.get(..read).unwrap_or_default())),
+        }
+    }
 }
 
 /// What somebody who watches `path` is told until they are signed out.
@@ -237,14 +250,7 @@ fn watched(path: &str) -> Result<String> {
         assert_eq!(status, 403);
         assert_eq!(ask(addr, "POST /v1/logout", &credentials, "{}")?.0, 200);
         // The gateway ends it, or this times out.
-        let (mut seen, mut part, started) = (String::new(), [0; 4096], Instant::now());
-        loop {
-            assert!(started.elapsed() < Duration::from_secs(10), "it goes on for somebody who signed out");
-            match watching.read(&mut part)? {
-                0 => break,
-                read => seen.push_str(&String::from_utf8_lossy(part.get(..read).unwrap_or_default())),
-            }
-        }
+        let seen = to_its_end(&mut watching)?;
         assert!(seen.contains(r#""userId":"mallory""#) && seen.contains(r#""action":"logout""#), "{seen}");
         told = seen;
         Ok(())
@@ -255,6 +261,29 @@ fn watched(path: &str) -> Result<String> {
 #[test]
 fn who_watches_the_trail_sees_it_until_they_are_signed_out() -> Result<()> {
     watched("/v1/audit/logs/watch").map(drop)
+}
+
+#[test]
+fn nobody_watches_longer_than_they_may() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let caller = set_up(&dir)?;
+    let home = move_in(&dir);
+    gated(
+        |env| {
+            home(env);
+            env.longest_stream = Some(Duration::from_millis(300));
+        },
+        |addr| {
+            let mut watching = TcpStream::connect(addr)?;
+            watching.set_read_timeout(Some(Duration::from_secs(10)))?;
+            watching.write_all(
+                format!("GET /v1/watch HTTP/1.1\r\nhost: {addr}\r\nauthorization: {caller}\r\nconnection: close\r\n\r\n")
+                    .as_bytes(),
+            )?;
+            assert!(to_its_end(&mut watching)?.starts_with("HTTP/1.1 200"));
+            Ok(())
+        },
+    )
 }
 
 #[test]

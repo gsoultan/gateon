@@ -58,6 +58,11 @@ pub struct Control {
     /// From where the Internet sees this host.
     pub(super) seen_from: super::public_address::Seen,
     pub(super) geoip_tried: super::geoip_update::Tried,
+    /// Whether there is a newer release.
+    pub(super) updates: super::updates::Updates,
+    pub(super) antivirus: super::antivirus::Antivirus,
+    pub(super) journal: super::journal::Journal,
+    pub(super) canaries: super::canary::Canaries,
     /// Who puts findings in words.
     pub(super) assistant: super::assistant::Assistant,
     /// Whether a large file is being received: one at a time, or they could
@@ -107,6 +112,10 @@ impl Control {
             reached: Mutex::default(),
             seen_from: super::public_address::Seen::default(),
             geoip_tried: super::geoip_update::Tried::default(),
+            updates: super::updates::Updates::default(),
+            antivirus: super::antivirus::Antivirus::default(),
+            journal: super::journal::Journal::default(),
+            canaries: super::canary::Canaries::default(),
             assistant: super::assistant::Assistant::default(),
             receiving: AtomicBool::new(false),
         };

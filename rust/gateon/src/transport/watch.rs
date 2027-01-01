@@ -4,7 +4,7 @@
 //! Answers that stay open and go on telling, as server-sent events.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beerus::Ctx;
 use kinetio_http::Request;
@@ -19,7 +19,7 @@ use crate::usecase::Control;
 
 /// How often it is asked whether whoever watches still may, and whether they
 /// are still there.
-const STILL: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(15) };
+pub const STILL: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(15) };
 
 /// Binds `path`, open to those whose role allows `right`. Every `tick`,
 /// `next` says what is new since it was asked last, where it may block;
@@ -33,6 +33,7 @@ pub fn bind<S: Send + 'static>(
     next: impl Fn(&Control, &mut S) -> Vec<String> + Send + Sync + 'static,
 ) {
     let (control, next) = (api.control.clone(), Arc::new(next));
+    let longest = control.env().longest_stream;
     api.rest.handle_stream(path, async move |ctx: Ctx, req: &Request<'_>, _: BodyReader, response: ResponseWriter| {
         let allowed = Caller::in_ctx(&ctx).and_then(|c| may(&control, c.signed_in()?, action, resource));
         if let Err(e) = allowed {
@@ -45,8 +46,9 @@ pub fn bind<S: Send + 'static>(
         if events.comment("open").await.is_err() {
             return;
         }
-        let mut quiet = Duration::ZERO;
-        loop {
+        let (began, mut quiet) = (Instant::now(), Duration::ZERO);
+        // A browser asks again by itself when it ends.
+        while longest.is_none_or(|longest| began.elapsed() < longest) {
             if ctx.sleep(tick).await.is_err() {
                 return;
             }

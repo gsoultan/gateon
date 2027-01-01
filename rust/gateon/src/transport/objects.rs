@@ -152,6 +152,14 @@ fn services(api: &mut Api) {
         DeleteServiceResponse,
         |s| s
     );
+    let write = Access::Role(Action::Write, Resource::Services);
+    api.op("StartCanary", write).rest("POST /v1/services/canary", json).run_rest(
+        async |at: At, asked: v1::StartCanaryRequest| {
+            let note = at.says("canary", "service", String::new());
+            let task_id = at.run(move |c| c.start_canary(&asked, note)).await?;
+            Ok(v1::StartCanaryResponse { success: true, task_id })
+        },
+    );
 }
 
 fn entrypoints(api: &mut Api) {
