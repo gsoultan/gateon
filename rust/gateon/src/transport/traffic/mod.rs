@@ -236,7 +236,7 @@ impl<S: Service> Entrance<S> {
             body: draft.body,
             most: MOST_BODY,
             is_upgrade: draft.is_upgrade,
-            head: &|out, backend| draft.write(out, backend),
+            head: draft,
             answering,
         };
         let mut outlet = Outlet::of(draft, answer);

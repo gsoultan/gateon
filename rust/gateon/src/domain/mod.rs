@@ -16,6 +16,7 @@ pub mod certificate;
 pub mod cron;
 pub mod entrypoint;
 pub mod fail;
+pub mod fields;
 pub mod forward;
 pub mod gate;
 pub mod geofence;

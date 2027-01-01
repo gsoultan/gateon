@@ -541,6 +541,7 @@ dependencies = [
  "kinetio",
  "kinetio-http",
  "kinetio-http-core",
+ "kinetio-http-service",
  "kinetio-http-tls",
  "nix",
  "pasetors",

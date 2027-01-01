@@ -88,7 +88,9 @@ fn health(service: &Service) -> Result<()> {
             "an HTTP health check needs a path, such as /healthz; choose Auto or TCP to check each target by connecting to it",
         ));
     }
-    if !path.is_empty() && (!path.starts_with('/') || path.contains(|c: char| c.is_whitespace() || c.is_control())) {
+    // A gRPC server is asked about a service by its name.
+    let is_name = service.health_check_type == HealthCheckType::Grpc || service.health_check_protocol.trim() == "grpc";
+    if !path.is_empty() && (!(is_name || path.starts_with('/')) || path.contains(|c: char| c.is_whitespace() || c.is_control())) {
         return Err(invalid(format!("health check path {path:?} is not a path, such as /healthz")));
     }
     if !(0..=65_535).contains(&service.health_check_port) {

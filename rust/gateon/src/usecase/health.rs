@@ -17,16 +17,36 @@ use gateon_proto::v1::{self, HealthCheckType};
 use kinetio::sync::Semaphore;
 use kinetio::time::timeout;
 use kinetio_http::codec::h1::parse_response_head;
+use kinetio_http::protobuf::Message;
 
 use super::plan::{Plan, Pool};
+use crate::data::multiplex::Multiplex;
 use crate::data::upstream::{Aim, Limits, Upstream};
 use crate::domain::balance::Backend;
+use crate::domain::fields::Fields;
 use crate::domain::target::{Scheme, Target};
 
 /// How many backends are tried at once.
 const AT_ONCE: usize = 32;
 /// The longest head of an answer.
 const MOST_HEAD: usize = 16 * 1024;
+
+/// What a backend is asked to find out how it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Question {
+    /// Nothing: that it can be connected to is enough.
+    Connect,
+    /// For this path, over HTTP.
+    Path(String),
+    /// Its gRPC health service, about a service or all of it. One that was
+    /// not said to have that service may be without it.
+    Grpc {
+        /// Which service it is asked about; empty for all of it.
+        service: String,
+        /// Whether the operator said that it has it.
+        is_known: bool,
+    },
+}
 
 /// How the backends of a service are tried.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,12 +59,36 @@ pub struct Check {
     pub falls: u32,
     /// How many successes in a row put it back.
     pub rises: u32,
-    /// What it is asked for; it is only connected to when there is nothing.
-    pub path: Option<String>,
+    /// What it is asked.
+    pub question: Question,
     /// How it is spoken to, when not as its requests are.
     pub scheme: Option<Scheme>,
     /// Where, when not at the port its requests go to.
     pub port: Option<u16>,
+}
+
+impl Question {
+    fn of(service: &v1::Service, usual: Scheme) -> Self {
+        let path = service.health_check_path.trim();
+        let protocol = service.health_check_protocol.trim().to_ascii_lowercase();
+        let is_grpc = service.health_check_type == HealthCheckType::Grpc || protocol == "grpc";
+        let is_http2 = || {
+            let of = |url: &str| Target::parse(url, usual).map(|target| target.scheme);
+            let mut all = service.weighted_targets.iter();
+            matches!(protocol.as_str(), "h2" | "h2c") || all.any(|one| matches!(of(&one.url), Ok(Scheme::H2 | Scheme::H2c)))
+        };
+        if usual.is_stream() || service.health_check_type == HealthCheckType::Tcp || protocol == "tcp" {
+            Self::Connect
+        } else if is_grpc || (!path.starts_with('/') && is_http2()) {
+            // No service has a name like a path: it was there before for HTTP.
+            let service = if path.starts_with('/') { "" } else { path };
+            Self::Grpc { service: service.to_owned(), is_known: is_grpc }
+        } else if path.is_empty() {
+            Self::Connect
+        } else {
+            Self::Path(path.to_owned())
+        }
+    }
 }
 
 impl Check {
@@ -53,7 +97,6 @@ impl Check {
         let set = |value: i32| u32::try_from(value).ok().filter(|value| *value > 0);
         let millis = |value: i32, usual: u64| Duration::from_millis(set(value).map_or(usual, u64::from));
         let is_stream = usual.is_stream();
-        let path = Some(service.health_check_path.trim()).filter(|path| !path.is_empty() && !is_stream);
         let scheme = match service.health_check_protocol.trim().to_ascii_lowercase().as_str() {
             "http" => Some(Scheme::Http),
             "https" => Some(Scheme::Https),
@@ -62,21 +105,25 @@ impl Check {
             "tcp" => Some(Scheme::Tcp),
             _ => None,
         };
-        let is_connect_only = service.health_check_type == HealthCheckType::Tcp || scheme == Some(Scheme::Tcp);
         Self {
             every: millis(service.l4_health_check_interval_ms, if is_stream { 10_000 } else { 15_000 }),
             patience: millis(service.l4_health_check_timeout_ms, if is_stream { 3000 } else { 5000 }),
             falls: set(service.unhealthy_threshold).unwrap_or(if is_stream { 3 } else { 2 }),
             rises: set(service.healthy_threshold).unwrap_or(2),
-            path: path.filter(|_| !is_connect_only).map(str::to_owned),
+            question: Question::of(service, usual),
             scheme,
             port: u16::try_from(service.health_check_port).ok().filter(|port| *port > 0),
         }
     }
 
     /// Where a backend is tried.
-    fn target(&self, of: &Target) -> Target {
-        Target { scheme: self.scheme.unwrap_or(of.scheme), port: self.port.unwrap_or(of.port), ..of.clone() }
+    pub fn target(&self, of: &Target) -> Target {
+        let scheme = match (self.scheme.unwrap_or(of.scheme), &self.question) {
+            (Scheme::Http, Question::Grpc { .. }) => Scheme::H2c,
+            (Scheme::Https, Question::Grpc { .. }) => Scheme::H2,
+            (scheme, _) => scheme,
+        };
+        Target { scheme, port: self.port.unwrap_or(of.port), ..of.clone() }
     }
 }
 
@@ -155,17 +202,23 @@ impl Health {
         one.against = 0;
     }
 
-    async fn attempt(&self, pool: &Pool, backend: &Backend) -> io::Result<()> {
+    /// Tries a backend once.
+    pub(super) async fn attempt(&self, pool: &Pool, backend: &Backend) -> io::Result<()> {
         let target = pool.check.target(&backend.target);
         let is_secure = matches!(target.scheme, Scheme::Https | Scheme::H2);
         let asked = Backend::new(&backend.url, target);
-        let tls = match &pool.tls {
+        let tls = match if asked.target.scheme == Scheme::H2 { &pool.multiplexed } else { &pool.tls } {
             Some(Ok(tls)) if is_secure => Some((tls, pool.name.as_deref().unwrap_or(&asked.target.host))),
             Some(Err(why)) if is_secure => return Err(io::Error::other(why.clone())),
             _ => None,
         };
         let wire = self.upstream.dial(&Aim { backend: &asked, tls }).await?;
-        let (Some(path), Scheme::Http | Scheme::Https) = (&pool.check.path, asked.target.scheme) else { return Ok(()) };
+        if matches!(asked.target.scheme, Scheme::H2 | Scheme::H2c) {
+            return ask_multiplexed(&Multiplex::over(wire, is_secure), &pool.check.question, &asked.authority).await;
+        }
+        let (Question::Path(path), Scheme::Http | Scheme::Https) = (&pool.check.question, asked.target.scheme) else {
+            return Ok(());
+        };
         let authority = &asked.authority;
         let head = format!("GET {path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: gateon-health\r\nConnection: close\r\n\r\n");
         wire.send(&mut head.into_bytes()).await?;
@@ -183,4 +236,52 @@ impl Health {
             }
         }
     }
+}
+
+/// Asks a backend that speaks HTTP/2.
+async fn ask_multiplexed(on: &Multiplex, question: &Question, authority: &str) -> io::Result<()> {
+    let mut fields = Fields::new();
+    fields.push("user-agent", &[b"gateon-health"]);
+    let path = match question {
+        Question::Connect => return Ok(()),
+        Question::Grpc { service, is_known } => return ask_grpc(on, service, *is_known, authority, fields).await,
+        Question::Path(path) => path,
+    };
+    let (status, _) = on.ask(("GET", authority, path), &fields, false).await?.head().await?;
+    if status.as_u16() >= 500 {
+        return Err(io::Error::other(format!("{path} answers {}", status.as_u16())));
+    }
+    Ok(())
+}
+
+/// What a gRPC server answers when it is well: a message of two bytes, whose
+/// field `status` is `SERVING`.
+const WELL: [u8; 7] = [0, 0, 0, 0, 2, 8, 1];
+
+async fn ask_grpc(on: &Multiplex, service: &str, is_known: bool, authority: &str, mut fields: Fields) -> io::Result<()> {
+    fields.push("content-type", &[b"application/grpc"]);
+    fields.push("te", &[b"trailers"]);
+    let message = Asked { service: service.to_owned() }.encode_to_vec();
+    let mut framed = vec![0];
+    framed.extend_from_slice(&u32::try_from(message.len()).unwrap_or(0).to_be_bytes());
+    framed.extend_from_slice(&message);
+    let asked = on.ask(("POST", authority, "/grpc.health.v1.Health/Check"), &fields, true).await?;
+    asked.write(&mut framed).await?;
+    asked.finish();
+    let (status, _) = asked.head().await?;
+    let mut got = Vec::new();
+    while got.len() < WELL.len() && asked.read(&mut got).await? {}
+    // One without that service says so, or answers as it does for any path.
+    let has_no_answer = got.is_empty() || status.as_u16() != 200;
+    if got.starts_with(&WELL) || (!is_known && has_no_answer && status.as_u16() < 500) {
+        return Ok(());
+    }
+    Err(io::Error::other("its gRPC health service does not say that it is serving"))
+}
+
+/// What the health service of a gRPC server is asked.
+#[derive(Message, Default)]
+struct Asked {
+    #[proto(1)]
+    service: String,
 }

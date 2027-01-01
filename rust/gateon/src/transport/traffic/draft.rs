@@ -9,11 +9,12 @@ use kinetio_http::{Header, HeaderList, Method, Request, Version};
 
 use super::reply::{Id, REQUEST_ID};
 use crate::domain::balance::Backend;
+use crate::domain::fields::Fields;
 use crate::domain::forward;
 use crate::domain::path::Path;
 use crate::domain::policy::{Change, Changes};
 use crate::transport::caller::{self, SESSIONS};
-use crate::usecase::{Body, Control};
+use crate::usecase::{Body, Control, Heading};
 
 /// A request as it will be sent.
 pub struct Draft<'a> {
@@ -82,20 +83,21 @@ impl<'a> Draft<'a> {
             || self.changes.iter().any(is_replaced))
     }
 
-    /// Writes the head of the request for a backend.
-    pub fn write(&self, out: &mut Vec<u8>, backend: &Backend) {
-        let mut put = |parts: &[&[u8]]| parts.iter().for_each(|part| out.extend_from_slice(part));
+    /// The path the backend is asked for.
+    fn path<'b>(&'b self, backend: &'b Backend) -> [&'b str; 4] {
         let base = backend.target.base.strip_suffix('/').unwrap_or(&backend.target.base);
-        put(&[self.req.method().as_str().as_bytes(), b" ", base.as_bytes(), self.path.sent.as_bytes()]);
-        if let Some(query) = self.req.query() {
-            put(&[b"?", query.as_bytes()]);
-        }
-        put(&[b" HTTP/1.1\r\nHost: ", backend.authority.as_bytes(), b"\r\n"]);
+        let (mark, query) = self.req.query().map_or(("", ""), |query| ("?", query));
+        [base, &self.path.sent, mark, query]
+    }
+
+    /// Goes through the headers of the request: a name, and its value in
+    /// parts. Where the body ends is for each protocol to say.
+    fn each(&self, put: &mut dyn FnMut(&str, &[&[u8]])) {
         let connection = self.req.header("connection");
         let mut hops = Vec::new();
         for header in self.req.headers().iter() {
             if header.name.eq_ignore_ascii_case("x-forwarded-for") {
-                hops.push(header.value);
+                hops.extend([header.value, b", "]);
             }
             if !self.is_kept(&header, connection) {
                 continue;
@@ -109,47 +111,35 @@ impl<'a> Draft<'a> {
                 }
                 value = Cow::Owned(kept.into_bytes());
             }
-            put(&[header.name.as_bytes(), b": ", &value, b"\r\n"]);
+            put(header.name, &[&value]);
         }
-        self.vouch(out, &hops);
-        self.end(out);
+        self.vouch(put, hops);
+        for (name, change) in &self.changes {
+            if let Change::Add(value) | Change::Set(value) = change {
+                put(name, &[value.as_bytes()]);
+            }
+        }
     }
 
     /// What the gateway knows of the client and the backend cannot.
-    fn vouch(&self, out: &mut Vec<u8>, hops: &[&[u8]]) {
-        let mut put = |parts: &[&[u8]]| parts.iter().for_each(|part| out.extend_from_slice(part));
+    fn vouch<'b>(&'b self, put: &mut dyn FnMut(&str, &[&[u8]]), hops: Vec<&'b [u8]>) {
         let client = self.client.to_string();
-        put(&[b"X-Real-Ip: ", client.as_bytes(), b"\r\nX-Forwarded-For: "]);
-        hops.iter().for_each(|hop| put(&[hop, b", "]));
-        put(&[client.as_bytes(), b"\r\nX-Forwarded-Proto: "]);
-        put(&[if self.is_secure { b"https\r\nX-Forwarded-Ssl: on\r\n" } else { b"http\r\n" }]);
+        put("X-Real-Ip", &[client.as_bytes()]);
+        let mut all: Vec<&[u8]> = hops;
+        all.push(client.as_bytes());
+        put("X-Forwarded-For", &all);
+        put("X-Forwarded-Proto", &[if self.is_secure { b"https" } else { b"http" }]);
+        if self.is_secure {
+            put("X-Forwarded-Ssl", &[b"on"]);
+        }
         if let Some(host) = self.req.header("host") {
-            put(&[b"X-Forwarded-Host: ", host.as_bytes(), b"\r\n"]);
+            put("X-Forwarded-Host", &[host.as_bytes()]);
         }
     }
 
-    /// The headers the route adds, and where the head ends.
-    fn end(&self, out: &mut Vec<u8>) {
-        let mut put = |parts: &[&[u8]]| parts.iter().for_each(|part| out.extend_from_slice(part));
-        for (name, change) in &self.changes {
-            if let Change::Add(value) | Change::Set(value) = change {
-                put(&[name.as_bytes(), b": ", value.as_bytes(), b"\r\n"]);
-            }
-        }
-        // Where the body ends is said here and nowhere else: a client that
-        // named its length in `Connection` would have it left out.
-        match self.body {
-            Body::Chunked => put(&[b"Transfer-Encoding: chunked\r\n"]),
-            Body::Sized | Body::None => {
-                if let Some(length) = self.req.header("content-length") {
-                    put(&[b"Content-Length: ", length.trim().as_bytes(), b"\r\n"]);
-                }
-            }
-        }
-        if let Some(protocol) = self.req.header("upgrade").filter(|_| self.is_upgrade) {
-            put(&[b"Connection: Upgrade\r\nUpgrade: ", protocol.as_bytes(), b"\r\n"]);
-        }
-        put(&[b"\r\n"]);
+    /// How long the body is, as the client said.
+    fn length(&self) -> Option<&str> {
+        self.req.header("content-length").map(str::trim).filter(|_| self.body != Body::Chunked)
     }
 
     /// Whether a header of the backend's answer is passed on.
@@ -167,6 +157,49 @@ impl<'a> Draft<'a> {
                 let _ = headers.insert(name.clone(), value.clone());
             }
         }
+    }
+}
+
+impl Heading for Draft<'_> {
+    fn write(&self, out: &mut Vec<u8>, backend: &Backend) {
+        out.extend_from_slice(self.method().as_bytes());
+        out.push(b' ');
+        self.path(backend).iter().for_each(|part| out.extend_from_slice(part.as_bytes()));
+        out.extend_from_slice(b" HTTP/1.1\r\n");
+        let mut put = |name: &str, parts: &[&[u8]]| {
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(b": ");
+            parts.iter().for_each(|part| out.extend_from_slice(part));
+            out.extend_from_slice(b"\r\n");
+        };
+        put("Host", &[backend.authority.as_bytes()]);
+        self.each(&mut put);
+        // Where the body ends is said here and nowhere else: a client that
+        // named its length in `Connection` would have it left out.
+        if self.body == Body::Chunked {
+            put("Transfer-Encoding", &[b"chunked"]);
+        } else if let Some(length) = self.length() {
+            put("Content-Length", &[length.as_bytes()]);
+        }
+        if let Some(protocol) = self.req.header("upgrade").filter(|_| self.is_upgrade) {
+            put("Connection", &[b"Upgrade"]);
+            put("Upgrade", &[protocol.as_bytes()]);
+        }
+        out.extend_from_slice(b"\r\n");
+    }
+
+    fn fields(&self, backend: &Backend) -> (String, Fields) {
+        let mut fields = Fields::new();
+        self.each(&mut |name, parts| fields.push(name, parts));
+        if let Some(length) = self.length() {
+            fields.push("content-length", &[length.as_bytes()]);
+        }
+        // gRPC servers ask for this: it says that what comes after the body
+        // gets through.
+        if self.req.header("te").is_some_and(|te| te.split(',').any(|one| one.trim().eq_ignore_ascii_case("trailers"))) {
+            fields.push("te", &[b"trailers"]);
+        }
+        (self.path(backend).concat(), fields)
     }
 }
 
@@ -188,6 +221,19 @@ mod tests {
 
     /// What a backend is sent for a request with these headers.
     fn sent(method: Method, headers: &[(&str, &str)], changes: &Changes) -> Result<String> {
+        drafted(method, headers, changes, |draft, backend| {
+            let mut out = Vec::new();
+            draft.write(&mut out, backend);
+            String::from_utf8(out).map_err(|e| invalid(e.to_string()))
+        })
+    }
+
+    fn drafted<T>(
+        method: Method,
+        headers: &[(&str, &str)],
+        changes: &Changes,
+        write: impl FnOnce(&Draft<'_>, &Backend) -> Result<T>,
+    ) -> Result<T> {
         let dir = scratch::Dir::new()?;
         let control = started(&dir)?;
         let (mut text, mut index) = (Vec::new(), Vec::new());
@@ -203,9 +249,7 @@ mod tests {
         let path = Path::read(req.path()).map_err(|e| invalid(format!("{e:?}")))?;
         let mut draft = Draft::new(&req, path, &control);
         draft.change(changes);
-        let mut out = Vec::new();
-        draft.write(&mut out, &Backend::new("http://b:81/base", Target::parse("http://b:81/base", Scheme::Http)?));
-        String::from_utf8(out).map_err(|e| invalid(e.to_string()))
+        write(&draft, &Backend::new("http://b:81/base", Target::parse("http://b:81/base", Scheme::Http)?))
     }
 
     #[test]
@@ -218,6 +262,18 @@ mod tests {
         assert!(text.contains("\r\nContent-Length: 5\r\n") && !text.contains("X-Hop") && !text.contains("Connection"), "{text}");
         let text = sent(Method::Post, &[("Transfer-Encoding", "chunked"), ("connection", "Transfer-Encoding")], &vec![])?;
         assert!(text.matches("Transfer-Encoding").count() == 1 && !text.contains("Content-Length"), "{text}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_backend_gets_the_same_over_http2_in_its_own_form() -> Result<()> {
+        let headers =
+            [("Host", "a.example"), ("TE", "trailers, gzip"), ("Transfer-Encoding", "chunked"), ("Upgrade", "x"), ("X-Env", "1")];
+        let (path, fields) = drafted(Method::Post, &headers, &vec![], |draft, backend| Ok(draft.fields(backend)))?;
+        let all: Vec<_> = fields.iter().collect();
+        let client = [("x-real-ip", "0.0.0.0"), ("x-forwarded-for", "0.0.0.0"), ("x-forwarded-proto", "http")];
+        let rest = [("x-forwarded-host", "a.example"), ("te", "trailers")];
+        assert_eq!((path.as_str(), all), ("/base/a%2Fb?q=1", [&[("x-env", "1")], &client[..], &rest[..]].concat()));
         Ok(())
     }
 

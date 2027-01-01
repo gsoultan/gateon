@@ -22,6 +22,7 @@ use kinetio_http_tls::Connection;
 use nix::errno::Errno;
 use nix::sys::socket::{MsgFlags, recv};
 
+use super::multiplex::Multiplex;
 use crate::domain::balance::Backend;
 use crate::domain::target;
 
@@ -31,6 +32,11 @@ const PIECE: usize = 16 * 1024;
 const FRESH: Duration = Duration::from_secs(10);
 /// How long a connection may take to open, TLS included.
 const OPENING: Duration = Duration::from_secs(10);
+
+/// How many requests one connection carries before another is opened.
+const MANY: usize = 100;
+/// The most such connections to one backend, on each core.
+const MOST_MULTIPLEXED: usize = 16;
 
 /// Where a connection leads and how it is made.
 pub struct Aim<'a> {
@@ -62,6 +68,7 @@ pub struct Upstream {
     limits: Cell<Limits>,
     log: Logger,
     idle: RefCell<Kept>,
+    multiplexed: RefCell<HashMap<Key, Vec<Multiplex>>>,
     names: RefCell<Names>,
 }
 
@@ -72,7 +79,13 @@ fn other(why: impl Into<String>) -> io::Error {
 impl Upstream {
     /// None yet.
     pub fn new(limits: Limits, log: Logger) -> Self {
-        Self { limits: Cell::new(limits), log, idle: RefCell::default(), names: RefCell::default() }
+        Self {
+            limits: Cell::new(limits),
+            log,
+            idle: RefCell::default(),
+            multiplexed: RefCell::default(),
+            names: RefCell::default(),
+        }
     }
 
     /// Changes the limits for what is kept from now on.
@@ -111,6 +124,10 @@ impl Upstream {
             kept.retain(|(wire, since)| since.elapsed() < idle && wire.is_quiet());
             !kept.is_empty()
         });
+        self.multiplexed.borrow_mut().retain(|_, kept| {
+            kept.retain(|one| one.is_open() && one.idle_since().is_none_or(|since| since.elapsed() < idle));
+            !kept.is_empty()
+        });
         self.names.borrow_mut().retain(|_, (since, _)| since.elapsed() < FRESH);
     }
 
@@ -125,6 +142,24 @@ impl Upstream {
             self.tell(aim.backend, Err(e));
         }
         opened
+    }
+
+    /// A connection that carries many requests and has room for one more.
+    ///
+    /// # Errors
+    /// As for [`Self::open`].
+    pub async fn multiplexed(&self, key: Key, aim: &Aim<'_>) -> io::Result<Multiplex> {
+        if let Some(all) = self.multiplexed.borrow_mut().get_mut(&key) {
+            all.retain(Multiplex::is_open);
+            let least = all.iter().min_by_key(|one| one.running());
+            // With as many as there may be, the requests wait their turn.
+            if let Some(one) = least.filter(|one| one.running() < MANY || all.len() >= MOST_MULTIPLEXED) {
+                return Ok(one.clone());
+            }
+        }
+        let one = Multiplex::over(self.open(aim).await?, aim.tls.is_some());
+        self.multiplexed.borrow_mut().entry(key).or_default().push(one.clone());
+        Ok(one)
     }
 
     /// Opens a new connection, and logs nothing.

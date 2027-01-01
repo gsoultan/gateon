@@ -14,6 +14,7 @@ pub mod geoip;
 pub mod host;
 pub mod line;
 mod managed;
+pub mod multiplex;
 pub mod names;
 mod objects;
 mod place;

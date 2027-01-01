@@ -60,7 +60,7 @@ pub use certificates::Stored;
 pub use control::Control;
 pub use doors::{Door, Kind};
 pub use fixes::Fixer;
-pub use forward::{Body, Forwarder, Gone, Passing, Sink, Trouble};
+pub use forward::{Body, Forwarder, Gone, Heading, Passing, Sink, Trouble};
 pub use geoip_update::Arriving;
 pub use health::Health;
 pub use managed::By;
@@ -86,6 +86,8 @@ mod certificate_tests;
 mod diagnose_tests;
 #[cfg(test)]
 pub mod first_run_tests;
+#[cfg(test)]
+mod forward_tests;
 #[cfg(test)]
 pub(crate) mod object_tests;
 #[cfg(test)]

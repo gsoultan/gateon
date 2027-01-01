@@ -3,6 +3,8 @@
 
 //! Passing a request on to a backend, and its answer back.
 
+mod multiplexed;
+
 use std::cell::Cell;
 use std::future::{Future, poll_fn};
 use std::io;
@@ -21,6 +23,7 @@ use kinetio_http::{HeaderList, StatusCode};
 use super::plan::Pool;
 use crate::data::upstream::{Aim, Limits, Upstream, Wire};
 use crate::domain::balance::{Backend, Open};
+use crate::domain::fields::Fields;
 use crate::domain::forward;
 use crate::domain::target::Scheme;
 
@@ -67,10 +70,18 @@ pub struct Passing<'a> {
     pub most: u64,
     /// Whether the client asks for another protocol.
     pub is_upgrade: bool,
-    /// Writes its head for a backend.
-    pub head: &'a dyn Fn(&mut Vec<u8>, &Backend),
+    /// Its head.
+    pub head: &'a dyn Heading,
     /// How long the backend may take to begin its answer.
     pub answering: Duration,
+}
+
+/// The head of a request, as each backend gets it.
+pub trait Heading {
+    /// Writes it for one that speaks HTTP/1.1.
+    fn write(&self, out: &mut Vec<u8>, backend: &Backend);
+    /// The path with the query, and the headers, for one that speaks HTTP/2.
+    fn fields(&self, backend: &Backend) -> (String, Fields);
 }
 
 /// What takes an answer on to the client.
@@ -179,6 +190,9 @@ impl Forwarder {
         answer: &mut impl Sink,
     ) -> Result<Option<HeaderList>, Trouble> {
         let (passing, backend) = (one.passing, one.backend);
+        if matches!(backend.target.scheme, Scheme::H2 | Scheme::H2c) {
+            return self.exchange_multiplexed(pool, one, body, answer).await;
+        }
         let key = (backend.serial, pool.settings);
         loop {
             let wire = match self.upstream.take(key) {
@@ -226,7 +240,7 @@ impl Forwarder {
         got: &mut Vec<u8>,
     ) -> Result<bool, Trouble> {
         let (passing, mut out) = (one.passing, Vec::with_capacity(1024));
-        (passing.head)(&mut out, one.backend);
+        passing.head.write(&mut out, one.backend);
         wire.send(&mut out).await.map_err(Trouble::Lost)?;
         let (switched, is_switched) = (Cell::new(false), Cell::new(None));
         let sending = async {

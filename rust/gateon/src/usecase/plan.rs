@@ -46,6 +46,8 @@ pub struct Pool {
     /// What TLS to them is made with, or why it cannot be; none when none of
     /// them speaks it.
     pub tls: Option<Result<ClientConfig, String>>,
+    /// The same for those that speak HTTP/2.
+    pub multiplexed: Option<Result<ClientConfig, String>>,
     /// The name their certificates have to be for, when it is not their own.
     pub name: Option<String>,
     /// Which settings connections to them were made with.
@@ -79,17 +81,21 @@ impl Pool {
         }
         let weights: Vec<u32> = from.weighted_targets.iter().map(|t| u32::try_from(t.weight).unwrap_or(0)).collect();
         let check = Check::of(from, usual);
-        let is_checked_over_tls = matches!(check.scheme, Some(Scheme::Https | Scheme::H2));
+        let needs =
+            |scheme: Scheme| backends.iter().any(|b| b.target.scheme == scheme || check.target(&b.target).scheme == scheme);
         let same = before.filter(|before| Arc::ptr_eq(&before.from, from));
-        let is_tls = |b: &Arc<Backend>| matches!(b.target.scheme, Scheme::Https | Scheme::H2 | Scheme::H3);
         let settings = from.tls_client_config.as_ref().filter(|tls| tls.enabled);
-        let tls = || backend_tls::client(settings, files, b"http/1.1").map_err(|e| e.message.to_string());
+        let tls = |protocol: &[u8]| backend_tls::client(settings, files, protocol).map_err(|e| e.message.to_string());
         Ok(Self {
             id: from.id.clone(),
             balance: Balance::new(policy, &weights),
             tls: match same {
                 Some(same) => same.tls.clone(),
-                None => (is_checked_over_tls || backends.iter().any(is_tls)).then(tls),
+                None => needs(Scheme::Https).then(|| tls(b"http/1.1")),
+            },
+            multiplexed: match same {
+                Some(same) => same.multiplexed.clone(),
+                None => needs(Scheme::H2).then(|| tls(b"h2")),
             },
             name: settings.map(|tls| tls.server_name.clone()).filter(|name| !name.is_empty()),
             settings: same.map_or(changes, |same| same.settings),
@@ -168,7 +174,7 @@ impl Plan {
         for (id, service) in objects.all::<v1::Service>().iter() {
             match Pool::read(service, before.pools.get(id).map(AsRef::as_ref), files, changes) {
                 Ok(pool) => {
-                    if let Some(Err(why)) = &pool.tls {
+                    if let Some(Err(why)) = pool.tls.as_ref().or(pool.multiplexed.as_ref()) {
                         plan.troubles.push(format!("service {id:?} cannot be reached over TLS: {why}"));
                     }
                     plan.pools.insert(id.clone(), Arc::new(pool));
