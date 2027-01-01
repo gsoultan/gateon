@@ -48,6 +48,17 @@ impl Switches {
         FAMILIES.into_iter().zip(self.on)
     }
 
+    /// Whether it looks for any attack at all: the switches after those are
+    /// for what gets out, and who it is.
+    pub fn stops_attacks(&self) -> bool {
+        self.on.iter().take(ON).any(|on| *on)
+    }
+
+    /// The attacks it does not look for.
+    pub fn attacks_left_out(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.families().take(ON).filter_map(|(name, on)| (!on).then_some(name))
+    }
+
     fn set(&mut self, name: &str, on: bool) {
         if let Some((_, switch)) = FAMILIES.iter().zip(&mut self.on).find(|(known, _)| **known == name) {
             *switch = on;

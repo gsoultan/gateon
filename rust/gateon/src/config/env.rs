@@ -95,6 +95,9 @@ pub struct ManagementEnv {
     pub allowed_ips: Option<String>,
     /// Other sites that may send changes, separated by commas.
     pub origins: Option<String>,
+    /// Whether entrypoints answer for the management API too, whatever the
+    /// settings say.
+    pub is_public: bool,
 }
 
 /// The shortest setup token and encryption key an operator may choose.
@@ -136,19 +139,19 @@ impl Env {
         let port = |name: &str| -> Result<Option<u16>> {
             Ok(text(name)?.map(|_| number(name, 0)).transpose()?.and_then(|p| u16::try_from(p).ok()))
         };
-        let management = ManagementEnv {
-            bind: text("GATEON_MANAGEMENT_BIND")?,
-            port: port("GATEON_MANAGEMENT_PORT")?,
-            host: text("GATEON_MANAGEMENT_HOST")?,
-            allowed_ips: text("GATEON_MANAGEMENT_ALLOWED_IPS")?,
-            origins: text("GATEON_CORS_ORIGINS")?,
-        };
         let is_on = |name: &str| text(name).map(|text| text.is_some_and(|text| is_yes(&text)));
         Ok(Self {
             files: Files::find(file),
             data_dir,
             port: port("PORT")?,
-            management,
+            management: ManagementEnv {
+                bind: text("GATEON_MANAGEMENT_BIND")?,
+                port: port("GATEON_MANAGEMENT_PORT")?,
+                host: text("GATEON_MANAGEMENT_HOST")?,
+                allowed_ips: text("GATEON_MANAGEMENT_ALLOWED_IPS")?,
+                origins: text("GATEON_CORS_ORIGINS")?,
+                is_public: is_on("GATEON_ALLOW_PUBLIC_MANAGEMENT")?,
+            },
             trusted_proxies: networks("GATEON_TRUSTED_PROXIES", text("GATEON_TRUSTED_PROXIES")?)?,
             never_blocked: networks("GATEON_MITIGATION_ALLOWLIST", text("GATEON_MITIGATION_ALLOWLIST")?)?,
             link_local_targets: is_on("GATEON_ALLOW_LINK_LOCAL_TARGETS")?,

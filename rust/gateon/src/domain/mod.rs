@@ -20,6 +20,7 @@ pub mod password;
 // The data plane works from what is read here.
 #[expect(dead_code, reason = "the data plane comes next")]
 pub mod policy;
+pub mod posture;
 pub mod role;
 pub mod routing;
 pub mod rule;

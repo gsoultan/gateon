@@ -11,15 +11,19 @@ mod bindings;
 mod blocks;
 mod certificates;
 mod control;
+mod cross;
+mod diagnose;
 mod factor;
 mod files;
 mod fixes;
 mod guard;
 mod manage;
 mod objects;
+mod posture;
 mod rules;
 mod settings;
 mod setup;
+mod study;
 mod system;
 mod tokens;
 mod trail;
@@ -31,6 +35,7 @@ pub use certificates::Stored;
 pub use control::Control;
 pub use fixes::Fixer;
 pub use objects::Kept;
+pub use posture::Report;
 pub use rules::Wanted;
 pub use system::{GEOIP, VERSION};
 pub use tokens::is_api_token;
@@ -41,6 +46,8 @@ pub use transfer::{Bundle, Imported};
 mod block_tests;
 #[cfg(test)]
 mod certificate_tests;
+#[cfg(test)]
+mod diagnose_tests;
 #[cfg(test)]
 pub mod first_run_tests;
 #[cfg(test)]

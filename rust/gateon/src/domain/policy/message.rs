@@ -202,6 +202,9 @@ const EVERY: &[&str] = &["*"];
 type Preset =
     (&'static str, &'static [&'static str], &'static [&'static str], &'static [&'static str], &'static [&'static str], u32);
 
+/// Without a preset: what a page sends most.
+const USUAL: Preset = ("", &[], &["GET", "HEAD", "POST"], &["Accept", "Content-Type", "X-Requested-With"], &[], 0);
+
 const PRESETS: [Preset; 4] = [
     ("permissive", EVERY, &["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], EVERY, EVERY, 86_400),
     (
@@ -256,7 +259,7 @@ pub fn cors(f: &Fields<'_>) -> Result<Option<Cors>> {
         return Err(f.refuse("preset", "is none of permissive, standard, grpc-web, restricted, backend"));
     }
     let owned = |list: &[&str]| list.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
-    let (_, all, methods, headers, exposed, age) = found.copied().unwrap_or(("", &[], &["GET", "HEAD", "POST"], &[], &[], 0));
+    let (_, all, methods, headers, exposed, age) = found.copied().unwrap_or(USUAL);
     // A list left blank next to a preset is the preset's.
     let or = |list: Vec<String>, usual: &[&str]| if list.is_empty() { owned(usual) } else { list };
     let cors = Cors {

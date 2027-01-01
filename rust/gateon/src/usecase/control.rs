@@ -16,6 +16,7 @@ use gateon_proto::v1;
 use super::accounts::Accounts;
 use super::objects::Objects;
 use super::setup::Token;
+use super::study::Study;
 use super::trail::Trail;
 use crate::config::{Env, Globals};
 use crate::data::host::Meter;
@@ -47,6 +48,11 @@ pub struct Control {
     pub(super) meter: Mutex<Meter>,
     /// When each API token was last seen to be used.
     pub(super) seen: Mutex<HashMap<String, i64>>,
+    /// What was found in the objects when they were last looked through.
+    pub(super) study: Mutex<Option<Arc<Study>>>,
+    /// Whether the Internet could be reached when it was last tried, and how
+    /// long that took.
+    pub(super) reached: Mutex<Option<Result<Duration, String>>>,
     /// Whether a large file is being received: one at a time, or they could
     /// fill the disk.
     pub receiving: AtomicBool,
@@ -89,6 +95,8 @@ impl Control {
             started: Instant::now(),
             meter: Mutex::default(),
             seen: Mutex::default(),
+            study: Mutex::default(),
+            reached: Mutex::default(),
             receiving: AtomicBool::new(false),
         };
         let config = control.globals.get();

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use beerus::{Code, Error, Result};
@@ -325,6 +325,28 @@ impl Control {
         Ok(item)
     }
 
+    /// Where routes write what their firewalls found.
+    pub(super) fn firewall_logs(&self) -> PathBuf {
+        self.env().data_dir.join("audit").join("waf")
+    }
+
+    /// What this gateway has that a middleware may need.
+    pub(super) fn host<'a>(&'a self, config: &v1::GlobalConfig, audit: &'a Path) -> Host<'a> {
+        fn is_set(name: &str) -> bool {
+            std::env::var_os(name).is_some_and(|value| !value.is_empty())
+        }
+        let waf = config.waf.as_ref();
+        Host {
+            has_redis: config.redis.as_ref().is_some_and(|redis| redis.enabled),
+            trusts_cloudflare: self.env().trust_cloudflare || waf.is_some_and(|waf| waf.trust_cloudflare_headers),
+            has_scanner: waf
+                .is_some_and(|w| !w.clamav_addr.is_empty() || w.clamav.as_ref().is_some_and(|c| !c.clamav_addr.is_empty())),
+            has_variable: &is_set,
+            references: &self.env().secret_references,
+            audit,
+        }
+    }
+
     /// The object as it would be kept among these.
     ///
     /// # Errors
@@ -332,24 +354,14 @@ impl Control {
     pub(super) fn judged<T: Kept>(&self, objects: &Objects, mut item: T, is_admin: bool) -> Result<T> {
         let (env, config) = (self.env(), self.config());
         let management = Management::of(env, config.management.as_ref())?.addr;
-        let waf = config.waf.as_ref();
-        let is_set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-        let host = Host {
-            has_redis: config.redis.as_ref().is_some_and(|redis| redis.enabled),
-            trusts_cloudflare: env.trust_cloudflare || waf.is_some_and(|waf| waf.trust_cloudflare_headers),
-            has_scanner: waf
-                .is_some_and(|w| !w.clamav_addr.is_empty() || w.clamav.as_ref().is_some_and(|c| !c.clamav_addr.is_empty())),
-            has_variable: &is_set,
-            references: &env.secret_references,
-            audit: &env.data_dir.join("audit").join("waf"),
-        };
+        let audit = self.firewall_logs();
         // First what it takes its stored secrets from, then the whole.
         item.admit(&Around {
             objects,
             is_admin,
             management,
             may_be_link_local: env.link_local_targets,
-            host,
+            host: self.host(&config, &audit),
             files: Files::of(env),
         })?;
         item.check()?;

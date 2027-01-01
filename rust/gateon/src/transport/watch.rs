@@ -3,6 +3,7 @@
 
 //! Answers that stay open and go on telling, as server-sent events.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use beerus::Ctx;
@@ -21,17 +22,17 @@ use crate::usecase::Control;
 const STILL: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(15) };
 
 /// Binds `path`, open to those whose role allows `right`. Every `tick`,
-/// `next` says what is new since it was asked last; `begin` is where it
-/// begins.
-pub fn bind<S: 'static>(
+/// `next` says what is new since it was asked last, where it may block;
+/// `begin` is where it begins.
+pub fn bind<S: Send + 'static>(
     api: &mut Api,
     path: &'static str,
     (action, resource): (Action, Resource),
     tick: Duration,
     begin: impl Fn(&Control) -> S + 'static,
-    next: impl Fn(&Control, &mut S) -> Vec<String> + 'static,
+    next: impl Fn(&Control, &mut S) -> Vec<String> + Send + Sync + 'static,
 ) {
-    let control = api.control.clone();
+    let (control, next) = (api.control.clone(), Arc::new(next));
     api.rest.handle_stream(path, async move |ctx: Ctx, req: &Request<'_>, _: BodyReader, response: ResponseWriter| {
         let allowed = Caller::in_ctx(&ctx).and_then(|c| may(&control, c.signed_in()?, action, resource));
         if let Err(e) = allowed {
@@ -49,7 +50,14 @@ pub fn bind<S: 'static>(
             if ctx.sleep(tick).await.is_err() {
                 return;
             }
-            for event in next(&control, &mut seen) {
+            let next = next.clone();
+            let told = control.run(move |control| {
+                let events = next(control, &mut seen);
+                Ok((events, seen))
+            });
+            let Ok((events_of_now, seen_now)) = told.await else { return };
+            seen = seen_now;
+            for event in events_of_now {
                 if events.send(&Event::data(&event)).await.is_err() {
                     return;
                 }

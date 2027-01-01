@@ -27,7 +27,7 @@ const NOBODY: &str = "is neither an address nor a client build on a network. Eve
                       fingerprint, so a build is blocked on one network at a time: name an address on it after the \
                       fingerprint, as in <fingerprint>|203.0.113.7";
 
-fn written(seconds: i64) -> String {
+pub(super) fn written(seconds: i64) -> String {
     encoding::rfc3339(UNIX_EPOCH + Duration::from_secs(u64::try_from(seconds).unwrap_or(0)))
 }
 

@@ -5,7 +5,8 @@
 
 use std::cmp::Reverse;
 
-use gateon_proto::v1::Route;
+use gateon_proto::v1::entry_point::{Protocol, Type};
+use gateon_proto::v1::{EntryPoint, Route};
 
 /// The protocol a route is for.
 pub fn protocol(route: &Route) -> String {
@@ -19,6 +20,16 @@ pub fn protocol(route: &Route) -> String {
 /// on all.
 pub fn is_on(route: &Route, entrypoint: &str) -> bool {
     route.entrypoints.is_empty() || route.entrypoints.iter().any(|e| e == entrypoint)
+}
+
+/// Whether what an entrypoint listens for can be for it: datagrams are for a
+/// route of `udp`, and everything else comes over a connection or HTTP/3.
+pub fn is_carried(route: &Route, entrypoint: &EntryPoint) -> bool {
+    match protocol(route).as_str() {
+        "udp" => entrypoint.protocols.contains(&Protocol::UdpProto),
+        "tcp" => entrypoint.protocols.contains(&Protocol::TcpProto),
+        _ => entrypoint.r#type != Type::Udp,
+    }
 }
 
 /// The routes that are in use, in the order they are tried: the first whose

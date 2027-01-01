@@ -16,6 +16,8 @@
 //! a rule it cannot read whole is refused: read in part, it would match what
 //! nobody meant.
 
+mod cover;
+
 use beerus::Result;
 use regex::Regex;
 

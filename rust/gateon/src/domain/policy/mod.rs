@@ -9,6 +9,7 @@
 //! values, so nothing can be saved that it would then read otherwise.
 
 mod access;
+mod cross;
 mod fields;
 mod limits;
 mod message;
@@ -19,7 +20,10 @@ use std::path::{Component, Path};
 use beerus::{Error, Result};
 use gateon_proto::v1::Middleware;
 
+pub use access::Shows;
+pub use cross::{Refusal, Ruling};
 pub use fields::{Secret, Url};
+pub use message::Cors;
 
 use self::fields::Fields;
 use super::fail::invalid;

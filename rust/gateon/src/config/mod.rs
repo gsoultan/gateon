@@ -12,5 +12,5 @@ pub use env::Env;
 #[cfg(test)]
 pub use env::Files;
 pub use global::Globals;
-pub use management::Management;
+pub use management::{Management, is_public};
 pub use sealed::seal;

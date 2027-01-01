@@ -87,6 +87,12 @@ impl Management {
     }
 }
 
+/// Whether entrypoints answer for the management API. A list of hosts for it
+/// keeps nobody away: the client writes which host it asks for.
+pub fn is_public(env: &Env, config: Option<&ManagementConfig>) -> bool {
+    env.management.is_public || config.is_some_and(|c| c.allow_public_management || !c.allowed_hosts.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

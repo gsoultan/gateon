@@ -128,6 +128,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0116](./0116-the-rust-gateway-is-held-to-what-the-go-one-answers.md) | The Rust gateway is held to what the Go one answers | Accepted |
 | [0117](./0117-the-rust-control-plane-stands-on-beerus-and-decides-before-it-reads.md) | The Rust control plane stands on beerus and decides before it reads | Accepted |
 | [0118](./0118-the-rust-gateway-names-gwafs-rules-and-writes-none-of-its-own.md) | The Rust gateway names gwaf's rules and writes none of its own | Accepted |
+| [0119](./0119-the-rust-gateway-judges-a-request-once-and-reports-with-the-same-code.md) | The Rust gateway judges a request once, and reports with the same code | Accepted |
 
 ## Conventions
 

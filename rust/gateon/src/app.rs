@@ -3,12 +3,14 @@
 
 //! Starting the gateway.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beerus::{App, Ctx, Error, Job, Logger, Result, Server, grpcx};
-use kinetio::net::TcpListener;
+use kinetio::net::{TcpListener, TcpStream};
+use kinetio::time::timeout;
 use kinetio_http::Config;
 
 use crate::config::{Env, Management};
@@ -54,7 +56,11 @@ pub fn run() -> Result<()> {
     beerus::serve(workers, |core| {
         let log = Logger::default();
         let app = App::new("gateon").logger(log.clone());
-        let app = if core == 0 { app.server(tend(&control, log.clone())).server(renew(&control, log.clone())) } else { app };
+        let app = if core == 0 {
+            app.server(tend(&control, log.clone())).server(renew(&control, log.clone())).server(reach(&control, log.clone()))
+        } else {
+            app
+        };
         match listener(&control, &management, &log) {
             Ok(server) => app.server(server),
             Err(e) => app.server(Failed(e)),
@@ -92,6 +98,34 @@ fn renew(control: &Arc<Control>, log: Logger) -> Job {
     let control = control.clone();
     let work = async move |_: Ctx| if control.is_setup_required() { Ok(()) } else { control.run(Control::tend_trust).await };
     Job::new("service-trust", RENEWAL, work).logger(log)
+}
+
+/// How often it is tried whether the Internet can be reached, and how soon
+/// after the start.
+const REACH: (Duration, Duration) = (Duration::from_secs(60), Duration::from_secs(5));
+/// A server that is always there, and what it has to open within.
+const AFAR: (&str, Duration) = ("1.1.1.1:443", Duration::from_secs(2));
+
+/// Tries whether the Internet can be reached, for the page that says so. A
+/// connection is opened and closed, and nothing is sent.
+fn reach(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, last) = (control.clone(), Cell::new(None::<Instant>));
+    let (every, soon) = REACH;
+    let work = async move |_: Ctx| {
+        if last.get().is_some_and(|at| at.elapsed() < every) {
+            return Ok(());
+        }
+        let begun = Instant::now();
+        last.set(Some(begun));
+        let (place, patience) = AFAR;
+        control.keep_reached(match timeout(patience, TcpStream::connect(place)).await {
+            Ok(Ok(_)) => Ok(begun.elapsed()),
+            Ok(Err(e)) => Err(format!("{place}: {e}")),
+            Err(_) => Err(format!("{place} did not answer within {} seconds", patience.as_secs())),
+        });
+        Ok(())
+    };
+    Job::new("reach", soon, work).logger(log)
 }
 
 fn listener(control: &Arc<Control>, management: &Management, log: &Logger) -> Result<impl Server + use<>> {
