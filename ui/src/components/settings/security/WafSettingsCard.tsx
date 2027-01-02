@@ -226,19 +226,12 @@ export function WafSettingsCard({
                   disabled={disabled || !!waf.auditLogRelevantOnly}
                 />
 
-                <Divider label="WAF Custom Rules" labelPosition="center" />
+                <Divider label="File scanning" labelPosition="center" />
                 <Switch
                   label="ClamAV file scanning"
                   description="Turns on the ClamAV settings below. The WAF's malware and ransomware rules run whatever this says."
                   checked={waf.malwareDetection}
                   onChange={(e) => onChange({ ...waf!, malwareDetection: e.currentTarget.checked })}
-                  disabled={disabled}
-                />
-                <Switch
-                  label="Load custom rules from disk"
-                  description="Use the rule files in <data_dir>/waf/rules, if that directory exists. The built-in gwaf rules are always active."
-                  checked={waf.autoUpdateRules}
-                  onChange={(e) => onChange({ ...waf!, autoUpdateRules: e.currentTarget.checked })}
                   disabled={disabled}
                 />
 

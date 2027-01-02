@@ -25,7 +25,7 @@ fn did(requests: u64) -> Sums {
 
 fn hear(control: &Control, places: &[(&str, &str, u64)]) {
     let places = places.iter().map(|(host, path, n)| (((*host).to_owned(), (*path).to_owned()), did(*n))).collect();
-    control.hear(Counts { places, clients: vec![(IpAddr::from([203, 0, 113, 7]), did(1))], strangers: did(1) });
+    control.hear(Counts { places, clients: vec![(IpAddr::from([203, 0, 113, 7]), did(1))], strangers: did(1), ills: Vec::new() });
 }
 
 /// How many requests each had.

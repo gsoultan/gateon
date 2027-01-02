@@ -399,6 +399,7 @@ impl Sink for Outlet<'_> {
         if let Some(keeper) = &mut self.keeper {
             keeper.piece(piece);
         }
+        self.tab.sample(piece);
         for filter in &mut self.filters {
             let before = piece.len();
             filter.piece(piece);

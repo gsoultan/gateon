@@ -14,6 +14,7 @@ use std::net::IpAddr;
 use std::rc::Rc;
 
 use crate::domain::ranked::Sums;
+use crate::domain::unusual::Ills;
 use crate::usecase::Counts;
 
 /// How many paths, and how many clients, are told apart until the next time
@@ -27,16 +28,46 @@ const BETWEEN: char = '\n';
 /// paths, and there is nothing behind them.
 const NO_ROUTE: &str = "(no route)";
 
+/// How many paths of one client are told apart until then.
+const PATHS: usize = 32;
+
 /// What is counted of one path, or of one client.
 #[derive(Debug, Default)]
-pub struct Line(Cell<Sums>);
+pub struct Line {
+    sums: Cell<Sums>,
+    /// What got a client nowhere.
+    ills: RefCell<Ills>,
+}
+
+/// How a request got its client nowhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ill {
+    /// Its credentials were refused.
+    Refused,
+    /// It was an attack.
+    Attack,
+    /// There is nothing where it went.
+    Lost,
+}
 
 impl Line {
     /// A request is over.
     pub fn add(&self, more: Sums) {
-        let mut sums = self.0.get();
+        let mut sums = self.sums.get();
         sums += more;
-        self.0.set(sums);
+        self.sums.set(sums);
+    }
+
+    /// A request for `path`, which is a hash, got its client nowhere.
+    pub fn fail(&self, how: Ill, path: u64) {
+        let mut ills = self.ills.borrow_mut();
+        let count = match how {
+            Ill::Refused => &mut ills.refused,
+            Ill::Attack => &mut ills.attacks,
+            Ill::Lost => &mut ills.lost,
+        };
+        *count = count.saturating_add(1);
+        ills.went(path, PATHS);
     }
 }
 
@@ -124,7 +155,7 @@ impl Crowd {
         fn taken<K: Eq + Hash, T>(lines: &mut Lines<K>, name: impl Fn(&K) -> T) -> Vec<(T, Sums)> {
             let mut all = Vec::new();
             lines.retain(|key, line| {
-                let sums = line.0.take();
+                let sums = line.sums.take();
                 let is_idle = sums == Sums::default();
                 if !is_idle {
                     all.push((name(key), sums));
@@ -134,9 +165,13 @@ impl Crowd {
             all
         }
         let mut places = taken(&mut self.places.borrow_mut(), |name| apart(name));
-        let others = self.others.0.take();
+        let others = self.others.sums.take();
         places.extend((others != Sums::default()).then(|| (<_>::default(), others)));
-        Counts { places, clients: taken(&mut self.clients.borrow_mut(), |client| *client), strangers: self.strangers.0.take() }
+        let mut clients = self.clients.borrow_mut();
+        let ills = clients.iter().filter(|(_, line)| line.ills.borrow().count() > 0);
+        let ills = ills.map(|(client, line)| (*client, line.ills.take())).collect();
+        self.strangers.ills.take();
+        Counts { places, clients: taken(&mut clients, |client| *client), strangers: self.strangers.sums.take(), ills }
     }
 }
 

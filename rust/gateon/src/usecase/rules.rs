@@ -190,7 +190,7 @@ impl Control {
         }
         match self.rules()?.add(&mut new, &|a, b| rule_id(a) == rule_id(b))? {
             Added::Yes => {
-                self.objects.touch();
+                self.has_changed()?;
                 Ok(shown(new))
             }
             Added::Taken => Err(Error::new(Code::CONFLICT, format!("there is a WAF rule {} already; take another ID", new.id))),
@@ -220,7 +220,7 @@ impl Control {
         if !is_there {
             return Err(gone());
         }
-        self.objects.touch();
+        self.has_changed()?;
         Ok(())
     }
 

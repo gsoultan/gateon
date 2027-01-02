@@ -119,6 +119,21 @@ pub fn check(waf: &WafConfig) -> Result<()> {
     Usual::of(waf).map(drop)
 }
 
+/// What is set of the firewall and changes nothing, so that nobody takes it
+/// for protection.
+pub fn unused(waf: &WafConfig) -> impl Iterator<Item = String> {
+    let directives = "the rules are not written in SecLang; write them under Security, Rules";
+    let all = [
+        (!waf.custom_directives.trim().is_empty(), "custom_directives", directives),
+        (waf.auto_update_rules, "auto_update_rules", "no rules are read from files; write them under Security, Rules"),
+        (waf.dos_protection, "dos_protection", "requests of that kind are the protocol category's"),
+    ];
+    let is_on = waf.enabled;
+    all.into_iter()
+        .filter(move |(is_set, ..)| is_on && *is_set)
+        .map(|(_, name, why)| format!("the firewall's {name} is set and does nothing: {why}"))
+}
+
 /// One of a route.
 #[derive(Debug)]
 pub struct Wall {

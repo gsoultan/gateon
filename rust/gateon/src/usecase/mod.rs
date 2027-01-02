@@ -9,6 +9,9 @@
 mod accounts;
 mod acme;
 mod advisor;
+#[cfg(test)]
+mod alert_tests;
+mod alerts;
 mod antivirus;
 mod arrival;
 mod asked;
@@ -40,6 +43,9 @@ mod files;
 mod fixes;
 mod forward;
 mod geoip_update;
+mod gossip;
+#[cfg(test)]
+mod gossip_tests;
 mod greeted;
 mod guard;
 mod health;
@@ -88,7 +94,9 @@ mod secure;
 mod service;
 mod settings;
 mod setup;
+mod shared_address;
 mod sockets;
+mod spans;
 mod store;
 mod strict;
 mod study;
@@ -105,8 +113,12 @@ mod traces;
 mod tracing;
 mod trail;
 mod transfer;
+mod travels;
 mod trust;
 mod unlisted;
+mod unusual;
+#[cfg(test)]
+mod unusual_tests;
 mod updates;
 mod wardeon;
 #[cfg(test)]
@@ -118,9 +130,11 @@ pub use crate::config::VERSION;
 pub use crate::data::package::MACHINE;
 pub use crate::data::systemd::Systemd;
 pub use advisor::{Advised, Noticed};
+pub use alerts::Post;
 pub use antivirus::Told;
 pub use arrival::restore;
 pub use asked::Asked;
+pub use backend_tls::Identity;
 pub use certificates::Stored;
 pub use cluster::Followed;
 pub use conduct::Fault;
@@ -130,8 +144,9 @@ pub use doors::{Door, Kind, Quic, socket};
 pub use fair::Over;
 pub use feeds::FeedNumbers;
 pub use fixes::Fixer;
-pub use forward::{Body, Forwarder, Gone, Heading, Listener, Passing, Sink, Trouble, add};
+pub use forward::{Body, Bounds, Forwarder, Gone, Heading, Listener, Passing, Sink, Trouble, add};
 pub use geoip_update::Arriving;
+pub use gossip::Talking;
 pub use health::Health;
 pub use holding::Share;
 pub use hub_blocks::{HubInlet, Taking};
@@ -162,6 +177,7 @@ pub use rules::Wanted;
 pub use running::{Running, Traffic as RouteTraffic};
 pub use service::Service;
 pub use sockets::{Sockets, Spot};
+pub use spans::SpanWay;
 pub use store::Store;
 pub use strict::Strict;
 pub use terms::Met;
@@ -170,6 +186,7 @@ pub use throng::Counts;
 pub use tokens::is_api_token;
 pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
+pub use travels::described as leapt;
 pub use updates::{newest, release_source};
 pub use wardeon::{Course, HubCounts, HubOutlet, Telling};
 pub use watched::Drift;
@@ -205,7 +222,9 @@ mod reprisal_tests;
 #[cfg(test)]
 mod rule_tests;
 #[cfg(test)]
-mod settings_tests;
+pub(crate) mod settings_tests;
+#[cfg(test)]
+pub(crate) mod span_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

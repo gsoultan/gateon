@@ -25,7 +25,7 @@ GOTOOLCHAIN := $(shell go env GOVERSION)
 endif
 export GOTOOLCHAIN
 
-.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat rust rust-kernel check-kernel conformance conformance-bless conformance-rust storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
+.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat rust rust-kernel check-kernel check-shared-address conformance conformance-bless conformance-rust storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
 
 ## proto: regenerate Go bindings from proto/gateon/v1/*.proto using buf
 proto:
@@ -338,6 +338,12 @@ rust-kernel:
 ##               card made for it. It needs root, and fails without.
 check-kernel: rust-kernel
 	./scripts/kernel-check.sh
+
+## check-shared-address: two gateways that share an address, each of them killed
+##               and started again under a client (ADR 0161). It needs root,
+##               and fails without.
+check-shared-address: rust-kernel
+	./scripts/shared-address-check.sh
 
 ## conformance: run a gateway as a real process and hold it to what the suite
 ##              in rust/gateon-conformance records (ADR 0120): every management

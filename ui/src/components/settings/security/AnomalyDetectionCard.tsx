@@ -24,15 +24,17 @@ export function AnomalyDetectionCard({ anomalyDetection, onChange, disabled }: A
           <Switch
             label="Enable AI Detection"
             checked={anomalyDetection?.enabled || false}
-            onChange={(e) =>
+            onChange={(e) => {
+              const enabled = e.currentTarget.checked;
+              const before = anomalyDetection || { checkIntervalSeconds: 60, sensitivity: 0.5 };
+              // Turned on for the first time, it looks for both.
+              const hasNeither = !before.enableBruteForceDetection && !before.enableExploitDetection;
               onChange({
-                ...(anomalyDetection || {
-                  checkIntervalSeconds: 60,
-                  sensitivity: 0.5,
-                }),
-                enabled: e.currentTarget.checked,
-              })
-            }
+                ...before,
+                enabled,
+                ...(enabled && hasNeither ? { enableBruteForceDetection: true, enableExploitDetection: true } : {}),
+              });
+            }}
             disabled={disabled}
           />
         </Group>
@@ -71,6 +73,20 @@ export function AnomalyDetectionCard({ anomalyDetection, onChange, disabled }: A
                 disabled={disabled}
               />
             </Group>
+            <Switch
+              label="Shun brute force"
+              description="Block an address for a while when nearly everything it sends is a sign-in with wrong credentials."
+              checked={anomalyDetection.enableBruteForceDetection || false}
+              onChange={(e) => onChange({...anomalyDetection!, enableBruteForceDetection: e.currentTarget.checked})}
+              disabled={disabled}
+            />
+            <Switch
+              label="Shun exploit scanning"
+              description="Block an address for a while when most of what it sends is refused by the WAF."
+              checked={anomalyDetection.enableExploitDetection || false}
+              onChange={(e) => onChange({...anomalyDetection!, enableExploitDetection: e.currentTarget.checked})}
+              disabled={disabled}
+            />
           </Stack>
         )}
       </Stack>

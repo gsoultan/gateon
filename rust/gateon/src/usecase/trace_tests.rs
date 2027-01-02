@@ -29,7 +29,7 @@ fn opened(dir: &scratch::Dir, change: impl FnOnce(&mut Env)) -> Result<Arc<Contr
 }
 
 /// Writes down a request that came then.
-fn trace(control: &Control, at: i64, id: &str, status: u16, path: &str) -> Result<()> {
+pub(super) fn trace(control: &Control, at: i64, id: &str, status: u16, path: &str) -> Result<()> {
     let mut notes = Notes::again(control.hear_traces(Vec::new(), 0));
     let traced = Traced {
         at,
@@ -47,6 +47,7 @@ fn trace(control: &Control, at: i64, id: &str, status: u16, path: &str) -> Resul
         agent: "",
         referer: "",
         print: "",
+        bodies: None,
     };
     traced.note(&mut notes, [("Accept", b"*/*".as_slice())].into_iter(), &[]);
     control.hear_traces(notes.take(), 1);

@@ -3,6 +3,8 @@
 
 //! What is passed on of a request and of its answer.
 
+use gateon_proto::v1::route::StreamMode;
+
 /// The headers that speak of one connection, and say nothing of the next.
 const HOPS: [&str; 9] = [
     "connection",
@@ -49,6 +51,46 @@ const INTERNAL: [&str; 8] = [
     "X-Http-Method",
     "X-Method-Override",
 ];
+
+/// Which answers of a route are streams. One that is not has to be out within
+/// the time the entrypoint gives an answer; a stream may be quiet for a while
+/// and goes on for hours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Streams {
+    /// Those that say to be events, and not how long they are.
+    #[default]
+    Events,
+    /// All of them.
+    All,
+    /// None.
+    None,
+}
+
+impl Streams {
+    /// What a route asks for, where that is known.
+    pub fn of(mode: StreamMode) -> Self {
+        match mode {
+            StreamMode::Always => Self::All,
+            StreamMode::Never => Self::None,
+            StreamMode::Auto => Self::Events,
+        }
+    }
+
+    /// Whether an answer of this status, `kind` and length is one. A stored
+    /// file that only says to be events has a length, and a client could hold
+    /// it for hours by not reading it.
+    pub fn has(self, status: u16, kind: Option<&str>, length: Option<u64>) -> bool {
+        let is_events = |kind: &str| {
+            let name = kind.split([';', ' ', '\t']).next().unwrap_or_default();
+            name.eq_ignore_ascii_case("text/event-stream")
+        };
+        match self {
+            Self::Events => status == 200 && length.is_none() && kind.is_some_and(|kind| is_events(kind.trim_start())),
+            Self::All => true,
+            Self::None => false,
+        }
+    }
+}
 
 /// Which of them clients may send after all.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

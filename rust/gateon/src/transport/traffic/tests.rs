@@ -209,7 +209,8 @@ pub(super) async fn ask_exactly(to: SocketAddr, head: &str, body: &str) -> Resul
     let length = if body.is_empty() { String::new() } else { format!("Content-Length: {}\r\n", body.len()) };
     let (line, headers) = head.split_once('\n').unwrap_or((head, ""));
     let headers: String = headers.lines().map(|header| format!("{}\r\n", header.trim())).collect();
-    let text = format!("{line} HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n{headers}{length}\r\n{body}");
+    let host = if headers.starts_with("Host:") { "" } else { "Host: a.example\r\n" };
+    let text = format!("{line} HTTP/1.1\r\n{host}Connection: close\r\n{headers}{length}\r\n{body}");
     stream.write_all(text.into_bytes()).await.0?;
     let mut all = Vec::new();
     loop {

@@ -14,10 +14,12 @@ use kinetio::net::{TcpListener, TcpStream};
 use kinetio::time::timeout;
 use kinetio_http::Config;
 
-use crate::config::{Env, Management};
+use crate::config::{Env, Management, why};
 use crate::listening::{Limit, Listening, Sweeper, spots};
 use crate::transport::{self, Traffic};
-use crate::usecase::{Control, CopyLink, Door, Followed, Health, HubInlet, HubOutlet, Outlet, Sockets, Spot, Told, restore};
+use crate::usecase::{
+    Control, CopyLink, Door, Followed, Health, HubInlet, HubOutlet, Outlet, Post, Sockets, SpanWay, Spot, Talking, Told, restore,
+};
 
 /// A body that no operation streams is read by the gate, under a limit of its
 /// own; what arrives here has none.
@@ -51,10 +53,7 @@ pub fn run() -> Result<()> {
     if let Some(token) = control.setup_token() {
         log.info("open the dashboard to set this gateway up; it asks for the setup token", &[("setup_token", &token)]);
     }
-    let unread = control.unread_variables();
-    if !unread.is_empty() {
-        log.warn("these variables are set and this gateway does not read them", &[("names", &unread.join(", "))]);
-    }
+    tell_unread(&control, &log);
     if let Some(to) = &control.env().copies.to {
         log.info("the audit trail is copied to another host", &[("to", &to.host), ("port", &to.port)]);
     }
@@ -105,7 +104,7 @@ fn places(control: &Control, management: SocketAddr, log: &Logger) -> Result<(Ar
 fn tended(app: App, control: &Arc<Control>, log: &Logger) -> App {
     let all = [
         tend, renew, reach, locate, guard, list, ask, shift, bar, filter, count, keep, find, consult, trace, file, copy, report,
-        inform, obey, replace, watch, follow,
+        inform, obey, replace, watch, follow, alert, export, share, talk, learn,
     ];
     all.into_iter().fold(app, |app, job| app.server(job(control, log.clone()))).server(look(control, log))
 }
@@ -122,6 +121,8 @@ fn is_free(addr: SocketAddr) -> Result<()> {
 
 /// Writes down what was found in the last second, and waits still.
 fn finish(control: &Control, log: &Logger) {
+    // Another gateway takes them while this one still writes.
+    control.leave_shared_addresses();
     if let Err(e) = control.tend_traces() {
         log.warn("the last traces could not be written down", &[("err", &e)]);
     }
@@ -131,6 +132,8 @@ fn finish(control: &Control, log: &Logger) {
     control.release_kernel();
     control.send_last_copies();
     control.send_last_events();
+    control.send_last_alerts();
+    control.send_last_spans();
     control.send_last_to_hub();
 }
 
@@ -140,8 +143,21 @@ fn record(control: &Control) -> Result<()> {
         return Ok(());
     }
     control.tend_ledgers();
+    control.tend_unusual(Instant::now());
     control.tend_threats()?;
     control.tend_throng(false)
+}
+
+/// Says which variables are set and do nothing: a limit that somebody
+/// believes in and that is not there is worse than none.
+fn tell_unread(control: &Control, log: &Logger) {
+    let (retired, unknown): (Vec<_>, Vec<_>) = control.unread_variables().into_iter().partition(|name| why(name).is_some());
+    for (name, why) in retired.into_iter().filter_map(|name| Some((name, why(name)?))) {
+        log.warn("this variable does nothing any more", &[("name", &name), ("why", &why)]);
+    }
+    if !unknown.is_empty() {
+        log.warn("these variables are set and this gateway does not read them", &[("names", &unknown.join(", "))]);
+    }
 }
 
 /// How often what is kept for a time is looked through.
@@ -386,6 +402,75 @@ fn copy(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("audit-copy", COPIED, work).logger(log)
+}
+
+/// Sends alerts to who wants to know at once.
+fn alert(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, post) = (control.clone(), Cell::new(Post::default()));
+    let work = async move |_: Ctx| {
+        let mut held = post.take();
+        control.send_alerts(&mut held).await;
+        post.set(held);
+        Ok(())
+    };
+    Job::new("alerts", COPIED, work).logger(log)
+}
+
+/// How often it is seen to who holds the addresses that gateways share.
+const SHARED: Duration = Duration::from_millis(200);
+
+/// Takes part in the election of who holds them. What it asks of the kernel
+/// is answered at once.
+fn share(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| {
+        control.tend_shared_addresses();
+        Ok(())
+    };
+    Job::new("shared-addresses", SHARED, work).logger(log)
+}
+
+/// How soon a change made at another gateway on the database is in force here.
+const LEARNED: Duration = Duration::from_secs(2);
+
+/// Learns of what is configured at other gateways.
+fn learn(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| {
+        if control.is_setup_required() {
+            return Ok(());
+        }
+        match control.run(Control::tend_objects).await {
+            // As with the blocks.
+            Err(e) if e.code == Code::UNAVAILABLE => Ok(()),
+            done => done,
+        }
+    };
+    Job::new("configuration", LEARNED, work).logger(log)
+}
+
+/// Tells other gateways of clients, and hears of theirs.
+fn talk(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, talking) = (control.clone(), Cell::new(Talking::default()));
+    let work = async move |_: Ctx| {
+        let mut held = talking.take();
+        control.gossip(&mut held).await;
+        talking.set(held);
+        Ok(())
+    };
+    Job::new("gossip", SHARED, work).logger(log)
+}
+
+/// Sends traces to a collector of them.
+fn export(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, way) = (control.clone(), Cell::new(SpanWay::default()));
+    let work = async move |_: Ctx| {
+        let mut held = way.take();
+        control.send_spans(&mut held).await;
+        way.set(held);
+        Ok(())
+    };
+    Job::new("trace-export", KEPT, work).logger(log)
 }
 
 /// Sends security events to their collector.

@@ -75,6 +75,8 @@ type Kept = HashMap<Key, Vec<(Wire, Instant)>>;
 pub struct Limits {
     /// The most connections kept for one backend, on each core.
     pub most: usize,
+    /// The most for all backends together, on each core, if there is a limit.
+    pub in_all: Option<usize>,
     /// How long one is kept without a request.
     pub idle: Duration,
     /// The most requests one backend works on at once, if there is a limit.
@@ -97,6 +99,15 @@ pub struct Upstream {
 
 fn other(why: impl Into<String>) -> io::Error {
     io::Error::other(why.into())
+}
+
+/// Closes the connection that has waited longest.
+fn forget_oldest(idle: &mut Kept) {
+    let since = |kept: &Vec<(Wire, Instant)>| kept.first().map(|(_, since)| *since);
+    let oldest = idle.values_mut().filter(|kept| !kept.is_empty()).min_by_key(|kept| since(kept));
+    if let Some(kept) = oldest {
+        drop(kept.remove(0));
+    }
 }
 
 impl Upstream {
@@ -138,10 +149,14 @@ impl Upstream {
     pub fn keep(&self, key: Key, mut wire: Wire) {
         wire.is_used = true;
         let mut idle = self.idle.borrow_mut();
-        let kept = idle.entry(key).or_default();
-        if kept.len() < self.limits.get().most {
-            kept.push((wire, Instant::now()));
+        let limits = self.limits.get();
+        if idle.get(&key).is_some_and(|kept| kept.len() >= limits.most) || limits.in_all == Some(0) {
+            return;
         }
+        if limits.in_all.is_some_and(|most| idle.values().map(Vec::len).sum::<usize>() >= most) {
+            forget_oldest(&mut idle);
+        }
+        idle.entry(key).or_default().push((wire, Instant::now()));
     }
 
     /// Closes what has waited too long, and forgets the names that led

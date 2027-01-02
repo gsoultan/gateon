@@ -231,6 +231,35 @@ fn an_opinion_counts_where_it_is_to() -> Result<()> {
 }
 
 #[test]
+fn a_firewall_that_says_nothing_of_it_asks_as_the_environment_says() -> Result<()> {
+    let cases: [(&[(&str, &str)], usize); 4] = [
+        (&[], 2),
+        (&[("advisory_sample_rate", "1")], 4),
+        // Only the attack at the end.
+        (&[("advisory_sample_rate", "0"), ("audit_only", "true")], 1),
+        (&[("advisory_review", "false")], 0),
+    ];
+    for (set, wanted) in cases {
+        with_worker(
+            |env| env.waf.advisor.usual = (true, Some(2)),
+            ("wall", "waf", set),
+            async |to, control, _| {
+                for n in 1..5 {
+                    ask(to, &format!("GET /r/{n}\nX-Forwarded-For: 11.0.0.{n}"), "").await?;
+                }
+                if wanted == 1 {
+                    ask(to, &attack(5), "").await?;
+                }
+                let is_there = comes(|| Ok(control.advice().waiting.1 == wanted)).await?;
+                assert!(is_there, "{set:?}: {} wait", control.advice().waiting.1);
+                Ok(())
+            },
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_worker_that_is_away_costs_the_samples_and_nothing_else() -> Result<()> {
     with_worker(
         |env| env.waf.advisor.most = Some(2),

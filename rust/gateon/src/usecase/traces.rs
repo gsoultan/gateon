@@ -127,7 +127,13 @@ fn look(
 
 /// What a list says of a trace.
 fn brief(trace: v1::Trace) -> v1::Trace {
-    v1::Trace { request_headers: <_>::default(), response_headers: <_>::default(), ..trace }
+    v1::Trace {
+        request_headers: <_>::default(),
+        response_headers: <_>::default(),
+        request_body: String::new(),
+        response_body: String::new(),
+        ..trace
+    }
 }
 
 fn of_mine<T>(read: Option<T>, what: &str) -> Result<T> {

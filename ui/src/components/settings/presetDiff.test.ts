@@ -27,7 +27,8 @@ describe("presetChanges", () => {
     const paths = presetChanges(config, withPreset(config, "development")).map((c) => c.path);
     expect(paths).not.toContain("log.accessLogRetentionDays");
     expect(paths).not.toContain("transport.maxIdleConns");
-    expect(paths).toContain("tls.enabled");
+    // Each entry point has its own switch.
+    expect(paths).not.toContain("tls.enabled");
     expect(paths).toContain("log.level");
   });
 });

@@ -12,6 +12,7 @@ use super::audit;
 use super::fingerprint::apart;
 use super::jot::{Notes, Reader};
 use super::redact;
+use super::sample::{Sample, told as told_body};
 
 /// The most that is kept of one text.
 const LONGEST: usize = 8 * 1024;
@@ -61,6 +62,8 @@ pub struct Traced<'a> {
     pub referer: &'a str,
     /// What it is known by.
     pub print: &'a str,
+    /// Its body and that of its answer, where somebody wants to see them.
+    pub bodies: Option<&'a [Sample; 2]>,
 }
 
 fn short(text: &str) -> &[u8] {
@@ -94,6 +97,10 @@ impl Traced<'_> {
         notes.text(answered);
         // How long they are is known when they are there.
         notes.framed(|notes| headers(notes, asked));
+        for body in self.bodies.unwrap_or(&<_>::default()) {
+            notes.number(body.size);
+            notes.text(&body.text);
+        }
     }
 }
 
@@ -124,6 +131,8 @@ pub fn read(notes: &mut Reader<'_>) -> Option<v1::Trace> {
     let (of, entry, method, path) = (text()?, text()?, text()?, text()?);
     let (host, target, agent, referer, print) = (text()?, text()?, text()?, text()?, text()?);
     let (answered, asked) = (notes.text()?, notes.text()?);
+    let mut body = || notes.number().zip(notes.text()).map(|(size, begins)| told_body(begins, size));
+    let (request_body, response_body) = (body()?, body()?);
     let (ja4, ja4h) = apart(&print);
     let path = redact::text(&path);
     Some(v1::Trace {
@@ -139,6 +148,8 @@ pub fn read(notes: &mut Reader<'_>) -> Option<v1::Trace> {
         method,
         referer: redact::text(&referer).into_owned(),
         request_uri: redact::text(&format!("{host}{target}")).into_owned(),
+        request_body,
+        response_body,
         request_headers: told(asked),
         response_headers: told(answered),
         ja4: ja4.to_owned(),
@@ -173,6 +184,7 @@ mod tests {
             agent: "curl",
             referer: "https://b.example/?code=s3cr3t",
             print: "ge11nn0100_494aa2c544e1",
+            bodies: None,
         };
         let (mut notes, mut answered) = (Notes::default(), Notes::default());
         headers(&mut answered, [("Set-Cookie", b"a=s3cr3t".as_slice()), ("Vary", b"a"), ("Vary", b"b")].into_iter());

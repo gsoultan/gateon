@@ -285,6 +285,10 @@ jobs:
       - name: The Rust gateway blocks in a real kernel
         run: make check-kernel
 
+      # Whether a network finds an address where it is now, only a network says.
+      - name: Two Rust gateways share an address
+        run: make check-shared-address
+
       - name: This build answers what is recorded
         run: make conformance
 

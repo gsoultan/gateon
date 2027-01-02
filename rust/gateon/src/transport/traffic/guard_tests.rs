@@ -4,13 +4,17 @@
 //! Requests that have to show something before they get through.
 
 use std::net::SocketAddr;
+use std::time::{Duration, Instant};
 
 use aws_lc_rs::hmac;
 use beerus::Result;
-use data_encoding::HEXLOWER;
+use data_encoding::{BASE64, HEXLOWER};
 
-use super::tests::{Set, ask, with};
+use super::tests::{Around, Set, ask, with, with_all};
+use crate::data::places::tests::paris_and_jakarta;
 use crate::domain::jwt::tests::signed;
+use crate::usecase::Control;
+use crate::usecase::settings_tests::note;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const HEAD: &str = r#"{"alg":"HS256"}"#;
@@ -160,6 +164,77 @@ fn what_cannot_be_shown_here_is_not_believed() -> Result<()> {
     })?;
     with(&[("some", "geoip", &[("allow_countries", "ID")])], async |to, _| {
         assert_eq!(say(to, "GET /r/a", "").await?, ("403".into(), "Forbidden\n".into()));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_token_that_is_used_in_two_cities_at_once_has_two_owners() -> Result<()> {
+    let set = |control: &Control| {
+        let dir = control.env().data_dir.join("geoip");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("GeoLite2-City.mmdb"), paris_and_jakarta())?;
+        let mut config = control.show_settings(true);
+        let of = config.security_advanced.get_or_insert_default().behavioral.get_or_insert_default();
+        (of.enabled, of.enable_impossible_travel) = (true, true);
+        control.save_settings(config, true, note())
+    };
+    let auth: Set<'_> = ("in", "auth", &[("type", "jwt"), ("secret", KEY)]);
+    with_all(set, &[auth], async |to, Around { control, .. }| {
+        let from = |claims: &str, ip: &str| {
+            let token = signed(KEY.as_bytes(), HEAD, claims);
+            format!("GET /r/a\nX-Forwarded-For: {ip}\nAuthorization: Bearer {token}")
+        };
+        let ann = r#"{"sub":"ann","exp":9999999999}"#;
+        // A program that signs in as itself may be in many places.
+        let program = r#"{"sub":"app","azp":"app","exp":9999999999}"#;
+        for (claims, ip, wanted) in [
+            (ann, "203.0.113.7", "200"),
+            (ann, "81.2.69.142", "403"),
+            (ann, "203.0.113.9", "200"),
+            (program, "203.0.113.7", "200"),
+            (program, "81.2.69.142", "200"),
+        ] {
+            assert_eq!(say(to, &from(claims, ip), "").await?.0, wanted, "{claims} {ip}");
+        }
+        control.tend_threats()?;
+        let found: Vec<_> = control.found_since(0).0.iter().map(|one| (one.kind.clone(), one.client.clone())).collect();
+        assert_eq!(found, [("impossible_travel".to_owned(), "81.2.69.142".to_owned())]);
+        Ok(())
+    })
+}
+
+#[test]
+fn what_gets_a_client_nowhere_is_counted_as_what_it_is() -> Result<()> {
+    let set = |control: &Control| {
+        let mut config = control.show_settings(true);
+        let of = config.anomaly_detection.get_or_insert_default();
+        (of.enabled, of.enable_brute_force_detection, of.security_threat_threshold) = (true, true, 20.0);
+        control.save_settings(config, true, note())
+    };
+    let auth: Set<'_> = ("in", "auth", &[("type", "basic"), ("users", "a:b")]);
+    with_all(set, &[auth], async |to, Around { control, traffic, .. }| {
+        let start = Instant::now();
+        control.tend_unusual(start);
+        for n in 0..25 {
+            let guess = BASE64.encode(format!("a:{n}").as_bytes());
+            for head in [
+                format!("GET /r/a\nX-Forwarded-For: 203.0.113.7\nAuthorization: Basic {guess}"),
+                // A browser that was not asked yet, and somebody who looks for
+                // what is not there.
+                "GET /r/a\nX-Forwarded-For: 203.0.113.8".to_owned(),
+                format!("GET /backup/{n}.zip\nX-Forwarded-For: 203.0.113.9"),
+            ] {
+                ask(to, &head, "").await?;
+            }
+        }
+        traffic.sweep();
+        control.tend_unusual(start + Duration::from_secs(60));
+        control.tend_threats()?;
+        let mut found: Vec<_> = control.found_since(0).0.iter().map(|one| (one.client.clone(), one.kind.clone())).collect();
+        found.sort();
+        let of = |client: &str, kind: &str| (client.to_owned(), kind.to_owned());
+        assert_eq!(found, [of("203.0.113.7", "brute_force_attempt"), of("203.0.113.9", "security_scan")]);
         Ok(())
     })
 }

@@ -214,7 +214,9 @@ fn the_trail_tells_when_it_is_turned_off_or_moved() -> Result<()> {
     let refused = kept(&control, |a| a.database_url = "postgres://nobody@127.0.0.1:1/none".into());
     assert!(refused.is_err_and(|e| e.code == Code::INVALID && e.message.contains("127.0.0.1:1")));
     kept(&control, |a| a.database_url = String::new())?;
-    assert_eq!(told(&control)?.len(), count + 1);
+    // A change of the trail has a line of its own next to that of the save.
+    let all = told(&control)?;
+    assert_eq!(all.len(), count + 2, "{all:#?}");
     assert!(verified(&control)?.intact);
     Ok(())
 }

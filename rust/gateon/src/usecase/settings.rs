@@ -14,10 +14,20 @@ use super::store::server;
 use super::trail::Note;
 use crate::config::Management;
 use crate::domain::fail::invalid;
-use crate::domain::{boundary, policy, secret, settings};
+use crate::domain::{alert, boundary, policy, secret, settings};
 
 fn session_key(config: &v1::GlobalConfig) -> &str {
     config.auth.as_ref().map_or("", |a| &a.paseto_secret)
+}
+
+/// What changed of what watches over the gateway, each with its name in the
+/// trail.
+fn protection(stored: &v1::GlobalConfig, now: &v1::GlobalConfig) -> Vec<(&'static str, String)> {
+    let trail = (stored.audit != now.audit).then(|| format!("Changed the audit settings{}", of_trail(stored, now)));
+    let waf = alert::firewall(&stored.waf.clone().unwrap_or_default(), &now.waf.clone().unwrap_or_default());
+    let alerts = alert::alerting(&stored.alerting.clone().unwrap_or_default(), &now.alerting.clone().unwrap_or_default());
+    let all = [("audit_config", trail), ("waf_config", waf), ("alerting_config", alerts)];
+    all.into_iter().filter_map(|(name, change)| Some((name, change?))).collect()
 }
 
 /// What changed between the two, without the values: some are secret.
@@ -26,7 +36,12 @@ fn changes(stored: &v1::GlobalConfig, now: &v1::GlobalConfig) -> String {
     if sections.is_empty() {
         return "Saved the settings, with nothing changed".into();
     }
-    let mut text = format!("Changed the settings: {}", sections.join(", "));
+    format!("Changed the settings: {}{}", sections.join(", "), of_trail(stored, now))
+}
+
+/// What changed of the trail.
+fn of_trail(stored: &v1::GlobalConfig, now: &v1::GlobalConfig) -> String {
+    let mut text = String::new();
     let (was, is) = (stored.audit.clone().unwrap_or_default(), now.audit.clone().unwrap_or_default());
     let days = |a: &v1::AuditConfig| a.retention_days;
     for (what, was, is) in [
@@ -68,7 +83,15 @@ impl Control {
         // Turning the trail off, or moving it, is the last thing it tells
         // where it was.
         let was_kept = stored.audit.as_ref().is_none_or(|a| a.enabled);
-        self.note_under(if was_kept { &stored } else { &now }, note);
+        let under = if was_kept { &stored } else { &now };
+        for (resource, details) in protection(&stored, &now) {
+            // Who was told until now is: switching that off, or having it go
+            // elsewhere, is the last thing they hear.
+            let note = Note { action: "update", resource, details, ..note.clone() };
+            self.alarm(&stored, &note);
+            self.note_under(under, note);
+        }
+        self.note_under(under, note);
         Ok(())
     }
 
@@ -84,6 +107,25 @@ impl Control {
         self.settle(update, is_admin, note)
     }
 
+    /// Checks them with what this host has.
+    fn check_settings(&self, stored: &v1::GlobalConfig, proposed: &v1::GlobalConfig) -> Result<()> {
+        let is_geoip = |config: &v1::GeoIPConfig| self.geoip(Some(config)).is_some();
+        let is_located =
+            |config: &v1::GeoIPConfig| self.geoip(Some(config)).is_some_and(|(_, found)| found.kind.contains("City"));
+        let env = &self.env.traces.spans;
+        let spans = if env.headers.is_empty() { env.to.as_ref().map(|_| false) } else { Some(true) };
+        let (interface, priority) = &self.env.start.own_part;
+        let own_part = (interface.as_deref(), *priority);
+        let host = settings::Host {
+            clamav_images: &self.env.clamav_images,
+            is_geoip: &is_geoip,
+            is_located: &is_located,
+            spans,
+            own_part,
+        };
+        settings::check(stored, proposed, &host)
+    }
+
     fn replace_settings(&self, stored: &v1::GlobalConfig, update: v1::GlobalConfig, is_admin: bool) -> Result<()> {
         let mut received = self.globals.receive(update, is_admin)?;
         let proposed = &mut received.config;
@@ -92,8 +134,7 @@ impl Control {
         if !is_admin {
             settings::authorize(stored, proposed)?;
         }
-        let is_geoip = |config: &v1::GeoIPConfig| self.geoip(Some(config)).is_some();
-        settings::check(stored, proposed, &settings::Host { clamav_images: &self.env.clamav_images, is_geoip: &is_geoip })?;
+        self.check_settings(stored, proposed)?;
         if proposed.management != stored.management {
             // The next start would fail over it.
             Management::of(&self.env, proposed.management.as_ref())?;

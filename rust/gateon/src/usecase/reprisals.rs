@@ -104,7 +104,31 @@ impl Control {
     /// network is rarely a client: it is a proxy that does not say for whom it
     /// asks, and would be everybody.
     fn may_be_turned_away(&self, ip: IpAddr) -> bool {
-        self.env.threats.acts && !is_inside(ip) && self.why_never_blocked(ip).is_none()
+        self.env.threats.acts && self.is_somebody(ip)
+    }
+
+    fn is_somebody(&self, ip: IpAddr) -> bool {
+        !is_inside(ip) && self.why_never_blocked(ip).is_none()
+    }
+
+    /// Has `ip` turned away for a while because the operator wrote that it
+    /// shall be, whether or not the gateway does so by itself.
+    pub(super) fn turn_away_for(&self, ip: IpAddr, reason: &str) {
+        if self.is_somebody(ip) {
+            let source = Source::Address(client(ip));
+            self.found.reprisals.want(Wanted { source, category: "playbook".into(), reason: reason.to_owned() });
+        }
+    }
+
+    /// Has `ip` turned away for what it did in many requests. Returns whether
+    /// it may be.
+    pub(super) fn turn_away_guesser(&self, ip: IpAddr, category: &str, reason: &str) -> bool {
+        let may = self.may_be_turned_away(ip);
+        if may {
+            let source = Source::Address(client(ip));
+            self.found.reprisals.want(Wanted { source, category: category.to_owned(), reason: reason.to_owned() });
+        }
+        may
     }
 
     /// `count` attacks of a client, the last of them at `at`.

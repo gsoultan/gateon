@@ -66,7 +66,7 @@ describe("administrator-only global settings", () => {
   test("authentication and audit are read-only for an operator", () => {
     const auth = as("operator", <AuthSection auth={{ enabled: true }} onChange={() => undefined} disabled={false} />);
     expect(auth).toContain(reason);
-    expect(switchTag(auth, "Enable Role-Based Access Control")).toContain("disabled");
+    expect(inputTag(auth, "PASETO Symmetric Key")).toContain("disabled");
 
     const audit = as("operator", <AuditSettingsCard config={{ audit: { enabled: true, signEntries: false } }} onChange={() => undefined} />);
     expect(audit).toContain(reason);

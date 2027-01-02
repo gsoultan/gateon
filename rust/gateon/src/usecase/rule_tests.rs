@@ -7,6 +7,7 @@ use beerus::{Code, Result};
 use gateon_proto::v1;
 
 use super::first_run_tests::{KEY, env};
+use super::object_tests::{route, service};
 use super::{Control, Wanted};
 use crate::data::Place;
 use crate::scratch;
@@ -109,4 +110,50 @@ fn what_runs_is_what_the_settings_come_to() -> Result<()> {
     let routes: Vec<_> = routes.iter().map(|r| (r.name.as_str(), r.switches.is_audit_only, r.switches.is_on("sqli"))).collect();
     assert_eq!(routes, [("waf", true, false)]);
     Ok(())
+}
+
+/// Both are on one database, each with its own settings and memory.
+#[test]
+fn what_one_gateway_changes_is_in_force_at_the_other() -> Result<()> {
+    on_each_database(|one| {
+        let home = one.env().files.global.with_file_name("other");
+        std::fs::create_dir_all(&home)?;
+        let text = std::fs::read_to_string(&one.env().files.global)?;
+        let place = one.env().data_dir.join("rules.db");
+        std::fs::write(home.join("global.json"), text.replace("rules.db", &place.display().to_string()))?;
+        let other = Control::open(env(&home)?)?;
+        let routes = |control: &Control| control.objects.all::<v1::Route>().keys().cloned().collect::<Vec<_>>();
+
+        one.save_object(service("s", "http://127.0.0.1:9"), true)?;
+        one.save_object(route("a", "s", &[]), true)?;
+        assert!(routes(&other).is_empty());
+        other.tend_objects()?;
+        assert_eq!(routes(&other), ["a"]);
+
+        // What is known already is not read again.
+        let (before, plan) = (other.objects.changes(), other.plan());
+        other.tend_objects()?;
+        other.save_object(route("b", "s", &[]), true)?;
+        assert_eq!(other.objects.changes(), before + 1);
+        other.tend_objects()?;
+        assert!(other.objects.changes() == before + 1 && !other.is_current(&plan));
+
+        // One that changes something itself still learns of what it missed.
+        one.save_object(route("c", "s", &[]), true)?;
+        assert_eq!(routes(one), ["a", "c"]);
+        one.tend_objects()?;
+        assert_eq!(routes(one), ["a", "b", "c"]);
+
+        // A rule is no object, and the traffic is served by it all the same.
+        other.tend_objects()?;
+        let plan = other.plan();
+        one.add_waf_rule(Some(&rule("10000000", "Evil")))?;
+        assert!(other.is_current(&plan));
+        other.tend_objects()?;
+        assert!(!other.is_current(&plan));
+        one.delete_object::<v1::Route>("a")?;
+        other.tend_objects()?;
+        assert_eq!(routes(&other), ["b", "c"]);
+        Ok(())
+    })
 }

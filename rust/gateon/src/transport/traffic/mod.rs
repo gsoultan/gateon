@@ -38,7 +38,7 @@ use crate::domain::secret;
 use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::domain::{forward, onward, target};
 use crate::usecase::{
-    Busy, Control, Door, Forwarder, Gone, Incoming, Listener, Over, Plan, Pool, Sink, Store, Taken, Trouble, Way,
+    Bounds, Busy, Control, Door, Forwarder, Gone, Incoming, Listener, Over, Plan, Pool, Sink, Store, Taken, Trouble, Way,
 };
 
 mod asking;
@@ -67,6 +67,8 @@ mod guard_tests;
 mod guards;
 #[cfg(test)]
 mod host_tests;
+#[cfg(test)]
+mod identity_tests;
 mod keep;
 #[cfg(test)]
 mod ledger_tests;
@@ -96,6 +98,8 @@ mod slow_tests;
 mod socket_tests;
 #[cfg(test)]
 mod store_tests;
+#[cfg(test)]
+mod stream_tests;
 mod tab;
 #[cfg(test)]
 mod tab_tests;
@@ -293,6 +297,7 @@ pub fn limits(control: &Control) -> Limits {
         patience,
         // The setting is for the gateway, and each core has its share.
         most: set(transport.max_idle_conns_per_host).map_or(MOST_KEPT, |all| all.div_ceil(workers)),
+        in_all: set(transport.max_idle_conns).map(|all| all.div_ceil(workers)),
         idle: set(transport.idle_conn_timeout_seconds).map_or(KEPT_FOR, |s| Duration::from_secs(s as u64)),
         may_be_link_local: control.env().link_local_targets,
     }
@@ -539,9 +544,9 @@ impl<S: Service> Entrance<S> {
     async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
         let plan = self.traffic.plan();
         let entry = plan.entry(&self.door.id);
-        let counted = Counted::new(req, entry, &self.traffic.crowd);
+        let mut counted = Counted::new(req, entry, &self.traffic.crowd);
+        self.traffic.may_trace(&plan, &mut counted.tab);
         let (tab, id) = (&counted.tab, Id::of(req, || self.traffic.name()));
-        self.traffic.may_trace(&plan, tab);
         let diary = Diary::new(&self.traffic, (req, id), tab, entry);
         let outlet = |mut after: Vec<_>| {
             after.extend(self.advert(req));
@@ -572,9 +577,10 @@ impl<S: Service> Entrance<S> {
         };
         let mut draft = Draft::new(req, path, &self.traffic.control);
         (draft.is_secure, draft.id) = (is_secure, id);
+        draft.claim(way.pool.as_deref());
         counted.from(draft.client);
-        let most = self.traffic.control.env().traffic.most_body;
-        let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, most, self.door.reading));
+        let body = Incoming::new(body, self.traffic.control.env().traffic.most_body, self.door.reading).kept_in(&tab.samples);
+        let mut passage = Passage::new((&self.traffic, tab), req, draft, body);
         passage.bait(&plan);
         tab.reach(Stop::Entered);
         if let Err(said) = passage.enter(&way.chain).await {
@@ -583,7 +589,7 @@ impl<S: Service> Entrance<S> {
         }
         let answering = entry.map_or(KEPT_FOR, |entry| entry.answering);
         let outlet = outlet(std::mem::take(&mut passage.after));
-        self.answer(&mut passage, way.pool.as_deref(), answering, (&way.id, outlet)).await;
+        self.answer(&mut passage, way.pool.as_deref(), Bounds { answering, streams: way.streams }, (&way.id, outlet)).await;
         self.note(&passage, &way.id);
     }
 
@@ -592,7 +598,7 @@ impl<S: Service> Entrance<S> {
         &self,
         passage: &mut Passage<'_>,
         pool: Option<&Pool>,
-        answering: Duration,
+        bounds: Bounds,
         (route, mut outlet): (&str, Outlet<'_>),
     ) {
         // Only who gets through learns that.
@@ -625,26 +631,20 @@ impl<S: Service> Entrance<S> {
             passage.draft.set("Accept-Encoding", if has_gzip { Change::Set("gzip".to_owned()) } else { Change::Remove });
         }
         match passage.repeats().await {
-            Ok(attempts) => self.pass(pool, passage, (answering, attempts), (route, outlet)).await,
+            Ok(attempts) => self.pass(pool, passage, (bounds, attempts), (route, outlet)).await,
             Err(said) => outlet.without_service().say(said).await,
         }
     }
 
-    async fn pass(
-        &self,
-        pool: &Pool,
-        passage: &mut Passage<'_>,
-        limits: (Duration, u32),
-        (route, mut outlet): (&str, Outlet<'_>),
-    ) {
-        let (answering, mut left) = limits;
+    async fn pass(&self, pool: &Pool, passage: &mut Passage<'_>, limits: (Bounds, u32), (route, mut outlet): (&str, Outlet<'_>)) {
+        let (bounds, mut left) = limits;
         let mut screen = Screen::new(std::mem::take(&mut passage.eyes));
         passage.tab.is_forwarded.set(true);
         passage.tab.reach(Stop::Passed);
         let Passage { draft, body, told, ears, req, is_answered, tab, .. } = passage;
         let ears = (!ears.is_empty()).then(|| Ears::new(&self.traffic, req, draft, ears, route));
         let listener = ears.as_ref().map(|ears| -> &dyn Listener { ears });
-        let passing = draft.passing(answering, listener);
+        let passing = draft.passing(pool, bounds, listener);
         let mut wait = AGAIN;
         let trouble = loop {
             left -= 1;
@@ -715,7 +715,7 @@ async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_
     tab.cause.set(Some(match trouble {
         _ if refusal.is_some() => Cause::Leak,
         Trouble::NoBackend | Trouble::Lost(_) | Trouble::Unreached => Cause::Down,
-        Trouble::Silent => Cause::Silent,
+        Trouble::Silent | Trouble::Late => Cause::Silent,
         Trouble::Full => Cause::Full,
         Trouble::Ended(_) => Cause::Socket,
         Trouble::TooLarge => Cause::Large,
@@ -739,7 +739,7 @@ async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_
         Trouble::NoBackend => Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND),
         Trouble::Full => Said::text(StatusCode::SERVICE_UNAVAILABLE, BUSY).with("Retry-After", "1"),
         Trouble::Lost(_) | Trouble::Unreached => Said::nothing(StatusCode::BAD_GATEWAY),
-        Trouble::Silent | Trouble::Ended(_) => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
+        Trouble::Silent | Trouble::Late | Trouble::Ended(_) => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
         Trouble::TooLarge | Trouble::Slow | Trouble::Garbled | Trouble::Left => chain::no_body(trouble, draft),
     };
     outlet.say(said).await;

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use beerus::{Code, Error, Result};
+use beerus::{Code, Error, Level, Result};
 use gateon_proto::{json, v1};
 use kinetio_http::protobuf::Message;
 
@@ -20,7 +20,7 @@ use super::files::Files;
 use super::guard;
 use super::store::server;
 use crate::config::{Env, Management};
-use crate::data::Records;
+use crate::data::{Marked, Records};
 use crate::domain::policy::Host;
 use crate::domain::{entrypoint, fail, objects, secret, service};
 
@@ -72,6 +72,8 @@ pub struct Objects {
     changing: Mutex<()>,
     /// How often any of them has changed.
     changes: AtomicU64,
+    /// The database's mark of the last change that is in memory.
+    version: Mutex<Option<String>>,
 }
 
 /// What an object is saved into.
@@ -260,11 +262,14 @@ impl Objects {
     fn fill(&self, records: Option<&Records>, env: &Env) -> Result<Vec<String>> {
         let _one_at_a_time = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut told = Vec::new();
+        // Read before the objects, it is never newer than they are.
+        let version = records.map(Records::version).transpose()?.flatten();
         self.fill_kind::<v1::Route>(records, env, &mut told)?;
         self.fill_kind::<v1::Service>(records, env, &mut told)?;
         self.fill_kind::<v1::EntryPoint>(records, env, &mut told)?;
         self.fill_kind::<v1::Middleware>(records, env, &mut told)?;
         self.fill_kind::<v1::TLSOption>(records, env, &mut told)?;
+        *self.version.lock().unwrap_or_else(PoisonError::into_inner) = version;
         Ok(told)
     }
 
@@ -277,6 +282,15 @@ impl Objects {
         *T::shelf(self).write().unwrap_or_else(PoisonError::into_inner) = Arc::new(shelf);
         self.touch();
         Ok(())
+    }
+
+    /// This gateway has changed something. What others have changed before
+    /// that, and is not in memory yet, is read all the same.
+    fn marked(&self, (before, now): Marked) {
+        let mut version = self.version.lock().unwrap_or_else(PoisonError::into_inner);
+        if *version == before {
+            *version = Some(now);
+        }
     }
 
     /// The objects of a kind.
@@ -302,6 +316,7 @@ impl Objects {
             tls_options: same(self),
             changing: Mutex::default(),
             changes: AtomicU64::default(),
+            version: Mutex::default(),
         }
     }
 
@@ -329,6 +344,33 @@ impl Objects {
 }
 
 impl Control {
+    /// Something in the database has changed that is no object, and traffic
+    /// is served by: here at once, and elsewhere once it is seen there.
+    ///
+    /// # Errors
+    /// When the others cannot be told.
+    pub(super) fn has_changed(&self) -> Result<()> {
+        self.objects.touch();
+        self.objects.marked(self.records()?.mark()?);
+        Ok(())
+    }
+
+    /// Reads the objects when another gateway on the database has changed
+    /// something.
+    ///
+    /// # Errors
+    /// When the database cannot be read.
+    pub fn tend_objects(&self) -> Result<()> {
+        let records = self.records()?;
+        let version = records.version()?;
+        if *self.objects.version.lock().unwrap_or_else(PoisonError::into_inner) == version {
+            return Ok(());
+        }
+        self.log(Level::Info, "another gateway has changed the configuration, which is read again", &[]);
+        self.objects.load(&records, &self.env)?;
+        Ok(())
+    }
+
     /// The objects of a kind that hold `search` and pass `filter`, by id,
     /// and how many there are on all pages.
     pub fn objects<T: Kept>(&self, page: i32, size: i32, search: &str, filter: impl Fn(&T) -> bool) -> (Vec<T>, i32) {
@@ -387,7 +429,7 @@ impl Control {
 
     fn keep<T: Kept>(&self, item: T, is_admin: bool) -> Result<T> {
         let item = self.judged(&self.objects, item, is_admin)?;
-        self.records()?.put(T::KIND, item.id(), &written(&item)?)?;
+        self.objects.marked(self.records()?.put(T::KIND, item.id(), &written(&item)?)?);
         self.objects.hold(item.clone());
         Ok(item)
     }
@@ -453,7 +495,7 @@ impl Control {
         let _one_at_a_time = self.objects.changing.lock().unwrap_or_else(PoisonError::into_inner);
         let routes = T::left_behind(&self.objects, id);
         let bodies = routes.iter().map(|route| Ok((route.id.clone(), written(route)?))).collect::<Result<Vec<_>>>()?;
-        self.records()?.delete(T::KIND, id, v1::Route::KIND, &bodies)?;
+        self.objects.marked(self.records()?.delete(T::KIND, id, v1::Route::KIND, &bodies)?.1);
         self.objects.change::<v1::Route>(|shelf| shelf.extend(routes.into_iter().map(|r| (r.id.clone(), Arc::new(r)))));
         self.objects.change::<T>(|shelf| drop(shelf.remove(id)));
         Ok(())

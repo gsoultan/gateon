@@ -138,7 +138,6 @@ function useClamavLifecycle() {
 // reset every retention period, the trace archive settings and the
 // transport timeouts it never mentioned to their defaults.
 export function withPreset(config: GlobalConfig, preset: SettingsPreset): GlobalConfig {
-  const tls = config.tls || { enabled: false };
   const redis = config.redis || { enabled: false };
   const otel = config.otel || { enabled: false };
   const base = { ...config };
@@ -147,7 +146,6 @@ export function withPreset(config: GlobalConfig, preset: SettingsPreset): Global
     return {
       ...base,
       log: { ...log, level: "debug", development: true, format: "text", pathStatsRetentionDays: 7 },
-      tls: { ...tls, enabled: false },
       redis: { ...redis, enabled: false },
       otel: { ...otel, enabled: false },
     };
@@ -156,7 +154,6 @@ export function withPreset(config: GlobalConfig, preset: SettingsPreset): Global
     return {
       ...base,
       log: { ...log, level: "info", development: false, format: "json", pathStatsRetentionDays: 30 },
-      tls: { ...tls, enabled: true },
       redis: { ...redis, enabled: true },
       otel: { ...otel, enabled: true },
     };
@@ -164,7 +161,6 @@ export function withPreset(config: GlobalConfig, preset: SettingsPreset): Global
   return {
     ...base,
     log: { ...log, level: "warn", development: false, format: "json", pathStatsRetentionDays: 7 },
-    tls: tls,
     redis: redis,
     otel: otel,
     transport: {

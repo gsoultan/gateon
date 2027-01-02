@@ -83,6 +83,13 @@ impl Read {
         self.micros += other.micros;
     }
 
+    /// What came after `before`.
+    pub fn since(mut self, before: &Self) -> Self {
+        self.within.iter_mut().zip(before.within).for_each(|(all, less)| *all = all.saturating_sub(less));
+        self.micros = self.micros.saturating_sub(before.micros);
+        self
+    }
+
     /// How long one took, in milliseconds.
     pub fn average(&self) -> f64 {
         if self.count() == 0 { 0.0 } else { self.micros as f64 / 1_000.0 / self.count() as f64 }

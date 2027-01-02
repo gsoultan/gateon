@@ -111,11 +111,13 @@ async fn verify(at: At, request: v1::Verify2FARequest) -> Result<v1::Verify2FARe
         session => session.is_some(),
     };
     let note = at.says("login", "auth", "Signed in with a second factor".into());
+    let from = at.caller.ip;
     let work = move |c: &Control| {
         let checked = c.accounts()?.verify(&request.challenge, &request.id, &request.code);
+        let checked = checked.and_then(|signed_in| c.let_in(&signed_in.1.id, from).map(|()| signed_in));
         match &checked {
             Ok((_, user)) => c.note(Note { who: user.username.clone(), ..note }),
-            Err(e) if is_refusal(e) => {
+            Err(e) if is_refusal(e) || e.code == Code::FORBIDDEN => {
                 let details = format!("The second factor of user {} was refused: {}", request.id, e.message);
                 c.note_refusal(Note { action: "2fa_failed", details, ..note });
             }

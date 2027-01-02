@@ -389,6 +389,14 @@ pub mod tests {
         [tree, vec![0; 16], said, described_as("GeoLite2-City", record_size, 4)].concat()
     }
 
+    /// The lower half of all addresses is in Paris, the upper one in Jakarta.
+    pub fn paris_and_jakarta() -> Vec<u8> {
+        let at = |latitude, longitude| map(&[("location", map(&[("latitude", real(latitude)), ("longitude", real(longitude))]))]);
+        let (paris, jakarta) = (at(48.9, 2.4), at(-6.2, 106.8));
+        let tree = [17_u32, 17 + u32::try_from(paris.len()).unwrap_or(0)].map(u32::to_be_bytes).concat();
+        [tree, vec![0; 16], paris, jakarta, described_as("GeoLite2-City", 32, 4)].concat()
+    }
+
     #[test]
     fn an_address_is_found_where_the_database_has_it() -> beerus::Result<()> {
         let dir = scratch::Dir::new()?;

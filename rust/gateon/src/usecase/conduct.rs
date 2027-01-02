@@ -19,6 +19,7 @@ use gateon_proto::v1;
 use super::control::Control;
 use super::link::Who;
 use crate::domain::audit;
+use crate::domain::gossip::Deed;
 use crate::domain::secret::random;
 
 /// How many parts the table has, so that cores rarely wait for each other.
@@ -57,6 +58,10 @@ pub enum Fault {
     Advice,
     /// What was found about it belongs together.
     Incident,
+    /// It tries credentials that are not right.
+    Unusual,
+    /// It did something at another gateway.
+    Elsewhere,
 }
 
 impl Fault {
@@ -71,6 +76,8 @@ impl Fault {
             Self::Opinion => "reported by others",
             Self::Advice => "advisory finding",
             Self::Incident => "incident",
+            Self::Unusual => "unusual behaviour",
+            Self::Elsewhere => "reported by another gateway",
         }
     }
 }
@@ -129,12 +136,14 @@ pub(super) struct Conduct {
     /// How many are known: as long as nobody is, nobody is looked for.
     known: AtomicUsize,
     parts: [Mutex<HashMap<Who, Record>>; PARTS],
+    /// What other gateways are told of them.
+    pub(super) gossip: super::gossip::Gossip,
 }
 
 impl Default for Conduct {
     fn default() -> Self {
         let parts = std::array::from_fn(|_| Mutex::default());
-        Self { secret: OnceLock::new(), start: Instant::now(), known: AtomicUsize::new(0), parts }
+        Self { secret: OnceLock::new(), start: Instant::now(), known: AtomicUsize::new(0), parts, gossip: <_>::default() }
     }
 }
 
@@ -151,7 +160,19 @@ impl Conduct {
         self.parts.get(who.part(PARTS))?.lock().unwrap_or_else(PoisonError::into_inner).get(&who).copied()
     }
 
+    /// Somebody did something, and other gateways learn of it.
     fn change<T>(&self, who: Who, now: u64, how: impl FnOnce(&mut Record) -> T) -> Option<T> {
+        let changed = self.record(who, now, |record| {
+            record.faults = record.faults.saturating_add(1);
+            record.at = now;
+            how(record)
+        });
+        self.gossip.note(who, false);
+        changed
+    }
+
+    /// Changes what is known of somebody, as it is now.
+    fn record<T>(&self, who: Who, now: u64, how: impl FnOnce(&mut Record) -> T) -> Option<T> {
         let mut part = self.parts.get(who.part(PARTS))?.lock().unwrap_or_else(PoisonError::into_inner);
         if part.len() >= MOST && !part.contains_key(&who) {
             let before = part.len();
@@ -166,8 +187,6 @@ impl Conduct {
             (record.faults, record.traps, record.last) = (0, 0, [None; 3]);
         }
         record.threat = record.threat_at(now);
-        record.faults = record.faults.saturating_add(1);
-        record.at = now;
         Some(how(record))
     }
 
@@ -204,6 +223,45 @@ impl Conduct {
             all.truncate(most);
         }
         all
+    }
+
+    /// What other gateways are told of somebody.
+    pub(super) fn deed(&self, who: Who, is_forgiven: bool) -> Deed {
+        let (now, record) = (self.now(), self.of(who).filter(|_| !is_forgiven).unwrap_or_default());
+        let few = |n: u32| u16::try_from(n).unwrap_or(u16::MAX);
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "it is from 0 to 100")]
+        let threat = record.threat_at(now).round() as u8;
+        let rest = u32::try_from(record.until.saturating_sub(now)).unwrap_or(u32::MAX);
+        Deed { client: who.ip(), is_forgiven, threat, rest, faults: few(record.faults), traps: few(record.traps) }
+    }
+
+    /// Learns what another gateway knows of somebody. What is worse counts;
+    /// so it does not matter how often it is told.
+    pub(super) fn learn(&self, deed: &Deed) {
+        let (who, now) = (Who::address(deed.client), self.now());
+        if deed.is_forgiven {
+            self.gossip.settle(who);
+            self.release(who);
+            return;
+        }
+        if self.gossip.is_settled(who) {
+            return;
+        }
+        self.record(who, now, |record| {
+            let (threat, until) = (f64::from(deed.threat), now + u64::from(deed.rest).min(FORGIVEN));
+            if threat <= record.threat.ceil() && (deed.rest == 0 || until <= record.until) {
+                return;
+            }
+            (record.threat, record.until) = (record.threat.max(threat), record.until.max(until * u64::from(deed.rest > 0)));
+            (record.faults, record.traps) = (record.faults.max(deed.faults.into()), record.traps.max(deed.traps.into()));
+            record.at = now;
+            record.remember(Fault::Elsewhere);
+        });
+    }
+
+    /// Has others told of the greatest threats: one of them is new.
+    pub(super) fn tell_all(&self) {
+        self.worst(LISTED.1, self.now()).into_iter().for_each(|(who, _)| self.gossip.note(who, false));
     }
 
     fn release(&self, who: Who) -> bool {
@@ -292,6 +350,7 @@ impl Control {
 
     /// Lets somebody back in, with nothing held against them.
     pub(super) fn forgive(&self, ip: IpAddr) -> bool {
+        self.conduct.gossip.note(Who::address(ip), true);
         self.conduct.release(Who::address(ip))
     }
 }
