@@ -5,9 +5,10 @@
 
 use std::net::{SocketAddr, TcpListener, UdpSocket};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
-use beerus::{Ctx, Logger, Result, Server};
+use beerus::{Ctx, Error, Logger, Result, Server};
 use gateon_proto::v1::entry_point::Protocol;
 use gateon_proto::v1::{self, EntryPoint};
 use kinetio::time::sleep;
@@ -22,11 +23,20 @@ use crate::usecase::certificate_tests::made;
 use crate::usecase::object_tests::entrypoint;
 
 /// A port where nobody is, neither over TCP nor over UDP.
+///
+/// It is below those the system picks from when it is asked for any port, which
+/// every other test does: one of those could be theirs by the time it is used.
 fn free() -> Result<SocketAddr> {
-    let tcp = TcpListener::bind("127.0.0.1:0")?;
-    let at = tcp.local_addr()?;
-    UdpSocket::bind(at)?;
-    Ok(at)
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = 20_000 + u16::try_from(std::process::id() % 10_000).map_err(Error::internal)?;
+    for _ in 0..1_000 {
+        let port = first + NEXT.fetch_add(1, Ordering::Relaxed);
+        let everywhere = SocketAddr::from(([0, 0, 0, 0], port));
+        if TcpListener::bind(everywhere).is_ok() && UdpSocket::bind(everywhere).is_ok() {
+            return Ok(SocketAddr::from(([127, 0, 0, 1], port)));
+        }
+    }
+    Err(invalid("no port is free"))
 }
 
 /// Saves an entrypoint at `at`, and answers it as a place to listen at.
@@ -65,8 +75,8 @@ fn is_told(head: &str, at: SocketAddr) -> bool {
 
 /// The gateway at another address.
 fn elsewhere(safe: &Safe, at: SocketAddr) -> Result<Safe> {
-    let by = rcgen::Issuer::from_ca_cert_pem(&safe.root, rcgen::KeyPair::generate().map_err(beerus::Error::internal)?);
-    Ok(Safe { at, by: by.map_err(beerus::Error::internal)?, root: safe.root.clone() })
+    let by = rcgen::Issuer::from_ca_cert_pem(&safe.root, rcgen::KeyPair::generate().map_err(Error::internal)?);
+    Ok(Safe { at, by: by.map_err(Error::internal)?, root: safe.root.clone() })
 }
 
 #[test]
