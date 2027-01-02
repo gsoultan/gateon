@@ -237,7 +237,14 @@ mod tests {
             says("")?;
             copy_aside(&db, &place, &copy, &path)?;
             let told = fs::read_to_string(&copy)?;
-            assert!(told.contains("127.0.0.1 --format=custom") && told.contains("--schema=\"gateon_"), "{told}");
+            // The server has another name on another machine.
+            let Place::Postgres(url) = &place else { continue };
+            let settings = server(url).unwrap_or_default();
+            let host = settings.first().map(|(_, host)| host.as_str()).unwrap_or_default();
+            assert!(
+                !host.is_empty() && told.starts_with(&format!("{host} --format=custom")) && told.contains("--schema=\"gateon_"),
+                "{told}"
+            );
         }
         Ok(())
     }
