@@ -32,6 +32,20 @@ export interface WardeonStats {
   failures: number;
 }
 
+/** How the hub blocks addresses here (ADR 0117). */
+export interface WardeonBlockingStatus {
+  enabled: boolean;
+  /** Addresses it has blocked here now, as of the last look. */
+  standing: number;
+  /** Counted since the gateway started, as is refused. */
+  blocked: number;
+  refused: number;
+  /** What went wrong, in the gateway's words; never the raw error. */
+  lastError?: string;
+  lastErrorAt?: string;
+  lastAnswerAt?: string;
+}
+
 export interface WardeonStatus {
   enabled: boolean;
   url?: string;
@@ -43,6 +57,8 @@ export interface WardeonStatus {
   lastError?: string;
   lastErrorAt?: string;
   lastShippedAt?: string;
+  /** Absent from a gateway older than this field. */
+  blocking?: WardeonBlockingStatus;
 }
 
 /** Enabled HTTP routes by the mode of the WAF that inspects each one. */

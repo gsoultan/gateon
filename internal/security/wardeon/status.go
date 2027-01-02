@@ -38,6 +38,41 @@ type Status struct {
 	LastError     string    `json:"lastError,omitzero"`
 	LastErrorAt   time.Time `json:"lastErrorAt,omitzero"`
 	LastShippedAt time.Time `json:"lastShippedAt,omitzero"`
+	// Blocking is how the hub blocks addresses here.
+	Blocking BlockingStatus `json:"blocking"`
+}
+
+// BlockingStatus is what the dashboard shows of the Blocker.
+type BlockingStatus struct {
+	Enabled bool `json:"enabled"`
+	// Standing is how many addresses the hub has blocked here now, as of the
+	// last look; Blocked and Refused count since the gateway started.
+	Standing int64 `json:"standing"`
+	Blocked  int64 `json:"blocked"`
+	Refused  int64 `json:"refused"`
+	// LastError is the most recent failure, kept as the exporter's is.
+	LastError    string    `json:"lastError,omitzero"`
+	LastErrorAt  time.Time `json:"lastErrorAt,omitzero"`
+	LastAnswerAt time.Time `json:"lastAnswerAt,omitzero"`
+}
+
+// Status reports the blocker's state now.
+func (b *Blocker) Status() BlockingStatus {
+	if b == nil {
+		return BlockingStatus{}
+	}
+	st := BlockingStatus{
+		Enabled:      b.turn.Load().hub != nil,
+		Standing:     b.standing.Load(),
+		Blocked:      b.blocked.Load(),
+		Refused:      b.refused.Load(),
+		LastErrorAt:  unixTime(b.lastErrorAt.Load()),
+		LastAnswerAt: unixTime(b.lastAnswerAt.Load()),
+	}
+	if msg := b.lastError.Load(); msg != nil {
+		st.LastError = *msg
+	}
+	return st
 }
 
 // Status reports the exporter's state now.
@@ -78,9 +113,19 @@ func unixTime(n int64) time.Time {
 // per process, as there is one threat pipeline per process.
 var current atomic.Pointer[Exporter]
 
+// currentBlocker is the one that goes with it.
+var currentBlocker atomic.Pointer[Blocker]
+
+// SetCurrentBlocker registers b as the blocker CurrentStatus reports.
+func SetCurrentBlocker(b *Blocker) { currentBlocker.Store(b) }
+
 // SetCurrent registers x as the exporter CurrentStatus reports.
 func SetCurrent(x *Exporter) { current.Store(x) }
 
 // CurrentStatus reports the registered exporter, or a disabled status when
 // there is none.
-func CurrentStatus() Status { return current.Load().Status() }
+func CurrentStatus() Status {
+	st := current.Load().Status()
+	st.Blocking = currentBlocker.Load().Status()
+	return st
+}

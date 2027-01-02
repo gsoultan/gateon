@@ -180,6 +180,10 @@ fn hub(hub: &WardeonConfig) -> Result<()> {
     if hub.token.len() > 4096 || hub.token.contains(|c: char| c.is_control()) {
         return Err(invalid("wardeon.token is not one that could be sent"));
     }
+    if hub.enabled && hub.may_block && hub.token.is_empty() {
+        // Without one the hub cannot know who asks what it is to block.
+        return Err(invalid("wardeon.token is missing: the hub blocks addresses only at a gateway that it gave a key"));
+    }
     match hub.url.trim() {
         "" if hub.enabled => Err(invalid("wardeon.url says where the hub is, such as http://127.0.0.1:7880, and is missing")),
         "" => Ok(()),
@@ -388,8 +392,13 @@ mod tests {
 
         let hub = |enabled: bool, url: &str, token: &str, sender: &str| {
             let (url, token, sender) = (url.into(), token.into(), sender.into());
-            refuses(|c| c.wardeon = Some(WardeonConfig { enabled, url, token, sender }))
+            refuses(|c| c.wardeon = Some(WardeonConfig { enabled, url, token, sender, may_block: false }))
         };
+        let may_block = |enabled: bool, token: &str| {
+            let (url, token) = ("https://hub.example".into(), token.into());
+            refuses(|c| c.wardeon = Some(WardeonConfig { enabled, url, token, may_block: true, ..Default::default() }))
+        };
+        assert!(may_block(true, "") && !may_block(true, "t") && !may_block(false, ""));
         assert!(!hub(false, "", "", "") && !hub(true, "http://hub.example:7880", "", "gateon at the edge"));
         assert!(!hub(true, "https://hub.example", "t", "") && !hub(true, "http://127.0.0.1:7880", "t", ""));
         assert!(hub(true, " ", "", "") && hub(true, "http://hub.example", "t", "") && hub(false, "hub.example", "", ""));

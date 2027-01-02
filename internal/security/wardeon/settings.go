@@ -27,6 +27,8 @@ var (
 		"credentials, a query and a fragment are not allowed there (put the token in its own field)")
 	ErrTokenInClear = errors.New("wardeon: a token is sent only over https:// to a host other than this " +
 		"one's loopback; use https://, or a loopback address for a hub on this host")
+	ErrBlockNeedsToken = errors.New("wardeon: for the hub to block addresses here, enter as the token the key " +
+		"it gave for this gateway; without one the hub does not know who asks")
 	ErrSender = errors.New("wardeon: the sender name is at most 128 printable characters")
 )
 
@@ -83,6 +85,9 @@ func Validate(c *gateonv1.WardeonConfig) error {
 	}
 	if c.GetToken() != "" && u.Scheme == "http" && !isLoopback(u.Hostname()) {
 		return ErrTokenInClear
+	}
+	if c.GetMayBlock() && c.GetEnabled() && c.GetToken() == "" {
+		return ErrBlockNeedsToken
 	}
 	return validateSender(c.GetSender())
 }

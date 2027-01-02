@@ -152,6 +152,7 @@ Wardeon**, and applies on save without a restart (ADR 0116).
 | Hub URL | The hub's base URL, such as `http://127.0.0.1:7880`. |
 | Token | Optional, sent as `Authorization: Bearer`. Write-only; `$env:NAME` works. Needs `https://` unless the hub is on this host's loopback. |
 | Sender name | How the hub names this gateway. Empty uses `gateon@<host name>`. |
+| Let the hub block addresses | Off by default. Needs the token, which must be the key the hub gave for this sender name. See below. |
 
 Events go out as binary protobuf over `wardeon.v1.IngestService/Push`, up to
 256 events or 512 KiB a batch, with source `gateon.waf` (threats) or
@@ -162,6 +163,34 @@ retried as is and new events are dropped and counted once the queue is full;
 no request ever waits. The security posture report (`GET
 /v1/security/posture`, field `wardeon`) and the settings card show what was
 sent, dropped and refused, and the last failure.
+
+### Blocks the hub asks for
+
+With **Let the hub block addresses** on, the gateway keeps one call open to the
+hub (`wardeon.v1.ResponseService/TakeActions`) and blocks the addresses that
+someone at the hub, or one of its playbooks, asks for (ADR 0117). Nothing
+connects to the gateway for it. Gateways of one hub each need a sender name and
+a key of their own.
+
+- A block holds on every entrypoint and route, on open connections and, with
+  eBPF on, in the kernel: it is an ordinary block under **Security → Blocks →
+  IP Mitigations**, with the number of the hub's action as its reason.
+  **Allow** there ends it, and the hub is told within five minutes.
+- It lasts from a second to 31 days and ends by itself, also when the hub is
+  gone. At most 2,000 of them stand at a time.
+- An address that an operator or the gateway blocked for longer stays blocked
+  as it is. The hub cannot lift that one.
+- **Never blocked**, and the hub is told why: an address of this host, a proxy
+  in front (`GATEON_TRUSTED_PROXIES`, Cloudflare when it is trusted), anything
+  on `GATEON_MITIGATION_ALLOWLIST`, a name server this host uses, the hub,
+  Redis, a PostgreSQL database, and the target of any service. An IPv6 block
+  covers the whole /64, and so does this check. Backends found by Consul or
+  Kubernetes discovery are not looked up: put them on the allowlist.
+- Each block and each release is in the audit log as `wardeon_block` and
+  `wardeon_unblock`.
+
+Turning the switch off stops the asking. Blocks that stand keep their end; lift
+one from the list to end it sooner.
 
 ## Graduated incident mitigation
 

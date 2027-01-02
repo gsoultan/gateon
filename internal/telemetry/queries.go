@@ -198,6 +198,29 @@ const (
 		ON CONFLICT(ip) DO UPDATE SET status = 'mitigated', reason = excluded.reason,
 			mitigated_at = excluded.mitigated_at, expires_at = excluded.expires_at, updated_at = CURRENT_TIMESTAMP`
 
+	// QueryBlockForHub is a block the Wardeon hub asked for (ADR 0117),
+	// written unless a block somebody else set holds as long or longer (the
+	// first bound time is now, the second the end asked for): what an
+	// operator decided here is never shortened from there.
+	QueryBlockForHub = `INSERT INTO ip_mitigations (ip, status, reason, mitigated_at, expires_at, updated_at)
+		VALUES (?, 'mitigated', ?, ?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(ip) DO UPDATE SET status = 'mitigated', reason = excluded.reason,
+			mitigated_at = excluded.mitigated_at, expires_at = excluded.expires_at, updated_at = CURRENT_TIMESTAMP
+		WHERE NOT (ip_mitigations.status = 'mitigated'
+				AND (ip_mitigations.expires_at IS NULL
+					OR (ip_mitigations.expires_at > ? AND ip_mitigations.expires_at >= ?)))`
+
+	// QueryListHubBlocks is what stands of it. The reason names the hub's
+	// action, so a block an operator lifted or replaced is not among them.
+	QueryListHubBlocks = `SELECT ip, reason, expires_at FROM ip_mitigations
+		WHERE status = 'mitigated' AND expires_at > ? AND reason LIKE ?
+		LIMIT ?`
+
+	// QueryReleaseHubBlock ends one of them, and nothing else that took its
+	// place.
+	QueryReleaseHubBlock = `UPDATE ip_mitigations SET status = 'unmitigated', unmitigated_at = ?,
+		expires_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE ip = ? AND status = 'mitigated' AND reason = ?`
+
 	// QueryWriteAutoShun is an automatic shun, written only if the row does
 	// not hold a shun in force (the first bound time is now) or a release
 	// newer than the hold's cutoff (the second).

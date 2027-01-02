@@ -126,7 +126,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0114](./0114-a-repeated-refusal-is-one-counted-row.md) | A repeated refusal is one counted row | Accepted |
 | [0115](./0115-an-app-is-published-in-one-step-and-its-zone-chooses-the-certificate.md) | An app is published in one step, and its zone chooses the certificate | Proposed |
 | [0116](./0116-security-events-go-to-a-wardeon-hub-in-batches-off-the-request-path.md) | Security events go to a Wardeon hub in batches, off the request path | Proposed |
-| [0117](./0117-the-rust-control-plane-stands-on-beerus-and-decides-before-it-reads.md) | The Rust control plane stands on beerus and decides before it reads | Accepted |
+| [0117](./0117-a-wardeon-hub-may-block-addresses-at-the-gateway.md) | A Wardeon hub may block addresses at the gateway, if the gateway asks it | Proposed |
 | [0118](./0118-the-rust-gateway-names-gwafs-rules-and-writes-none-of-its-own.md) | The Rust gateway names gwaf's rules and writes none of its own | Accepted |
 | [0119](./0119-the-rust-gateway-judges-a-request-once-and-reports-with-the-same-code.md) | The Rust gateway judges a request once, and reports with the same code | Accepted |
 | [0120](./0120-the-rust-gateway-is-held-to-what-the-go-one-answers.md) | The Rust gateway is held to what the Go one answers | Accepted |
@@ -158,6 +158,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0146](./0146-rust-says-which-variables-it-does-not-read.md) | The Rust gateway says which variables it does not read | Accepted |
 | [0147](./0147-rust-tells-a-collector-and-the-dashboard-of-incidents.md) | The Rust gateway tells a collector and the dashboard of incidents | Accepted |
 | [0148](./0148-rust-asks-each-host-s-clients-for-what-its-route-says.md) | The Rust gateway asks each host's clients for what its route says | Accepted |
+| [0149](./0149-the-rust-control-plane-stands-on-beerus-and-decides-before-it-reads.md) | The Rust control plane stands on beerus and decides before it reads | Accepted |
 
 ## Conventions
 
