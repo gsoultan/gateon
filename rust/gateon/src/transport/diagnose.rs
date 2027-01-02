@@ -135,6 +135,16 @@ struct Hub {
     room: u32,
     queued: u32,
     stats: Sent,
+    blocking: Blocking,
+}
+
+/// How many addresses the hub has had blocked: none while nobody asks it.
+#[derive(Default, ToJson)]
+struct Blocking {
+    enabled: bool,
+    standing: u32,
+    blocked: u32,
+    refused: u32,
 }
 
 #[derive(ToJson)]
