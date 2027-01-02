@@ -32,6 +32,7 @@ pub mod gate;
 pub mod geofence;
 pub mod graphql;
 pub mod hail;
+pub mod hub;
 pub mod incident;
 pub mod jot;
 pub mod json;

@@ -141,6 +141,11 @@ impl Control {
         }
     }
 
+    /// The backends a discovery URL led to when it was last looked up.
+    pub(super) fn discovered_at(&self, url: &str) -> Arc<[Found]> {
+        self.discovered.known().get(url.trim()).and_then(|one| one.found.clone()).unwrap_or_default()
+    }
+
     /// Looks up those that are due, and comes back before they are found.
     pub fn tend_discovery(self: &Arc<Self>) {
         for url in self.due() {

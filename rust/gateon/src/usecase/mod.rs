@@ -41,6 +41,8 @@ mod greeted;
 mod guard;
 mod health;
 mod holding;
+mod hub_blocks;
+mod hub_needs;
 #[cfg(test)]
 mod incident_tests;
 mod incidents;
@@ -93,6 +95,9 @@ mod transfer;
 mod trust;
 mod unlisted;
 mod updates;
+mod wardeon;
+#[cfg(test)]
+mod wardeon_tests;
 mod zone;
 
 pub use crate::config::VERSION;
@@ -113,6 +118,7 @@ pub use forward::{Body, Forwarder, Gone, Heading, Listener, Passing, Sink, Troub
 pub use geoip_update::Arriving;
 pub use health::Health;
 pub use holding::Share;
+pub use hub_blocks::{HubInlet, Taking};
 pub use incidents::{Outlet, Sent};
 pub use incoming::{Held, Incoming};
 pub use installs::Release;
@@ -143,6 +149,7 @@ pub use tokens::is_api_token;
 pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
 pub use updates::{newest, release_source};
+pub use wardeon::{Course, HubCounts, HubOutlet, Telling};
 
 #[cfg(test)]
 mod assistant_tests;

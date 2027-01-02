@@ -13,6 +13,8 @@ mod generated {
 }
 
 pub use generated::gateon::v1;
+/// What a Wardeon hub is asked, from `proto/wardeon/v1`.
+pub use generated::wardeon::v1 as wardeon;
 
 /// The `.proto` files in compiled form.
 pub use generated::FILE_DESCRIPTOR_SET;

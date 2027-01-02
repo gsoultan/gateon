@@ -17,6 +17,16 @@ const ENDPOINT: &str = "GATEON_SIEM_ENDPOINT";
 /// How many events may wait.
 const ROOM: (usize, usize, usize) = (16, 2_048, 65_535);
 
+/// How many events may wait for a Wardeon hub, where the environment says.
+fn hub_room(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Option<usize>> {
+    let name = "GATEON_WARDEON_QUEUE_SIZE";
+    let read = |said: String| {
+        let number = said.parse().ok().filter(|number| (ROOM.0..=ROOM.2).contains(number));
+        number.ok_or_else(|| invalid(format!("{name} is {said:?}; it has to be a number from 16 to 65535")))
+    };
+    text(name)?.map(read).transpose()
+}
+
 /// How they get there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Collector {
@@ -43,6 +53,9 @@ pub struct EventEnv {
     pub patience: Duration,
     /// Whether it gets every finding, and not only incidents.
     pub has_findings: bool,
+    /// How many events may wait for a Wardeon hub, which the settings name,
+    /// instead of what the tier has room for.
+    pub hub_room: Option<usize>,
 }
 
 // One of them is a secret, and the address may have one in it.
@@ -62,6 +75,7 @@ impl Default for EventEnv {
             room: ROOM.1,
             patience: Duration::from_secs(5),
             has_findings: false,
+            hub_room: None,
         }
     }
 }
@@ -82,6 +96,10 @@ impl EventEnv {
     /// # Errors
     /// When a variable is not what it has to be.
     pub fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        Ok(Self { hub_room: hub_room(text)?, ..Self::collector(text)? })
+    }
+
+    fn collector(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
         let all @ [token, format, way, room, patience] =
             ["GATEON_SIEM_TOKEN", "GATEON_SIEM_FORMAT", "GATEON_SIEM_TRANSPORT", "GATEON_SIEM_QUEUE_SIZE", "GATEON_SIEM_TIMEOUT"];
         let on = |name: &str| truth(name, text(name)?);
@@ -123,7 +141,7 @@ impl EventEnv {
             _ => return Err(refused(way, &way_is, "http, tcp, tls or udp")),
         };
         let has_findings = has_findings.unwrap_or(false);
-        Ok(Self { to: Some(to), way: way_is, format, token: token_is, room, patience, has_findings })
+        Ok(Self { to: Some(to), way: way_is, format, token: token_is, room, patience, has_findings, hub_room: None })
     }
 
     /// Where they go, for people: what follows a question mark may be a
@@ -175,6 +193,8 @@ mod tests {
         ] {
             assert!(env(bad).is_err(), "{bad:?}");
         }
+        let hub = |room: &str| env(&[("GATEON_WARDEON_QUEUE_SIZE", room)]).map(|env| (env.hub_room, env.to)).ok();
+        assert_eq!((hub("64"), hub("8"), hub("lots")), (Some((Some(64), None)), None, None));
         assert!(env(&[("ENDPOINT", "http://a.example/in")]).is_ok() && env(&[("ENDPOINT", "http://127.0.0.1/?k=x")]).is_ok());
         Ok(())
     }

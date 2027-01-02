@@ -261,6 +261,7 @@ impl Control {
         if let Some(outbox) = &self.found.incidents.outbox {
             outbox.add(&Event::of(&incident));
         }
+        self.tell_hub_incident(&incident);
         self.found.incidents.tell(incident);
     }
 
@@ -270,6 +271,7 @@ impl Control {
         if let Some(outbox) = self.found.incidents.outbox.as_ref().filter(|outbox| outbox.env.has_findings) {
             outbox.add(&event(row));
         }
+        self.tell_hub_finding(row, held.is_some());
         let Some(signal) = held.filter(|_| !row.who.is_empty()) else { return };
         let signal = Signal {
             id: row.id.clone(),

@@ -15,7 +15,7 @@ use crate::config::EventEnv;
 use crate::domain::audit;
 use crate::domain::posture::{Coverage, Protection, Spot, score};
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{Report, Sent as SentEvents, VERSION};
+use crate::usecase::{Course, HubCounts, Report, Sent as SentEvents, Taking, Telling, VERSION};
 
 const READ: Access = Access::Role(Action::Read, Resource::Diagnostics);
 
@@ -127,24 +127,76 @@ impl From<(&EventEnv, SentEvents)> for Shipper {
     }
 }
 
-/// Off until there are events to send.
-#[derive(Default, ToJson)]
+/// What is known only once it has happened, or only while there is a hub:
+/// until then it is left out.
+struct Known(Vec<(&'static str, String)>);
+
+impl Known {
+    fn of(all: impl IntoIterator<Item = (&'static str, Option<String>)>) -> Self {
+        Self(all.into_iter().filter_map(|(name, value)| Some((name, value?))).collect())
+    }
+}
+
+/// An object, and what is known besides.
+struct More<T>(T, Known);
+
+impl<T: ToJson> ToJson for More<T> {
+    fn write_json(&self, out: &mut Vec<u8>) {
+        self.0.write_json(out);
+        // Before the brace that ends it.
+        out.pop();
+        for (name, value) in &self.1.0 {
+            out.push(b',');
+            name.write_json(out);
+            out.push(b':');
+            value.write_json(out);
+        }
+        out.push(b'}');
+    }
+}
+
+/// A Wardeon hub, and how it is told of events.
+#[derive(ToJson)]
 struct Hub {
     enabled: bool,
     #[json(rename = "queueSize")]
-    room: u32,
-    queued: u32,
+    room: usize,
+    queued: usize,
     stats: Sent,
-    blocking: Blocking,
+    blocking: More<Blocking>,
 }
 
-/// How many addresses the hub has had blocked: none while nobody asks it.
-#[derive(Default, ToJson)]
+/// How many addresses the hub has had blocked.
+#[derive(ToJson)]
 struct Blocking {
     enabled: bool,
-    standing: u32,
-    blocked: u32,
-    refused: u32,
+    standing: usize,
+    blocked: u64,
+    refused: u64,
+}
+
+/// What went wrong last and when, and under `name` when it last went well.
+fn course(of: Course, name: &'static str) -> [(&'static str, Option<String>); 3] {
+    [
+        ("lastError", of.trouble.map(|(why, _)| why.to_owned())),
+        ("lastErrorAt", of.trouble.map(|(_, at)| audit::written(at))),
+        (name, of.well_at.map(audit::written)),
+    ]
+}
+
+fn hub(telling: Telling, taking: Taking) -> More<Hub> {
+    let Telling { hub, room, waiting, counts, course: how } = telling;
+    let Taking { is_on, standing, blocked, refused, course: taken } = taking;
+    let HubCounts { queued, sent, left_out, refused: rejected, failed } = counts;
+    let of = Hub {
+        enabled: hub.is_some(),
+        room,
+        queued: waiting,
+        stats: Sent { enqueued: queued, shipped: sent, dropped: left_out, rejected, failures: failed },
+        blocking: More(Blocking { enabled: is_on, standing, blocked, refused }, Known::of(course(taken, "lastAnswerAt"))),
+    };
+    let (url, sender) = hub.map(|hub| (hub.url, hub.sender)).unzip();
+    More(of, Known::of([("url", url), ("sender", sender)].into_iter().chain(course(how, "lastShippedAt"))))
 }
 
 #[derive(ToJson)]
@@ -216,14 +268,14 @@ struct Posture {
     clamav: Scanner,
     signatures: Signatures,
     siem: Shipper,
-    wardeon: Hub,
+    wardeon: More<Hub>,
     ebpf: Kernel,
     score: Score,
     #[json(rename = "blindSpots")]
     blind: Blind,
 }
 
-fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool, siem: Shipper) -> Posture {
+fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool, (siem, wardeon): (Shipper, More<Hub>)) -> Posture {
     let Coverage { total, enforcing, detecting, off, bare, scanning, bots, limited } = report.routes;
     let waf = config.waf.as_ref();
     let enabled = waf.is_some_and(|waf| waf.enabled);
@@ -240,7 +292,7 @@ fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool, siem: Sh
         // They come with the firewall that compares uploads with them.
         signatures: Signatures { enabled: scanning > 0, routes: scanning, rules: 0 },
         siem,
-        wardeon: Hub::default(),
+        wardeon,
         ebpf: Kernel { enabled: config.ebpf.as_ref().is_some_and(|e| e.enabled), attached: false, shunned: 0 },
         score: Score { percent: score(&report.protections), controls: report.protections.into_iter().map(Into::into).collect() },
         blind: Blind(report.blind, report.more_blind),
@@ -273,7 +325,10 @@ pub fn bind(api: &mut Api) {
             report,
             &config,
             at.control.is_clamav_there(),
-            at.control.sent_events().map(Shipper::from).unwrap_or_default(),
+            (
+                at.control.sent_events().map(Shipper::from).unwrap_or_default(),
+                hub(at.control.hub_telling(), at.control.hub_taking()),
+            ),
         )))
     });
     let routes = Access::Role(Action::Read, Resource::Routes);
@@ -299,5 +354,27 @@ mod tests {
         let all = r#"{"spots":[{"kind":"waf_off","route":"a","name":"A \"b\""},{"kind":"websocket_messages"}]}"#;
         assert_eq!(text(&Blind(spots, 0)), all);
         assert_eq!(text(&Blind(Vec::new(), 3)), r#"{"spots":[],"omitted":3}"#);
+    }
+
+    #[test]
+    fn a_hub_shows_what_has_happened_and_no_more() {
+        let text = |hub: &More<Hub>| String::from_utf8(to_vec(hub)).unwrap_or_default();
+        let nothing = hub(Telling { room: 512, ..Telling::default() }, Taking::default());
+        let counts = r#""stats":{"enqueued":0,"shipped":0,"dropped":0,"rejected":0,"failures":0}"#;
+        let blocking = r#""blocking":{"enabled":false,"standing":0,"blocked":0,"refused":0"#;
+        assert_eq!(text(&nothing), format!(r#"{{"enabled":false,"queueSize":512,"queued":0,{counts},{blocking}}}}}"#));
+        let config =
+            v1::WardeonConfig { enabled: true, url: "https://hub.example".into(), token: "s3cr3t".into(), ..<_>::default() };
+        let telling = Telling {
+            hub: crate::domain::hub::Hub::of(Some(&config), "gw"),
+            course: Course { trouble: Some(("It is away.", 0)), well_at: None },
+            ..Telling::default()
+        };
+        let taking = Taking { course: Course { trouble: None, well_at: Some(1_000_000) }, ..Taking::default() };
+        let all = text(&hub(telling, taking));
+        assert!(all.contains(r#""refused":0,"lastAnswerAt":"1970-01-01T00:00:01"#), "{all}");
+        let end =
+            r#""url":"https://hub.example","sender":"gateon@gw","lastError":"It is away.","lastErrorAt":"1970-01-01T00:00:00"#;
+        assert!(all.contains(end) && !all.contains("lastShippedAt") && !all.contains("s3cr3t"), "{all}");
     }
 }

@@ -110,6 +110,7 @@ impl Control {
             reason: short(reason, "Blocked by hand"),
             began_at,
             ends_at: seconds.map_or(NEVER, |s| began_at.saturating_add(s)),
+            ..Block::default()
         };
         self.blocks()?.put(&mut block)?;
         self.blocks_changed()?;

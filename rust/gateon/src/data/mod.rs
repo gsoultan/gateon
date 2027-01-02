@@ -16,6 +16,7 @@ mod exceptions;
 pub mod folder;
 pub mod geoip;
 pub mod host;
+pub mod hub;
 pub mod ledger;
 pub mod line;
 mod managed;

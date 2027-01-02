@@ -162,6 +162,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0150](./0150-rust-serves-http3-beside-tcp-and-gives-every-request-a-deadline.md) | The Rust gateway serves HTTP/3 beside TCP, and gives every request a deadline | Accepted |
 | [0151](./0151-the-rust-gateway-shows-a-host-to-be-ours-in-a-handshake-where-the-settings-say-so.md) | The Rust gateway shows a host to be ours in a handshake, where the settings say so | Accepted |
 | [0152](./0152-the-rust-gateway-installs-a-release-only-through-root-and-goes-back-by-itself.md) | The Rust gateway installs a release only through root, and goes back by itself | Accepted |
+| [0153](./0153-the-rust-gateway-tells-a-wardeon-hub-and-blocks-for-it-under-its-own-name.md) | The Rust gateway tells a Wardeon hub, and blocks for it under its own name | Accepted |
 
 ## Conventions
 

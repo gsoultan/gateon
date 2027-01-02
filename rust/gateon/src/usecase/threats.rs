@@ -104,6 +104,8 @@ pub(super) struct Found {
     lost: AtomicU64,
     /// What of it belongs together.
     pub(super) incidents: Incidents,
+    /// What a Wardeon hub is told of it, and what that had blocked.
+    pub(super) hubs: super::hub_blocks::Hubs,
 }
 
 /// The numbers of all findings, and the newest of them.
