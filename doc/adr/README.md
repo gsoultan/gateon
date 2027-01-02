@@ -137,6 +137,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0125](./0125-what-bodies-hold-is-looked-at-within-one-limit-in-the-rust-gateway.md) | What bodies hold is looked at within one limit in the Rust gateway | Accepted |
 | [0126](./0126-the-operators-own-modules-run-in-an-interpreter-in-the-rust-gateway.md) | The operator's own modules run in an interpreter in the Rust gateway | Accepted |
 | [0127](./0127-the-firewall-of-the-rust-gateway-reads-answers-whole-and-never-stands-open.md) | The firewall of the Rust gateway is shared, reads answers whole and never stands open | Accepted |
+| [0128](./0128-the-rust-gateway-keeps-one-record-for-what-a-client-does-again-and-again.md) | The Rust gateway keeps one record for what a client does again and again | Accepted |
 
 ## Conventions
 

@@ -23,6 +23,11 @@ const LOGIN: &str = "/gateon.v1.ApiService/Login";
 /// Runs `check` against the gate of a gateway nobody has set up, whose
 /// environment `change` changes.
 pub(super) fn gated(change: impl FnOnce(&mut Env), check: impl FnOnce(SocketAddr) -> Result<()>) -> Result<()> {
+    gated_with(change, |addr, _| check(addr))
+}
+
+/// The same, for a check that does something behind the gate too.
+pub(super) fn gated_with(change: impl FnOnce(&mut Env), check: impl FnOnce(SocketAddr, &Control) -> Result<()>) -> Result<()> {
     let dir = scratch::Dir::new()?;
     let mut env = env(dir.path())?;
     change(&mut env);
@@ -52,7 +57,7 @@ pub(super) fn gated(change: impl FnOnce(&mut Env), check: impl FnOnce(SocketAddr
         std::thread::yield_now();
         std::thread::park_timeout(Duration::from_millis(10));
     }
-    let checked = check(addr);
+    let checked = check(addr, &control);
     stop.stop();
     server.join().map_err(|_| Error::internal_msg("the server panicked"))??;
     checked
@@ -215,7 +220,7 @@ pub(super) fn move_in(dir: &scratch::Dir) -> impl FnOnce(&mut Env) {
 }
 
 /// What comes until the gateway ends it, which it does soon.
-fn to_its_end(stream: &mut TcpStream) -> Result<String> {
+pub(super) fn to_its_end(stream: &mut TcpStream) -> Result<String> {
     let (mut seen, mut part, started) = (String::new(), [0; 4096], Instant::now());
     loop {
         assert!(started.elapsed() < Duration::from_secs(10), "it goes on");

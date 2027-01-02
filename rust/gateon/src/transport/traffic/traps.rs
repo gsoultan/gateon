@@ -12,9 +12,11 @@ use kinetio_http::{Request, StatusCode};
 use super::Traffic;
 use super::chain::Passage;
 use super::filter::Place;
+use super::notes::refused;
 use super::outlet::After;
 use super::reply::Said;
 use crate::domain::policy::{Change, Tarpit};
+use crate::domain::threat::{Finding, Severity};
 use crate::domain::trap::{Decoys, caught, is_led, own_link};
 use crate::usecase::Plan;
 
@@ -29,10 +31,14 @@ fn forbidden() -> Said {
     Said::text(StatusCode::FORBIDDEN, "Forbidden\n")
 }
 
+fn fell(details: String) -> Finding {
+    refused("honeypot_triggered", "deception", Severity::High, details)
+}
+
 impl Traffic {
     /// Refuses a request that fell for something, and whoever sent it for a
     /// while: unless it was only led there by a page of another site.
-    pub(super) fn trapped(&self, req: &Request<'_>, client: IpAddr, what: &str) -> Said {
+    pub(super) fn trapped(&self, req: &Request<'_>, client: IpAddr, what: &str) -> (Said, Finding) {
         let is_led = is_led(|name| super::first(req, name));
         let ban = if is_led { None } else { self.control.ban(client) };
         let after = match ban {
@@ -43,7 +49,7 @@ impl Traffic {
         let about: [(&str, &dyn std::fmt::Display); 4] =
             [("client", &client), ("path", &req.path()), ("trap", &what), ("client_is", &after)];
         self.control.log_of_request(Level::Warn, "somebody fell for a trap", &about);
-        forbidden()
+        (forbidden(), fell(format!("It came for {what}, which nobody has a reason to do: {after}.")))
     }
 
     /// Nonsense for an attacker to read, as long as there is room for that.
@@ -54,10 +60,10 @@ impl Traffic {
     }
 
     /// As [`Self::trapped`], with what the gateway's decoys do with them.
-    pub(super) fn decoyed(&self, req: &Request<'_>, client: IpAddr, (decoys, what): (&Decoys, &str)) -> Said {
+    pub(super) fn decoyed(&self, req: &Request<'_>, client: IpAddr, (decoys, what): (&Decoys, &str)) -> (Said, Finding) {
         let is_known = self.control.threat(client) >= FELL;
-        let said = self.trapped(req, client, what);
-        if decoys.is_teasing && is_known { self.nonsense().unwrap_or(said) } else { said }
+        let (said, finding) = self.trapped(req, client, what);
+        (if decoys.is_teasing && is_known { self.nonsense().unwrap_or(said) } else { said }, finding)
     }
 }
 
@@ -74,9 +80,11 @@ impl<'a> Passage<'a> {
     }
 
     /// Passes `honeypot`.
-    pub(super) fn unbaited(&self, traps: &[String]) -> Result<(), Said> {
-        let trap = caught(&self.draft.path.routed, traps);
-        trap.map_or(Ok(()), |trap| Err(self.traffic.trapped(self.req, self.draft.client, trap)))
+    pub(super) fn unbaited(&mut self, traps: &[String]) -> Result<(), Said> {
+        let Some(trap) = caught(&self.draft.path.routed, traps) else { return Ok(()) };
+        let (said, finding) = self.traffic.trapped(self.req, self.draft.client, trap);
+        self.told.find(finding);
+        Err(said)
     }
 
     /// Passes `deception`.
@@ -86,6 +94,7 @@ impl<'a> Passage<'a> {
             let is_known = self.traffic.control.threat(client) >= FELL;
             self.traffic.control.fault(client, FELL);
             self.told.push(("somebody fell for a decoy", format!("{client} came for {what}")));
+            self.told.find(fell(format!("It came for {what}, which nobody has a reason to do.")));
             let nonsense = if decoys.is_teasing && is_known { self.traffic.nonsense() } else { None };
             return Err(nonsense.unwrap_or_else(forbidden));
         }

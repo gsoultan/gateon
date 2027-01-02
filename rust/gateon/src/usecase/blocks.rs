@@ -161,13 +161,12 @@ impl Control {
         Ok(v1::RemoveMitigatedThreatResponse { success: is_lifted, message })
     }
 
-    /// The blocks that are in force, or what the firewall found. It keeps no
-    /// findings yet, so of those there are none.
+    /// The blocks that are in force, or what was found out about requests.
     ///
     /// # Errors
     /// When the database cannot be read.
     pub fn findings(&self, asked: &v1::ListSecurityThreatsRequest) -> Result<v1::ListSecurityThreatsResponse> {
-        let Some(kind) = kind(&asked.status) else { return Ok(v1::ListSecurityThreatsResponse::default()) };
+        let Some(kind) = kind(&asked.status) else { return self.found(asked) };
         let size = if asked.limit > 0 { asked.limit } else { PAGE };
         let (skip, size) = (u32::try_from(asked.offset).unwrap_or(0), u32::try_from(size).unwrap_or(0));
         let (blocks, total) = self.blocks()?.page(kind, now(), skip, size)?;

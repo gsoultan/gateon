@@ -11,10 +11,12 @@ use kinetio_http::StatusCode;
 
 use super::chain::Passage;
 use super::guards::cookies;
+use super::notes::refused;
 use super::reply::Said;
 use crate::domain::crawler::{claimed, maze};
 use crate::domain::policy::{Crawlers, Effort};
 use crate::domain::secret::random;
+use crate::domain::threat::Severity;
 use crate::usecase::{Porter, QUESTION, Seal, Stamp, Who, is_pretending, is_worked};
 
 /// What a browser is shown while it works.
@@ -81,6 +83,12 @@ impl Passage<'_> {
         let name = claimed(self.says("user-agent")).filter(|_| porter.crawlers != Crawlers::Ignored)?;
         let forbidden = || Said::text(StatusCode::FORBIDDEN, "Forbidden\n");
         if porter.crawlers == Crawlers::Refused {
+            self.told.find(refused(
+                "bot_detected",
+                "bot",
+                Severity::Low,
+                format!("It is the crawler {name}, and crawlers are not let in."),
+            ));
             return Some(Err(forbidden()));
         }
         let client = self.draft.client;
@@ -89,6 +97,8 @@ impl Passage<'_> {
         }
         self.traffic.control.fault(client, SPOOFED);
         self.told.push(("somebody says to be a crawler, and has no address of its vendor", format!("{client} says {name}")));
+        let why = format!("It says to be the crawler {name}, and has no address of its vendor.");
+        self.told.find(refused("bot_detected", "bot", Severity::High, why));
         if porter.crawlers != Crawlers::Misled {
             return Some(Err(forbidden()));
         }
@@ -131,6 +141,8 @@ impl Passage<'_> {
         }
         let tells = ["sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"].iter().any(|name| !self.says(name).is_empty());
         if porter.has_integrity && is_pretending(self.says("user-agent"), tells, self.draft.is_secure) {
+            let why = "It says to be a browser, and does not send what every browser sends.";
+            self.told.find(refused("bot_detected", "bot", Severity::Medium, why));
             return Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n"));
         }
         if !porter.has_script {

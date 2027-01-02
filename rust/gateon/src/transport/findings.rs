@@ -6,20 +6,95 @@
 
 use std::time::Duration;
 
+use beerus::Result;
 use beerus::httpx::HttpInput;
-use beerus::{Code, Error, Result};
 use gateon_proto::v1;
-use kinetio_http::json::{ToJson, to_vec};
+use kinetio_http::json::{ToJson, to_string, to_vec};
 
 use super::accounts::id;
 use super::api::{Access, Api, At, json, nothing, number, text};
 use super::watch;
 use crate::domain::audit;
 use crate::domain::role::{Action, Resource};
-use crate::usecase::Fixer;
+use crate::usecase::{Control, Fixer, Threat};
 
 const READ: Access = Access::Role(Action::Read, Resource::Diagnostics);
 const WRITE: Access = Access::Role(Action::Write, Resource::Diagnostics);
+
+/// How often those who watch are told of what was found.
+const SOON: Duration = Duration::from_secs(1);
+
+/// A finding as the dashboard's first page reads it, whose names are not
+/// those of the API.
+#[derive(ToJson)]
+pub struct Sighted {
+    id: String,
+    #[json(rename = "type")]
+    kind: String,
+    #[json(rename = "sourceIp")]
+    client: String,
+    fingerprint: String,
+    score: f64,
+    details: String,
+    timestamp: String,
+    latitude: f64,
+    longitude: f64,
+    ja4h: String,
+    #[json(rename = "routeId")]
+    route: String,
+    #[json(rename = "requestUri")]
+    uri: String,
+    category: String,
+    severity: String,
+    #[json(rename = "actionTaken")]
+    outcome: String,
+    #[json(rename = "countryCode")]
+    country: String,
+    mitigated: bool,
+    #[json(rename = "requestHeaders")]
+    headers: String,
+    #[json(rename = "userAgent")]
+    agent: String,
+    #[json(rename = "httpMethod")]
+    method: String,
+    recommendation: String,
+    #[json(rename = "triggeredRules")]
+    rules: String,
+    reputation: f64,
+    hits: i64,
+}
+
+impl From<&Threat> for Sighted {
+    fn from(of: &Threat) -> Self {
+        let of = of.clone();
+        Self {
+            timestamp: audit::written(of.at),
+            mitigated: of.is_blocked(),
+            id: of.id,
+            kind: of.kind,
+            client: of.client,
+            fingerprint: of.print.clone(),
+            score: of.score,
+            details: of.details,
+            latitude: of.latitude,
+            longitude: of.longitude,
+            ja4h: of.print,
+            route: of.route,
+            uri: of.uri,
+            category: of.category,
+            severity: of.severity,
+            outcome: of.outcome,
+            country: of.country,
+            headers: of.headers,
+            agent: of.agent,
+            method: of.method,
+            recommendation: of.advice,
+            rules: of.rules,
+            reputation: of.reputation,
+            hits: of.hits,
+        }
+    }
+}
 
 #[derive(ToJson)]
 struct Incidents {
@@ -53,17 +128,21 @@ fn found(api: &mut Api) {
         .run(async |at: At, asked: v1::ListSecurityThreatsRequest| at.run(move |c| c.findings(&asked)).await);
     api.op("GetSecurityThreat", READ)
         .rest("GET /v1/diag/security-threats/{id...}", |input| Ok(v1::GetSecurityThreatRequest { id: id(input)? }))
-        .run(async |_: At, asked: v1::GetSecurityThreatRequest| -> Result<v1::GetSecurityThreatResponse> {
-            Err(Error::new(Code::NOT_FOUND, format!("there is no record of a finding {:?}", asked.id)))
+        .run(async |at: At, asked: v1::GetSecurityThreatRequest| {
+            let threat = at.run(move |c| c.finding(&asked.id)).await?;
+            Ok(v1::GetSecurityThreatResponse { threat: Some(threat) })
         });
-    let tick = Duration::from_secs(5);
     watch::bind(
         api,
         "GET /v1/diag/security-threats/watch",
         (Action::Read, Resource::Diagnostics),
-        tick,
-        |_| (),
-        |_, ()| Vec::new(),
+        SOON,
+        Control::latest_found,
+        |control, seen| {
+            let (new, latest) = control.found_since(*seen);
+            *seen = latest;
+            new.iter().map(|one| to_string(&Sighted::from(&**one))).collect()
+        },
     );
     api.op("ListReputations", READ)
         .rest("GET /v1/security/reputations", |input| Ok(v1::ListReputationsRequest { limit: number(input, "limit") }))

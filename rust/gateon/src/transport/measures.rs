@@ -12,6 +12,7 @@ use kinetio_http::json::{ToJson, to_string, to_vec};
 
 use super::accounts::id;
 use super::api::{Access, Api, At, nothing, number, text};
+use super::findings::Sighted;
 use super::watch;
 use crate::domain::audit;
 use crate::domain::fail::invalid;
@@ -197,16 +198,64 @@ struct Middlewares {
     invalidations: u64,
 }
 
-#[derive(Default, ToJson)]
+/// A name and how often it was there.
+#[derive(ToJson)]
+struct Labeled {
+    label: String,
+    value: i64,
+}
+
+/// How many findings there were in an hour.
+#[derive(ToJson)]
+struct Sample {
+    /// Its start, in milliseconds.
+    ts: i64,
+    #[json(rename = "requests")]
+    hits: i64,
+    bytes: u64,
+}
+
+#[derive(ToJson)]
 struct Security {
+    #[json(rename = "topThreatSources")]
+    clients: Vec<Labeled>,
+    #[json(rename = "topThreatTypes")]
+    kinds: Vec<Labeled>,
+    #[json(rename = "threatsByCountry")]
+    countries: Vec<Labeled>,
+    #[json(rename = "attackTrend")]
+    trend: Vec<Sample>,
+    #[json(rename = "recentAnomalies")]
+    newest: Vec<Sighted>,
     #[json(rename = "totalAnomalies")]
-    found: u64,
+    found: i64,
     #[json(rename = "activeThreats")]
-    active: u64,
+    active: i64,
     #[json(rename = "mitigatedToday")]
-    stopped_today: u64,
+    stopped_today: i64,
     #[json(rename = "globalThreatScore")]
     score: f64,
+}
+
+impl From<&Control> for Security {
+    fn from(control: &Control) -> Self {
+        let numbers = control.threat_numbers();
+        let totals = &numbers.totals;
+        let labeled = |of: &[(String, i64)]| {
+            of.iter().map(|(label, value)| Labeled { label: label.clone(), value: *value }).collect::<Vec<_>>()
+        };
+        Self {
+            clients: labeled(&totals.clients),
+            kinds: labeled(&totals.kinds),
+            countries: labeled(&totals.countries),
+            trend: totals.hours.iter().map(|(start, hits)| Sample { ts: start * 1_000, hits: *hits, bytes: 0 }).collect(),
+            newest: numbers.newest.iter().map(Sighted::from).collect(),
+            found: totals.all,
+            active: totals.since.0,
+            stopped_today: totals.since.1,
+            score: 0.0,
+        }
+    }
 }
 
 #[derive(ToJson)]
@@ -343,7 +392,7 @@ fn snapshot(control: &Control) -> Snapshot {
         unverified: 0,
         average_score: 0.0,
         system: Machine::from(&of),
-        security: Security::default(),
+        security: Security::from(control),
     }
 }
 
@@ -388,6 +437,7 @@ fn numbers(api: &mut Api) {
 /// What one who watches everything was told last.
 struct Seen {
     entry: u64,
+    finding: u64,
     numbers: Option<Instant>,
 }
 
@@ -395,6 +445,10 @@ fn told(control: &Control, seen: &mut Seen) -> Vec<String> {
     let (new, latest) = control.trail().since(seen.entry);
     seen.entry = latest;
     let mut told: Vec<String> = new.iter().map(|entry| event("audit", &to_string(&**entry))).collect();
+    let (new, latest) = control.found_since(seen.finding);
+    seen.finding = latest;
+    let found = new.iter().filter_map(|one| gateon_proto::json::encode(&one.told(one.is_blocked())).ok());
+    told.extend(found.map(|text| event("threat", &String::from_utf8_lossy(&text))));
     if seen.numbers.is_none_or(|at| at.elapsed() >= TICK) {
         seen.numbers = Some(Instant::now());
         told.push(event("metrics", &to_string(&snapshot(control))));
@@ -413,7 +467,7 @@ fn watched(api: &mut Api) {
         "GET /v1/watch",
         right,
         SOON,
-        |control: &Control| Seen { entry: control.trail().latest(), numbers: None },
+        |control: &Control| Seen { entry: control.trail().latest(), finding: control.latest_found(), numbers: None },
         told,
     );
     let numbers = |control: &Control, (): &mut ()| vec![to_string(&snapshot(control))];

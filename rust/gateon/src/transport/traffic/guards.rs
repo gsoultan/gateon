@@ -11,11 +11,13 @@ use data_encoding::{BASE64, HEXLOWER_PERMISSIVE};
 use kinetio_http::StatusCode;
 
 use super::chain::{Passage, no_body};
+use super::notes::refused;
 use super::reply::Said;
 use crate::domain::claims::Claims;
 use crate::domain::expression::Sight;
 use crate::domain::geofence::{Countries, NOWHERE};
 use crate::domain::policy::{Auth, Binding, Change, Rule, Shows, Signature};
+use crate::domain::threat::{Finding, Severity};
 use crate::transport::caller::SESSIONS;
 use crate::usecase::{Atlas, Body, Caller, Trouble, Who};
 
@@ -23,6 +25,13 @@ use crate::usecase::{Atlas, Body, Caller, Trouble, Who};
 pub fn admits(list: &Countries, atlas: Option<&Atlas>, ip: IpAddr) -> bool {
     let country = atlas.and_then(|atlas| atlas.country(ip));
     list.admits(country.as_ref().and_then(|code| std::str::from_utf8(code).ok()).unwrap_or(NOWHERE))
+}
+
+/// Who comes from a country nobody may come from.
+pub fn abroad(atlas: Option<&Atlas>, ip: IpAddr) -> Finding {
+    let country = atlas.and_then(|atlas| atlas.country(ip));
+    let country = country.as_ref().and_then(|code| std::str::from_utf8(code).ok()).unwrap_or(NOWHERE);
+    refused("geoip_block", "geofencing", Severity::Medium, format!("It came from {country}, from where nobody may come."))
 }
 
 /// The value of a parameter, if it has one.
@@ -110,7 +119,7 @@ impl<'a> Passage<'a> {
     /// Passes `auth`.
     pub(super) async fn sign_in(&mut self, auth: &'a Auth, caller: &Caller) -> Result<(), Said> {
         let known = self.known(auth, caller).await.map_err(|(why, more)| {
-            self.told.extend(more.map(|more| ("a credential could not be checked", more)));
+            more.into_iter().for_each(|more| self.told.push(("a credential could not be checked", more)));
             why
         });
         let known = known.and_then(|claims| claims.meet(&auth.scopes, &auth.roles).map(|()| claims));

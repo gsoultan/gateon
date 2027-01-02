@@ -55,6 +55,7 @@ mod settings;
 mod setup;
 mod study;
 mod system;
+mod threats;
 mod tokens;
 mod trace_route;
 mod traces;
@@ -88,6 +89,7 @@ pub use posture::Report;
 pub use relay::{Datagrams, relay};
 pub use rules::Wanted;
 pub use system::VERSION;
+pub use threats::Threat;
 pub use tokens::is_api_token;
 pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
@@ -120,6 +122,8 @@ mod rule_tests;
 mod settings_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) mod threat_tests;
 #[cfg(test)]
 mod trail_tests;
 #[cfg(test)]

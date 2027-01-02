@@ -83,6 +83,11 @@ impl Control {
         }
     }
 
+    /// Whether nobody has said yet where the gateway keeps what it learns.
+    pub fn is_new(&self) -> bool {
+        matches!(&*self.standing.read().unwrap_or_else(PoisonError::into_inner), Standing::New)
+    }
+
     /// The token setup asks for, when it is a random one: the log is one of
     /// the places it is found.
     pub fn setup_token(&self) -> Option<String> {

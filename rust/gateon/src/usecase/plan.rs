@@ -121,6 +121,8 @@ impl Pool {
 /// A route, ready to take requests.
 #[derive(Debug)]
 pub struct Way {
+    /// The route.
+    pub id: String,
     /// Which requests it takes.
     pub rule: Rule,
     /// Whether it is served over TLS only.
@@ -397,7 +399,8 @@ impl Plan {
         if let Some(why) = &broken {
             self.troubles.push(format!("route {:?} turns everybody away: {why}", route.id));
         }
-        Way { rule, is_tls_only: route.tls.is_some(), pool: self.pools.get(&route.service_id).cloned(), chain, broken }
+        let (id, pool) = (route.id.clone(), self.pools.get(&route.service_id).cloned());
+        Way { id, rule, is_tls_only: route.tls.is_some(), pool, chain, broken }
     }
 }
 

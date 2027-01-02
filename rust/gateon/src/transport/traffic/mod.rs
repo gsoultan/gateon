@@ -19,6 +19,7 @@ use self::chain::Passage;
 use self::draft::Draft;
 use self::encoders::{Encoders, Reads};
 use self::keep::Keeper;
+use self::notes::refused;
 use self::outlet::{Head, Outlet};
 use self::reply::{Id, Said};
 use self::screen::Screen;
@@ -30,6 +31,7 @@ use crate::domain::path::{Path, Refused};
 use crate::domain::policy::Change;
 use crate::domain::rule::Asked;
 use crate::domain::secret;
+use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::domain::{forward, target};
 use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Passing, Plan, Pool, Sink, Trouble, Way};
 
@@ -48,6 +50,7 @@ mod guard_tests;
 mod guards;
 mod keep;
 mod login;
+mod notes;
 mod outlet;
 #[cfg(test)]
 mod plugin_tests;
@@ -56,6 +59,8 @@ mod queries;
 mod reply;
 mod schemas;
 mod screen;
+#[cfg(test)]
+mod sight_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -146,14 +151,32 @@ impl Traffic {
     pub fn stream(&self, door: &Door, from: IpAddr) -> Option<Arc<Way>> {
         let (from, plan) = (from.to_canonical(), self.plan());
         let way = plan.entry(&door.id)?.stream.clone()?;
-        (!self.is_fenced(&plan, from, || None) && way.admits(from)).then_some(way)
+        (self.fence(&plan, from, || None).is_none() && way.admits(from)).then_some(way)
     }
 
-    /// Whether `client` is turned away, or is where nobody may come from.
-    fn is_fenced(&self, plan: &Plan, client: IpAddr, print: impl FnOnce() -> Option<[u8; 23]>) -> bool {
-        self.control.is_banned(client)
-            || self.control.is_barred(client, print)
-            || plan.fence.as_ref().is_some_and(|(list, atlas)| !guards::admits(list, atlas.as_deref(), client))
+    /// Why `client` is turned away whatever it wants, if it is.
+    fn fence(&self, plan: &Plan, client: IpAddr, print: impl FnOnce() -> Option<[u8; 23]>) -> Option<Fence> {
+        if self.control.is_banned(client) {
+            return Some(Fence::Trapped);
+        }
+        if self.control.is_barred(client, print) {
+            return Some(Fence::Blocked);
+        }
+        let (list, atlas) = plan.fence.as_ref()?;
+        (!guards::admits(list, atlas.as_deref(), client)).then_some(Fence::Abroad)
+    }
+
+    /// The same for the dashboard.
+    fn fenced(&self, why: Fence, client: IpAddr) -> Finding {
+        let out = |details: &str| Finding { score: 0.0, ..refused("ip_mitigation", "threat_intel", Severity::High, details) };
+        match why {
+            Fence::Trapped => out("It is turned away for a while, for it walked into a trap."),
+            Fence::Blocked => out("It is turned away by a block."),
+            Fence::Abroad => {
+                let plan = self.plan();
+                guards::abroad(plan.fence.as_ref().and_then(|(_, atlas)| atlas.as_deref()), client)
+            }
+        }
     }
 
     /// The connections to the backends.
@@ -166,6 +189,17 @@ impl Traffic {
     pub fn serve<S: Service>(self: &Rc<Self>, door: Door, gate: S) -> impl Service + use<S> {
         Entrance { traffic: self.clone(), door, gate }
     }
+}
+
+/// Why somebody is turned away whatever they want.
+#[derive(Clone, Copy)]
+enum Fence {
+    /// They walked into a trap.
+    Trapped,
+    /// Somebody blocked them.
+    Blocked,
+    /// Nobody may come from where they are.
+    Abroad,
 }
 
 /// How the connections to the backends are kept.
@@ -296,18 +330,20 @@ impl<S: Service> Entrance<S> {
         })
     }
 
-    /// Whether who sends it is turned away, or is where nobody may come from.
-    fn is_fenced(&self, req: &Request<'_>) -> bool {
+    /// Why who sends it is turned away whatever it is, if they are.
+    fn fence(&self, req: &Request<'_>) -> Option<Fence> {
         let client = caller::address(req, &self.traffic.control);
         let print = || draft::shown(req, self.door.is_tls).map(|shown| ja4h(&shown));
-        self.traffic.is_fenced(&self.traffic.plan(), client, print)
+        self.traffic.fence(&self.traffic.plan(), client, print)
     }
 
     async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
         let (began, status) = (Instant::now(), Cell::new(0));
         let id = Id::of(req, || self.traffic.name());
         let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, &status, after);
-        if self.is_fenced(req) {
+        if let Some(why) = self.fence(req) {
+            let client = caller::address(req, &self.traffic.control);
+            self.traffic.witness(self.traffic.fenced(why, client), req, self.door.is_tls, (client, ""));
             return outlet(Vec::new()).say(Said::text(StatusCode::FORBIDDEN, "Forbidden\n")).await;
         }
         let path = match Self::read(req) {
@@ -320,7 +356,9 @@ impl<S: Service> Entrance<S> {
         let plan = self.traffic.plan();
         if let Some(what) = plan.decoys.caught(&path.routed, |name| first(req, name)) {
             let client = caller::address(req, &self.traffic.control);
-            return outlet(Vec::new()).say(self.traffic.decoyed(req, client, (&plan.decoys, &what))).await;
+            let (said, finding) = self.traffic.decoyed(req, client, (&plan.decoys, &what));
+            self.traffic.witness(finding, req, self.door.is_tls, (client, ""));
+            return outlet(Vec::new()).say(said).await;
         }
         let way = self.choose(&plan, req, &path);
         let is_secure = self.is_secure(req);
@@ -334,12 +372,12 @@ impl<S: Service> Entrance<S> {
         passage.bait(&plan);
         if let Err(said) = passage.enter(&way.chain).await {
             outlet(std::mem::take(&mut passage.after)).without_service().say(said).await;
-            return self.note(&passage, began, &status);
+            return self.note(&passage, &way.id, began, &status);
         }
         let answering = plan.entry(&self.door.id).map_or(KEPT_FOR, |entry| entry.answering);
         let outlet = outlet(std::mem::take(&mut passage.after));
         self.answer(&mut passage, way.pool.as_deref(), answering, outlet).await;
-        self.note(&passage, began, &status);
+        self.note(&passage, &way.id, began, &status);
     }
 
     /// Answers from what is kept, or from the backend.
@@ -386,7 +424,7 @@ impl<S: Service> Entrance<S> {
             match done {
                 _ if has_failed && left > 0 && !outlet.has_begun() => {}
                 Ok(trailers) => {
-                    told.append(&mut screen.told);
+                    told.append(std::mem::take(&mut screen.told));
                     return outlet.finish(trailers).await;
                 }
                 Err(trouble) => break trouble,
@@ -395,7 +433,7 @@ impl<S: Service> Entrance<S> {
             body.rewind();
             wait = (wait * 2).min(LONGEST_WAIT);
         };
-        told.append(&mut screen.told);
+        told.append(std::mem::take(&mut screen.told));
         if outlet.has_begun() {
             return outlet.abort();
         }
@@ -415,14 +453,16 @@ impl<S: Service> Entrance<S> {
     }
 
     /// Writes down what came of a request, where the route asks for that.
-    fn note(&self, passage: &Passage<'_>, began: Instant, status: &Cell<u16>) {
-        for (what, why) in &passage.told {
-            self.traffic.control.log_of_request(Level::Warn, what, &[("path", &passage.req.path()), ("why", why)]);
-        }
+    fn note(&self, passage: &Passage<'_>, route: &str, began: Instant, status: &Cell<u16>) {
+        passage.told.write(&self.traffic, passage.req, self.door.is_tls, (passage.draft.client, route));
         if let Some(bits) = passage.body.is_noise() {
             let about: [(&str, &dyn std::fmt::Display); 3] =
                 [("client", &passage.draft.client), ("path", &passage.req.path()), ("bits_per_byte", &bits)];
             self.traffic.control.log_of_request(Level::Warn, "what says to be a text is as even as noise", &about);
+            let why = format!("It says to send a text, and what it sent is as even as noise: {bits:.2} bits for a byte.");
+            let odd = refused("high_entropy_payload", "advanced", Severity::Medium, why);
+            let odd = Finding { outcome: Outcome::Detected, ..odd };
+            self.traffic.witness(odd, passage.req, self.door.is_tls, (passage.draft.client, route));
         }
         let Some(name) = passage.log else { return };
         let (draft, took) = (&passage.draft, began.elapsed().as_micros() as f64 / 1000.0);
@@ -450,11 +490,11 @@ impl<S: Service> Service for Entrance<S> {
     }
 
     fn is_stream(&self, req: &Request<'_>) -> bool {
-        !self.is_ours(req) || self.gate.is_stream(req) || self.is_fenced(req)
+        !self.is_ours(req) || self.gate.is_stream(req) || self.fence(req).is_some()
     }
 
     async fn call_stream(&self, req: Request<'_>, body: BodyReader, answer: ResponseWriter) {
-        if self.is_ours(&req) && !self.is_fenced(&req) {
+        if self.is_ours(&req) && self.fence(&req).is_none() {
             return self.gate.call_stream(req, body, answer).await;
         }
         self.carry(&req, body, answer).await;

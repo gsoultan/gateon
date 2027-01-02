@@ -23,6 +23,7 @@ pub mod places;
 pub mod program;
 pub mod remote;
 mod rules;
+pub mod threats;
 mod tokens;
 mod trust;
 pub mod upstream;

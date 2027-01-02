@@ -78,4 +78,6 @@ pub fn service(control: &Arc<Control>, management: &Rc<Management>, log: &Logger
 }
 
 #[cfg(test)]
+mod finding_tests;
+#[cfg(test)]
 mod tests;

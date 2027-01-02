@@ -74,6 +74,8 @@ pub struct Control {
     pub(super) holding: super::holding::Holding,
     /// How much requests have had written in the log.
     pub(super) quota: super::quota::Quota,
+    /// What was found out about requests.
+    pub(super) found: super::threats::Found,
     /// Who is turned away by a block.
     pub(super) barred: super::barred::Barred,
     /// How the clients have behaved.
@@ -111,7 +113,7 @@ impl Control {
     pub fn open(env: Env) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&env.data_dir)?;
         let globals = Globals::load(&env.files.global, env.encryption_key.as_deref())?;
-        let control = Self {
+        let mut control = Self {
             budget: Budget::new(env.sign_ins_per_minute),
             env,
             globals,
@@ -140,26 +142,25 @@ impl Control {
             listened: super::doors::Listened::default(),
             holding: super::holding::Holding::default(),
             quota: super::quota::Quota::default(),
-            barred: super::barred::Barred::default(),
-            conduct: super::conduct::Conduct::default(),
+            found: super::threats::Found::default(),
+            barred: <_>::default(),
+            conduct: <_>::default(),
             walls: <_>::default(),
             crawlers: super::crawlers::Crawlers::default(),
             receiving: AtomicBool::new(false),
         };
-        let config = control.globals.get();
-        let has_key = config.auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());
+        let has_key = control.globals.get().auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());
         if control.globals.is_saved() && has_key {
             control.reopen();
-            // Nobody gets in between the start and the first look. If the
-            // database is down the log says so already.
+            // Nobody gets in before the first look.
             let _ = control.tend_blocks();
         } else {
-            // The traffic does not wait for somebody to set up the dashboard.
+            // The traffic does not wait for the dashboard to be set up.
             control.tell_left_out(&control.objects.load_files(&control.env)?);
         }
         if control.is_setup_required() {
             let token = Token::issue(control.env.setup_token.as_deref(), &control.env.data_dir)?;
-            *control.token.lock().unwrap_or_else(PoisonError::into_inner) = Some(token);
+            control.token = Mutex::new(Some(token));
         }
         Ok(Arc::new(control))
     }

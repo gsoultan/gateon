@@ -11,7 +11,8 @@ use kinetio_http::{Request, StatusCode};
 use super::Traffic;
 use super::draft::Draft;
 use super::encoders::Reads;
-use super::guards::admits;
+use super::guards::{abroad, admits};
+use super::notes::{Notes, refused};
 use super::outlet::After;
 use super::reply::Said;
 use super::screen::Eye;
@@ -20,6 +21,7 @@ use crate::domain::policy::{
     Change, Coding, Compress, Cors, Counted, Headers, Proto, Rate, Reroute, Transform, Work, for_anybody,
 };
 use crate::domain::rule::Asked;
+use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::usecase::{Busy, Cache, Held, Incoming, Link, Memory, Share, Trouble, Who};
 
 /// The largest body that is held so that a request can be sent again.
@@ -56,8 +58,8 @@ pub struct Passage<'a> {
     pub is_asking: bool,
     /// What is answered when none did after all.
     pub owed: Option<Said>,
-    /// What the operator has to know of it, and why.
-    pub told: Vec<(&'static str, String)>,
+    /// What is to be known of it.
+    pub told: Notes,
     /// What its body takes of the memory there is for that.
     pub share: Option<Share<'a>>,
     /// The firewalls that are to see its answer.
@@ -99,7 +101,7 @@ impl<'a> Passage<'a> {
             tenant: None,
             is_asking: false,
             owed: None,
-            told: Vec::new(),
+            told: Notes::default(),
             share: None,
             eyes: Vec::new(),
             lure: String::new(),
@@ -186,6 +188,7 @@ impl<'a> Passage<'a> {
             (Work::Binding(how), _) => self.bound(how)?,
             (Work::Countries(countries), Memory::Atlas(atlas)) => {
                 if !admits(&countries.list, atlas.as_deref(), self.draft.client) {
+                    self.told.find(abroad(atlas.as_deref(), self.draft.client));
                     return Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n"));
                 }
                 return Ok(());
@@ -232,6 +235,12 @@ impl<'a> Passage<'a> {
             (Work::Rate(Rate { is_shared: false, of: of @ (Counted::Address | Counted::Tenant), .. }), Memory::Rate(rate)) => {
                 let who = self.tenant.filter(|_| *of == Counted::Tenant).unwrap_or(client);
                 rate.take(who).map_err(|wait| {
+                    self.told.find(refused(
+                        "rate_limit",
+                        "abuse",
+                        Severity::Medium,
+                        "It sent more requests than the route takes.",
+                    ));
                     let said = Said::json(StatusCode::TOO_MANY_REQUESTS, self.draft.id, "too many requests");
                     said.with("Retry-After", seconds(wait))
                 })?;
@@ -285,6 +294,10 @@ impl<'a> Passage<'a> {
     fn cors(&mut self, cors: &Cors) -> Result<(), Said> {
         let header = |name: &str| super::first(self.req, name);
         let ruling = cors.judge(&Asked { method: self.draft.method(), host: "", path: "", header: &header });
+        let is_refused = ruling.as_ref().is_some_and(|ruling| ruling.refusal.is_some());
+        if let Some(finding) = is_refused.then(|| self.other_site()).flatten() {
+            self.told.find(finding);
+        }
         match ruling {
             Some(ruling) if ruling.is_preflight => Err(ruling
                 .headers
@@ -298,6 +311,23 @@ impl<'a> Passage<'a> {
                 Ok(())
             }
         }
+    }
+
+    /// A page of another site asks, which may not read the answer. It gets
+    /// one, and the browser keeps it.
+    fn other_site(&self) -> Option<Finding> {
+        let origin = super::first(self.req, "origin").filter(|origin| !origin.is_empty())?;
+        let is_own = origin.split_once("://").is_some_and(|(_, host)| Some(host) == self.req.header("host"));
+        (!is_own).then(|| Finding {
+            outcome: Outcome::Detected,
+            advice: "If that site is yours, name it and what it may do in the route's CORS middleware.".into(),
+            ..refused(
+                "cors_violation",
+                "security",
+                Severity::Low,
+                format!("A page of {origin} asked for what the route does not let it."),
+            )
+        })
     }
 
     fn grpc_web(&mut self) {

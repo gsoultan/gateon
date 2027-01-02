@@ -57,6 +57,7 @@ pub mod settings;
 pub mod source;
 pub mod suspicion;
 pub mod target;
+pub mod threat;
 pub mod times;
 pub mod token;
 pub mod totp;

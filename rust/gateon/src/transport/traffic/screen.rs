@@ -13,10 +13,12 @@ use gateon_waf::leaks::{has_any, is_of_leak, redacted};
 use kinetio::spawn_blocking;
 use kinetio_http::{HeaderList, StatusCode};
 
+use super::notes::{Notes, refused as blocked};
 use super::outlet::{Head, Outlet, is_of_one_body};
 use super::reply::Said;
-use super::walls::{finding, is_observed, refusal};
+use super::walls::{finding, is_observed, refusal, threat};
 use crate::domain::policy::Leak;
+use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::usecase::{Gone, Settings, Sink, Turn};
 
 /// A body that is looked through at once.
@@ -46,8 +48,19 @@ impl<'a> Eye<'a> {
     }
 }
 
-/// What the operator has to know, and why.
-type Note = (&'static str, String);
+/// What an answer held that must not leave.
+fn leaked(decision: &Decision, seen: &Transaction, outcome: Outcome) -> Finding {
+    let Finding { category, severity, score, details, rules, .. } = threat(decision, seen, false);
+    Finding { category, severity, score, rules, outcome, ..leak(format!("{details}.")) }
+}
+
+fn leak(details: String) -> Finding {
+    Finding {
+        advice: "The backend sent this. Have it send something else; whoever got the answer did nothing wrong.".into(),
+        is_of_backend: true,
+        ..blocked("data_exposure", "dlp", Severity::High, details)
+    }
+}
 
 /// How an answer fares.
 #[derive(Default)]
@@ -70,8 +83,8 @@ enum State {
 pub struct Screen<'a> {
     eyes: Vec<Eye<'a>>,
     state: State,
-    /// What was found.
-    pub told: Vec<Note>,
+    /// What is to be known of it.
+    pub told: Notes,
 }
 
 /// How a body is packed.
@@ -151,11 +164,11 @@ fn is_readable(kind: &str) -> bool {
 
 /// What came of a body: another one in its place, or the status it is
 /// refused with.
-type Outcome = (Result<Option<Vec<u8>>, u16>, Vec<Note>);
+type Looked = (Result<Option<Vec<u8>>, u16>, Notes);
 
 /// Looks through a body, or the beginning of one.
-fn look(eyes: Vec<(How, Box<Transaction>)>, packing: Option<Packing>, body: &[u8], is_whole: bool) -> Outcome {
-    let (mut told, mut other) = (Vec::new(), None);
+fn look(eyes: Vec<(How, Box<Transaction>)>, packing: Option<Packing>, body: &[u8], is_whole: bool) -> Looked {
+    let (mut told, mut other) = (Notes::default(), None);
     for (how, mut seen) in eyes {
         let (text, is_all) = match (&other, packing) {
             (Some(other), _) => (Cow::Borrowed(Vec::as_slice(other)), true),
@@ -168,6 +181,7 @@ fn look(eyes: Vec<(How, Box<Transaction>)>, packing: Option<Packing>, body: &[u8
         seen.write_response_body(&text);
         let decision = seen.process_response_body();
         if is_observed(&decision) {
+            told.find(leaked(&decision, &seen, Outcome::Detected));
             told.push(("the firewall would have refused an answer", finding(&decision)));
         }
         if !decision.is_blocked() {
@@ -175,21 +189,26 @@ fn look(eyes: Vec<(How, Box<Transaction>)>, packing: Option<Packing>, body: &[u8
         }
         let is_leak = decision.finding().is_some_and(|found| is_of_leak(found.rule().id));
         match how.leak {
-            Leak::Record if is_leak => told.push(("an answer leaks, and was sent", finding(&decision))),
+            Leak::Record if is_leak => {
+                told.find(leaked(&decision, &seen, Outcome::Detected));
+                told.push(("an answer leaks, and was sent", finding(&decision)));
+            }
             Leak::Redact if is_leak && is_all && is_whole => match redacted(&text, how.level) {
                 Some(clean) => {
+                    told.find(leaked(&decision, &seen, Outcome::Redacted));
                     told.push(("a leak was taken out of an answer", finding(&decision)));
                     other = Some(clean);
                 }
-                None => return (Err(refused(&decision, &mut told)), told),
+                None => return (Err(refused(&decision, &seen, &mut told)), told),
             },
-            _ => return (Err(refused(&decision, &mut told)), told),
+            _ => return (Err(refused(&decision, &seen, &mut told)), told),
         }
     }
     (Ok(other), told)
 }
 
-fn refused(decision: &Decision, told: &mut Vec<Note>) -> u16 {
+fn refused(decision: &Decision, seen: &Transaction, told: &mut Notes) -> u16 {
+    told.find(leaked(decision, seen, Outcome::Blocked));
     told.push(("the firewall refused an answer", finding(decision)));
     decision.status()
 }
@@ -198,7 +217,7 @@ impl<'a> Screen<'a> {
     /// What these look at; nothing is held when there are none.
     pub fn new(eyes: Vec<Eye<'a>>) -> Self {
         let state = if eyes.is_empty() { State::Passing } else { State::Waiting };
-        Self { eyes, state, told: Vec::new() }
+        Self { eyes, state, told: Notes::default() }
     }
 
     /// How much of an answer is held.
@@ -221,10 +240,11 @@ impl<'a> Screen<'a> {
             head.headers.iter().for_each(|(name, value)| eye.seen.add_response_header(name, value));
             let decision = eye.seen.process_response_headers();
             if is_observed(&decision) {
+                self.told.find(leaked(&decision, &eye.seen, Outcome::Detected));
                 self.told.push(("the firewall would have refused an answer", finding(&decision)));
             }
             if decision.is_blocked() {
-                self.state = State::Refused(refused(&decision, &mut self.told));
+                self.state = State::Refused(refused(&decision, &eye.seen, &mut self.told));
                 return;
             }
         }
@@ -282,8 +302,8 @@ impl<'a> Screen<'a> {
             let found = look(eyes, packing, &body, is_whole);
             (body, found)
         };
-        let (mut body, (outcome, mut told)) = if is_short { look() } else { spawn_blocking(look).await };
-        self.told.append(&mut told);
+        let (mut body, (outcome, told)) = if is_short { look() } else { spawn_blocking(look).await };
+        self.told.append(told);
         match outcome {
             Err(status) => {
                 self.state = State::Refused(status);
@@ -307,13 +327,19 @@ impl<'a> Screen<'a> {
             if !has_any(events, how.level) {
                 continue;
             }
+            let leak = |outcome| Finding { outcome, ..leak("It leaks something in an event.".into()) };
             match (how.leak, how.leak.eq(&Leak::Redact).then(|| redacted(events, how.level)).flatten()) {
-                (Leak::Record, _) => self.told.push(("an answer leaks, and was sent", "in an event".to_owned())),
+                (Leak::Record, _) => {
+                    self.told.find(leak(Outcome::Detected));
+                    self.told.push(("an answer leaks, and was sent", "in an event".to_owned()));
+                }
                 (_, Some(clean)) => {
+                    self.told.find(leak(Outcome::Redacted));
                     self.told.push(("a leak was taken out of an answer", "in an event".to_owned()));
                     *events = clean;
                 }
                 (_, None) => {
+                    self.told.find(leak(Outcome::Blocked));
                     self.told.push(("the firewall ended an answer", "an event leaks".to_owned()));
                     self.state = State::Refused(StatusCode::FORBIDDEN.as_u16());
                     return Err(Gone);

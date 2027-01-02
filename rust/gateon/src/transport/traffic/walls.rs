@@ -3,14 +3,19 @@
 
 //! The firewall on the way of a request.
 
+use std::borrow::Cow;
+
+use gateon_waf::builtin::built_in;
 use gateon_waf::gwaf::{Decision, Reason, Transaction};
 use kinetio_http::{StatusCode, Version};
 
 use super::chain::Passage;
+use super::notes::{points, refused};
 use super::reply::Said;
 use super::screen::Eye;
 use crate::domain::policy::Change;
 use crate::domain::suspicion::{MEASURED, SAMPLE, broken, hidden, is_forged, is_no_browser, is_noise};
+use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::usecase::{Body, Head, Held, Read, Settings, Wall, is_repeated};
 
 /// What everybody is told who is refused. It does not say which rule it was:
@@ -40,6 +45,116 @@ fn protocol(version: Version) -> &'static str {
     }
 }
 
+/// What is wrong with the form of a request, and what is as even as noise.
+const FORM: &str = "protocol_violation";
+const NOISE: &str = "fast_path_entropy";
+/// How many rules are told of one request.
+const TOLD: usize = 16;
+
+/// What the dashboard calls a request that a firewall found something in.
+fn kind(decision: &Decision, category: &str, is_narrow: bool) -> &'static str {
+    match category {
+        _ if decision.is_blocked() => {
+            if is_repeated(decision) {
+                "waf_reputation_block"
+            } else {
+                "waf_blocked"
+            }
+        }
+        "sqli" if is_narrow => "sqli_detected",
+        "xss" if is_narrow => "xss_detected",
+        _ if is_narrow => "generic_attack",
+        _ => "waf_detected",
+    }
+}
+
+fn graded(severity: gateon_waf::gwaf::Severity) -> Severity {
+    use gateon_waf::gwaf::Severity as Of;
+    match severity {
+        Of::Critical => Severity::Critical,
+        Of::Error => Severity::High,
+        Of::Warning => Severity::Medium,
+        _ => Severity::Low,
+    }
+}
+
+/// What to do about it.
+fn advice(decision: &Decision) -> Cow<'static, str> {
+    let Some(rule) = decision.finding().map(gateon_waf::gwaf::Finding::rule) else {
+        return "If this is a request your application takes, raise the limit it met.".into();
+    };
+    match decision.reason() {
+        Reason::Schema => "If this is a request your API takes, the route's OpenAPI document is narrower than the API: change \
+                           the document. If it is not, there is nothing to do."
+            .into(),
+        _ if !decision.is_blocked() => "It was let through. See whether requests like this one are yours before the firewall \
+                                        refuses them."
+            .into(),
+        Reason::Threshold => format!(
+            "No single rule refused it, but {} points of several together. See what each found before you make an exception: \
+             one alone may mean nothing.",
+            decision.score()
+        )
+        .into(),
+        _ => format!(
+            "Rule {} refused it. If this is a request of yours, make an exception for this path and field only, and leave \
+             the rule on.",
+            rule.derived_from.unwrap_or(rule.id)
+        )
+        .into(),
+    }
+}
+
+/// The family of a rule: what the list of rules says, or else its first tag.
+fn family(rule: &gateon_waf::gwaf::Rule) -> String {
+    let listed = built_in(rule.derived_from.unwrap_or(rule.id).0).map(|rule| rule.category);
+    let tag = || rule.tags.first().map(|tag| tag.strip_prefix("attack-").unwrap_or(tag));
+    listed.or_else(tag).unwrap_or("general").to_ascii_lowercase()
+}
+
+/// A decision as the dashboard shows it.
+pub fn threat(decision: &Decision, seen: &Transaction, is_narrow: bool) -> Finding {
+    let found = decision.finding();
+    let (mut rules, mut texts) = (Vec::new(), Vec::new());
+    let (mut severity, mut category) = (Severity::Low, None);
+    for rule in found.map(gateon_waf::gwaf::Finding::rule).into_iter().chain(seen.matches().map(|one| one.rule)) {
+        let id = rule.derived_from.unwrap_or(rule.id).0;
+        severity = severity.max(graded(rule.severity));
+        category = category.or_else(|| Some(family(rule)));
+        if rules.len() < TOLD && !rules.contains(&id) {
+            rules.push(id);
+            texts.push(rule.msg.to_string());
+        }
+    }
+    let (category, severity) = match decision.reason() {
+        Reason::Schema => ("api_schema".to_owned(), Severity::Low),
+        _ => (category.unwrap_or_else(|| "general".to_owned()), severity),
+    };
+    if let (Some(first), Some(found)) = (texts.first_mut(), found) {
+        first.push_str(&format!(" in {}", found.target()));
+        if !found.key().is_empty() {
+            first.push_str(&format!(" {:?}", String::from_utf8_lossy(found.key())));
+        }
+    }
+    let mut details = if texts.is_empty() {
+        format!("The firewall could not judge it ({})", decision.reason().name())
+    } else {
+        texts.join("; ")
+    };
+    decision.detail().into_iter().for_each(|more| details.push_str(&format!(" ({more})")));
+    Finding {
+        kind: kind(decision, &category, is_narrow).into(),
+        category: category.into(),
+        severity,
+        score: points(severity),
+        details,
+        advice: advice(decision),
+        rules,
+        outcome: if decision.is_blocked() { Outcome::Blocked } else { Outcome::Detected },
+        is_of_backend: false,
+    }
+}
+
 /// What was found and where, for the operator. What the client sent is not
 /// in it but for the names it gave.
 pub fn finding(decision: &Decision) -> String {
@@ -62,12 +177,12 @@ impl<'a> Passage<'a> {
         let client = self.draft.client;
         let reputation = 100.0 - self.traffic.control.threat(client);
         if !how.is_narrow()
-            && let Some((status, why)) = self.flaw(how, reputation)
+            && let Some((status, kind, why)) = self.flaw(how, reputation)
         {
-            self.odd(how, status, why)?;
+            self.odd(how, (status, kind), why)?;
         }
         let (seen, decision) = self.head(wall, reputation);
-        self.decided(wall, &decision)?;
+        self.decided(wall, &seen, &decision)?;
         let body = self.body_for(how, reputation).await?;
         let (control, kept) = (&self.traffic.control, self.draft.body != Body::None && !body.is_empty());
         let (places, most) = control.room_for_rules();
@@ -78,7 +193,7 @@ impl<'a> Passage<'a> {
         // Not even an open firewall lets those through: who wants to get past
         // it would only have to send many.
         let Read::Done(seen, decision, turn) = read else { return Err(busy()) };
-        self.decided(wall, &decision)?;
+        self.decided(wall, &seen, &decision)?;
         if !how.is_narrow() {
             self.draft.set("X-Gateon-Reputation", Change::Set(format!("{reputation:.0}")));
         }
@@ -89,28 +204,36 @@ impl<'a> Passage<'a> {
     }
 
     /// What is wrong with the request whatever it says.
-    fn flaw(&self, how: &Settings, reputation: f64) -> Option<(u16, String)> {
+    fn flaw(&self, how: &Settings, reputation: f64) -> Option<(u16, &'static str, String)> {
         let headers = || self.req.headers().iter().map(|header| (header.name, header.value));
         if how.checks_form
             && let Some((status, why)) = broken(self.draft.method(), &how.methods, headers())
         {
-            return Some((status, why.into()));
+            return Some((status, FORM, why.into()));
         }
         if let Some((name, bits)) = how.entropy.and_then(|most| hidden(headers(), leeway(most, reputation))) {
-            return Some((403, format!("the header {name} is as even as noise: {bits:.2} bits for a byte")));
+            return Some((403, NOISE, format!("the header {name} is as even as noise: {bits:.2} bits for a byte")));
         }
         let header = |name: &str| super::first(self.req, name);
         let is_http1 = matches!(self.req.version(), Version::Http10 | Version::Http11);
         let agent = header("user-agent").filter(|_| how.checks_browsers).unwrap_or_default();
         if let Some(why) = is_no_browser(agent, is_http1, |name| header(name).is_some()) {
-            return Some((403, why.into()));
+            return Some((403, "fast_path_fingerprint", why.into()));
         }
-        header("authorization").is_some_and(is_forged).then(|| (403, "the bearer is no token of the kind it says".into()))
+        header("authorization")
+            .is_some_and(is_forged)
+            .then(|| (403, "fast_path_malformed_token", "the bearer is no token of the kind it says".into()))
     }
 
     /// Refuses a request that is odd, unless the firewall only watches.
-    fn odd(&mut self, how: &Settings, status: u16, why: String) -> Result<(), Said> {
-        if how.is_watching() {
+    fn odd(&mut self, how: &Settings, (status, kind): (u16, &'static str), why: String) -> Result<(), Said> {
+        let is_watching = how.is_watching();
+        self.told.find(Finding {
+            outcome: if is_watching { Outcome::Detected } else { Outcome::Blocked },
+            advice: "If this is a client of yours, switch the check off for its route, or raise its limit.".into(),
+            ..refused(kind, "protocol", Severity::Medium, format!("What it sent is odd: {why}."))
+        });
+        if is_watching {
             self.told.push(("the firewall would have refused a request", why));
             return Ok(());
         }
@@ -166,7 +289,7 @@ impl<'a> Passage<'a> {
                 if how.is_open() {
                     self.told.push(("the firewall let a request through unread", why));
                 } else {
-                    self.odd(how, 413, why)?;
+                    self.odd(how, (413, FORM), why)?;
                 }
                 return Ok(Vec::new());
             }
@@ -176,7 +299,7 @@ impl<'a> Passage<'a> {
         let most = most.map(|most| leeway(most, reputation) + self.more_for_kind());
         let bits = most.and_then(|most| is_noise(body.get(..body.len().min(SAMPLE)).unwrap_or_default(), most));
         if let Some(bits) = bits {
-            self.odd(how, 403, format!("the body is as even as noise: {bits:.2} bits for a byte"))?;
+            self.odd(how, (403, NOISE), format!("the body is as even as noise: {bits:.2} bits for a byte"))?;
         }
         Ok(body)
     }
@@ -188,7 +311,10 @@ impl<'a> Passage<'a> {
     }
 
     /// Does what the firewall decided.
-    fn decided(&mut self, wall: &Wall, decision: &Decision) -> Result<(), Said> {
+    fn decided(&mut self, wall: &Wall, seen: &Transaction, decision: &Decision) -> Result<(), Said> {
+        if decision.is_blocked() || is_observed(decision) {
+            self.told.find(threat(decision, seen, wall.how.is_narrow()));
+        }
         if is_observed(decision) {
             self.told.push(("the firewall would have refused a request", finding(decision)));
         }

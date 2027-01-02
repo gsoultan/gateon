@@ -67,6 +67,7 @@ pub fn run() -> Result<()> {
                 .server(shift(&control, log.clone()))
                 .server(bar(&control, log.clone()))
                 .server(count(&control, log.clone()))
+                .server(keep(&control, log.clone()))
                 .server(look(&control, &log))
         } else {
             app
@@ -200,6 +201,25 @@ fn bar(control: &Arc<Control>, log: Logger) -> Job {
         }
     };
     Job::new("blocks", BARRED, work).logger(log)
+}
+
+/// How soon what was found out about requests is written down.
+const KEPT: Duration = Duration::from_secs(1);
+
+/// Writes down what was found out about requests.
+fn keep(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| {
+        if control.is_new() {
+            return Ok(());
+        }
+        match control.run(Control::tend_threats).await {
+            // It waits until the database is back, which the log tells.
+            Err(e) if e.code == Code::UNAVAILABLE => Ok(()),
+            done => done,
+        }
+    };
+    Job::new("findings", KEPT, work).logger(log)
 }
 
 /// How often it is said how many lines were left out of the log.

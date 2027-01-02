@@ -6,15 +6,21 @@
 use kinetio_http::StatusCode;
 
 use super::chain::Passage;
+use super::notes::refused;
 use super::reply::Said;
 use crate::domain::multipart::is_form;
 use crate::domain::policy::Uploads;
+use crate::domain::threat::Severity;
 use crate::domain::upload::Refusal;
 use crate::usecase::{Body, Held, Inspector, Judgment};
 
 /// What malware counts for, and a file that is not allowed.
 const MALWARE: f64 = 45.0;
 const MISTAKE: f64 = 5.0;
+
+/// What those are on the dashboard.
+const HARMFUL: (&str, &str, Severity) = ("file_security_block", "malware", Severity::High);
+const POLICY: (&str, &str, Severity) = ("file_upload_refused", "filesecurity", Severity::Low);
 
 fn said(status: StatusCode, why: &str) -> Said {
     Said::text(status, format!("{why}\n"))
@@ -49,7 +55,7 @@ impl Passage<'_> {
     }
 
     fn judged(&mut self, judgment: Judgment, is_open: bool) -> Result<(), Said> {
-        let (status, why, points) = match judgment {
+        let (status, why, points, kind) = match judgment {
             Judgment::Clean => return Ok(()),
             Judgment::Unknown(why) => {
                 self.told.push(("an upload could not be looked through", why));
@@ -58,11 +64,13 @@ impl Passage<'_> {
             Judgment::Refused(Refusal::Malformed(_)) if is_open => return Ok(()),
             Judgment::Refused(Refusal::Malformed(why)) => return Err(said(StatusCode::BAD_REQUEST, why)),
             Judgment::Refused(Refusal::TooLarge) => return Err(said(StatusCode::PAYLOAD_TOO_LARGE, "File too large")),
-            Judgment::Refused(Refusal::Policy(why)) => (StatusCode::FORBIDDEN, why.to_owned(), MISTAKE),
-            Judgment::Refused(Refusal::Malware(why)) => (StatusCode::FORBIDDEN, why, MALWARE),
-            Judgment::Infected(name) => (StatusCode::FORBIDDEN, format!("Malware detected: {name}"), MALWARE),
+            Judgment::Refused(Refusal::Policy(why)) => (StatusCode::FORBIDDEN, why.to_owned(), MISTAKE, POLICY),
+            Judgment::Refused(Refusal::Malware(why)) => (StatusCode::FORBIDDEN, why, MALWARE, HARMFUL),
+            Judgment::Infected(name) => (StatusCode::FORBIDDEN, format!("Malware detected: {name}"), MALWARE, HARMFUL),
         };
         self.traffic.control.fault(self.draft.client, points);
+        let (kind, category, severity) = kind;
+        self.told.find(refused(kind, category, severity, format!("It sent a file: {why}.")));
         let answer = said(status, &why);
         self.told.push(("an upload was refused", format!("{} sent it: {why}", self.draft.client)));
         Err(answer)

@@ -7,10 +7,22 @@ use beerus::Level;
 use kinetio_http::StatusCode;
 
 use super::chain::Passage;
+use super::notes::named;
 use super::reply::Said;
 use crate::domain::plugin::Seen;
 use crate::domain::policy::Change;
+use crate::domain::threat::{Finding, Severity};
 use crate::usecase::Runner;
+
+/// How bad something is that counts for so much.
+fn graded(score: f64) -> Severity {
+    match score {
+        90.0.. => Severity::Critical,
+        70.0.. => Severity::High,
+        40.0.. => Severity::Medium,
+        _ => Severity::Low,
+    }
+}
 
 impl Passage<'_> {
     /// Passes `wasm`.
@@ -32,7 +44,17 @@ impl Passage<'_> {
             self.traffic.control.log_of_request(Level::Info, "a module of a route says", &about);
         }
         let found = |one: &crate::domain::plugin::Finding| format!("{} ({}): {}", one.kind, one.score, one.details);
-        self.told.extend(wish.findings.iter().map(|one| ("a module of a route found something", found(one))));
+        for one in &wish.findings {
+            self.told.push(("a module of a route found something", found(one)));
+            self.told.find(Finding {
+                kind: named(&one.kind, "module_finding"),
+                category: "module".into(),
+                severity: graded(one.score),
+                score: if one.score.is_nan() { 0.0 } else { one.score.clamp(0.0, 100.0) },
+                details: one.details.clone(),
+                ..Finding::default()
+            });
+        }
         Ok(())
     }
 }
