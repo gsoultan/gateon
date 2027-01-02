@@ -436,9 +436,13 @@ impl std::fmt::Debug for StartEnv {
 impl StartEnv {
     fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
         let path = |name: &str| text(name).map(|said| said.map(PathBuf::from));
+        let previous = text(PREVIOUS_KEY)?;
+        if previous.as_ref().is_some_and(|key| key.len() < 32) {
+            return Err(invalid(format!("{PREVIOUS_KEY} must be at least 32 bytes, as every session key is")));
+        }
         Ok(Self {
             seed: path("GATEON_GLOBAL_CONFIG_SEED")?,
-            previous_session_key: long_enough(PREVIOUS_KEY, text(PREVIOUS_KEY)?)?,
+            previous_session_key: previous,
             geoip: (path("GATEON_GEOIP_DB_PATH")?, path("GATEON_GEOIP_COUNTRY_DB_PATH")?),
             unread: Vec::new(),
         })
@@ -807,7 +811,7 @@ mod tests {
             ("GATEON_MITIGATION_ALLOWLIST", "10.0.0.0/8 192.0.2.1"),
             ("GATEON_SETUP_TOKEN", "short"),
             ("GATEON_ENCRYPTION_KEY", "short"),
-            ("GATEON_PREVIOUS_SESSION_KEY", "short"),
+            ("GATEON_PREVIOUS_SESSION_KEY", "sixteen or more, and not enough"),
             ("GATEON_AUTH_ATTEMPTS_PER_MINUTE", "0"),
             ("GATEON_STREAM_MAX_LIFETIME", "long"),
             ("GATEON_PUBLISH_TIMEOUT", "0s"),
