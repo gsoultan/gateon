@@ -5,7 +5,6 @@
 
 use std::borrow::Cow;
 use std::net::{IpAddr, SocketAddr};
-use std::time::Duration;
 
 use kinetio_http::{Header, Method, Request, Version};
 
@@ -19,7 +18,7 @@ use crate::domain::path::{Path, Refused};
 use crate::domain::policy::{Change, Changes};
 use crate::domain::source::class;
 use crate::transport::caller::{self, SESSIONS};
-use crate::usecase::{Body, Control, Heading, Listener, Met, Passing, Who};
+use crate::usecase::{Body, Bounds, Control, Heading, Identity, Listener, Met, Passing, Pool, Who};
 
 /// A request as it will be sent.
 pub struct Draft<'a> {
@@ -76,12 +75,14 @@ impl<'a> Draft<'a> {
         }
     }
 
-    /// It on its way to a backend, which has so long to begin its answer.
-    pub fn passing<'b>(&'b self, answering: Duration, listener: Option<&'b dyn Listener>) -> Passing<'b> {
+    /// It on its way to a backend, whose answer has so long.
+    pub fn passing<'b>(&'b self, pool: &Pool, bounds: Bounds, listener: Option<&'b dyn Listener>) -> Passing<'b> {
         // The port is that of whoever connected, which may be a proxy.
         let client = Some(SocketAddr::new(self.client, self.req.peer().map_or(0, |peer| peer.port())));
+        let host = self.req.header("host").unwrap_or_default();
+        let identity = pool.identity(host, |name| self.header(name));
         let (method, body, is_upgrade) = (self.method(), self.body, self.is_upgrade);
-        Passing { method, body, is_upgrade, head: self, answering, client, listener }
+        Passing { method, body, is_upgrade, head: self, bounds, identity, client, listener }
     }
 
     /// Its method.
@@ -105,6 +106,13 @@ impl<'a> Draft<'a> {
         let name = name.into();
         self.claimed.push(name.clone());
         self.changes.push((name, Cow::Owned(change)));
+    }
+
+    /// Lets the client send no header that says who the gateway is to these
+    /// backends: only a middleware may.
+    pub fn claim(&mut self, pool: Option<&Pool>) {
+        let names = pool.into_iter().flat_map(|pool| pool.identities.iter()).filter_map(Identity::header);
+        self.claimed.extend(names.map(|name| name.to_owned().into()));
     }
 
     /// Its headers as the middlewares have left them so far, and what the

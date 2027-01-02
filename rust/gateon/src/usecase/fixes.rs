@@ -157,7 +157,7 @@ impl Control {
         if !self.database().map(Exceptions::new)?.add(made.collect::<Result<_>>()?)? {
             return Ok(Err(format!("There are {MOST_EXCEPTIONS} exceptions, which is the most. Nothing was changed.")));
         }
-        self.objects.touch();
+        self.has_changed()?;
         forgive();
         Ok(Ok(left_alone(&place)))
     }

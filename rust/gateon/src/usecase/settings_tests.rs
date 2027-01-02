@@ -13,7 +13,7 @@ use crate::domain::withheld::PLACEHOLDER;
 use crate::scratch;
 
 /// Somebody's change, for the audit trail.
-pub(super) fn note() -> Note {
+pub(crate) fn note() -> Note {
     Note { who: "ann".into(), ip: [192, 0, 2, 1].into(), action: "update", resource: "global_config", details: String::new() }
 }
 

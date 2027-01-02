@@ -27,13 +27,17 @@ const TEXTS: [(&str, Text); 7] = [
 ];
 const LISTS: [(&str, List); 2] =
     [("GATEON_TLS_DOMAINS", |tls| &mut tls.domains), ("GATEON_TLS_CIPHER_SUITES", |tls| &mut tls.cipher_suites)];
+/// Whether the gateway asks an authority for certificates of its domains. A
+/// file cannot say "no" apart from saying nothing, so the variable's "true"
+/// stands at every start; "false" keeps an address from saying it.
+const ACME: &str = "GATEON_ACME_ENABLED";
 /// Certificates: their file, that of the key and maybe that of the authority,
 /// with commas between them and semicolons between certificates.
 const CERTIFICATES: &str = "GATEON_TLS_CERTS";
 
 /// The variables that are read here.
 pub fn names() -> impl Iterator<Item = &'static str> {
-    TEXTS.iter().map(|(name, _)| *name).chain(LISTS.iter().map(|(name, _)| *name)).chain([CERTIFICATES])
+    TEXTS.iter().map(|(name, _)| *name).chain(LISTS.iter().map(|(name, _)| *name)).chain([ACME, CERTIFICATES])
 }
 
 fn acme(tls: &mut TlsConfig) -> &mut AcmeConfig {
@@ -46,6 +50,7 @@ pub struct Given {
     texts: Vec<(Text, String)>,
     lists: Vec<(List, Vec<String>)>,
     certificates: Vec<Certificate>,
+    has_acme: bool,
 }
 
 fn listed(text: &str) -> Vec<String> {
@@ -80,6 +85,12 @@ pub fn fill(config: &mut GlobalConfig, var: Var<'_>) -> Given {
             given.lists.push((place, list));
         }
     }
+    let has_address = var("GATEON_ACME_EMAIL").is_some_and(|email| !email.trim().is_empty());
+    let wants = var(ACME).map_or(has_address, |text| text.trim().eq_ignore_ascii_case("true"));
+    if wants && !acme(tls).enabled {
+        acme(tls).enabled = true;
+        given.has_acme = true;
+    }
     for one in certificates(&var(CERTIFICATES).unwrap_or_default()) {
         if tls.certificates.iter().all(|known| known.cert_file != one.cert_file) {
             tls.certificates.push(one.clone());
@@ -107,6 +118,9 @@ impl Given {
             if place(tls) == list {
                 place(tls).clear();
             }
+        }
+        if let Some(acme) = tls.acme.as_mut().filter(|_| self.has_acme) {
+            acme.enabled = false;
         }
         tls.certificates.retain(|one| !self.certificates.contains(one));
     }
@@ -163,5 +177,33 @@ mod tests {
         let mut config = of_file.clone();
         fill(&mut config, &|_| None);
         assert_eq!(config, of_file);
+    }
+
+    #[test]
+    fn certificates_are_asked_for_when_the_environment_says_so() {
+        let (on, off, address) = ((ACME, "true"), (ACME, "false"), ("GATEON_ACME_EMAIL", "a@a.example"));
+        let cases: [(&[(&str, &str)], bool); 5] = [
+            (&[], false),
+            (&[on], true),
+            (&[off, address], false),
+            (&[address], true),
+            (&[("GATEON_TLS_EMAIL", "a@a.example")], false),
+        ];
+        for (set, wanted) in cases {
+            let var = |name: &str| set.iter().find(|(of, _)| *of == name).map(|(_, text)| (*text).to_owned());
+            let mut config = GlobalConfig::default();
+            let given = fill(&mut config, &var);
+            let is_on =
+                |config: &GlobalConfig| config.tls.as_ref().and_then(|tls| tls.acme.as_ref()).is_some_and(|acme| acme.enabled);
+            assert_eq!(is_on(&config), wanted, "{set:?}");
+            given.take_out(&mut config);
+            assert!(!is_on(&config), "{set:?}: it is written to the file");
+        }
+        let own = AcmeConfig { enabled: true, ..AcmeConfig::default() };
+        let mut config =
+            GlobalConfig { tls: Some(TlsConfig { acme: Some(own), ..TlsConfig::default() }), ..GlobalConfig::default() };
+        let given = fill(&mut config, &|name| (name == ACME).then(|| "true".to_owned()));
+        given.take_out(&mut config);
+        assert!(config.tls.and_then(|tls| tls.acme).is_some_and(|acme| acme.enabled), "the file's own word is taken out");
     }
 }

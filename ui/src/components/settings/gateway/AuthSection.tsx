@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-import { Text, Stack, Divider, Switch, Alert, Box } from "@mantine/core";
+import { Text, Stack, Divider, Alert, Box } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
 import type { AuthConfig } from "../../../types/gateon";
 import { StoredSecretInput, type SecretReplaceConfirm } from "../StoredSecretInput";
@@ -46,43 +46,31 @@ export function AuthSection({ auth, onChange, disabled: formDisabled }: AuthSect
       />
       <Stack gap="md">
         <AdminOnlyNote locked={locked} />
-        <Switch
-          label="Enable Role-Based Access Control (PASETO)"
-          checked={auth.enabled || false}
+        <Text size="sm" c="dimmed">
+          The dashboard and its API always ask for a sign-in; what an account may do follows from its role.
+        </Text>
+        <StoredSecretInput
+          label="PASETO Symmetric Key"
+          placeholder="32 characters minimum"
           disabled={disabled}
-          onChange={(e) =>
-            onChange({
-              ...auth,
-              enabled: e.currentTarget.checked,
-            })
+          value={auth.pasetoSecret}
+          onChange={(pasetoSecret) =>
+            onChange({ ...auth, pasetoSecret })
           }
+          generate={() => generateRandomString(32)}
+          confirm={SESSION_KEY_ROTATION}
         />
-        {auth.enabled && (
-          <Stack gap="md">
-            <StoredSecretInput
-              label="PASETO Symmetric Key"
-              placeholder="32 characters minimum"
-              disabled={disabled}
-              value={auth.pasetoSecret}
-              onChange={(pasetoSecret) =>
-                onChange({ ...auth, pasetoSecret })
-              }
-              generate={() => generateRandomString(32)}
-              confirm={SESSION_KEY_ROTATION}
-            />
-            <AuthDatabaseFields auth={auth} onChange={onChange} disabled={disabled} />
-            <Alert
-              icon={<IconInfoCircle size={16} />}
-              color="brand"
-              variant="light"
-              radius="md"
-            >
-              Sensitive values (database URL, password) are encrypted in
-              global.json when GATEON_ENCRYPTION_KEY is set. Changing the
-              secret key invalidates all sessions.
-            </Alert>
-          </Stack>
-        )}
+        <AuthDatabaseFields auth={auth} onChange={onChange} disabled={disabled} />
+        <Alert
+          icon={<IconInfoCircle size={16} />}
+          color="brand"
+          variant="light"
+          radius="md"
+        >
+          Sensitive values (database URL, password) are encrypted in
+          global.json when GATEON_ENCRYPTION_KEY is set. Changing the
+          secret key invalidates all sessions.
+        </Alert>
       </Stack>
     </Box>
   );

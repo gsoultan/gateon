@@ -5,16 +5,19 @@
 //! it ends.
 
 use std::cell::{Cell, RefCell};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::net::IpAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use kinetio_http::{HeaderList, Request, Version};
 
-use super::crowd::{Crowd, Line};
-use crate::domain::cause::Cause;
+use super::crowd::{Crowd, Ill, Line};
+use crate::domain::cause::{Cause, Stage};
+use crate::domain::guess;
 use crate::domain::jot::Notes;
 use crate::domain::ranked::Sums;
+use crate::domain::sample::Sample;
 use crate::domain::tally::{Done, Fate, METHODS, Tally, place};
 use crate::domain::traced::headers;
 use crate::usecase::Served;
@@ -58,6 +61,9 @@ pub struct Tab {
     /// Whether it is traced however it ends, and the headers of its answer;
     /// none where no request is.
     traced: RefCell<Option<(bool, Notes)>>,
+    /// What its body and that of its answer begin with, where a trace is to
+    /// have that.
+    pub samples: Option<Rc<RefCell<[Sample; 2]>>>,
 }
 
 /// Where a request comes past on its way.
@@ -89,6 +95,7 @@ impl Tab {
             is_vouched: Cell::new(false),
             stops: Default::default(),
             traced: RefCell::new(None),
+            samples: None,
         }
     }
 
@@ -133,6 +140,13 @@ impl Tab {
     /// The client gets so much more of it.
     pub fn send(&self, bytes: usize) {
         self.sent.set(self.sent.get().saturating_add(bytes as u64));
+    }
+
+    /// It gets this next, before it is compressed.
+    pub fn sample(&self, piece: &[u8]) {
+        if let Some(samples) = &self.samples {
+            samples.borrow_mut().iter_mut().skip(1).for_each(|sample| sample.add(piece));
+        }
     }
 
     /// So much of it was compressed to that.
@@ -188,11 +202,32 @@ pub struct Counted<'a> {
     crowd: &'a Crowd,
     place: Cell<Option<Rc<Line>>>,
     client: Cell<Option<Rc<Line>>>,
+    req: &'a Request<'a>,
+}
+
+/// How a request that is over got its client nowhere, if it did.
+fn ill(req: &Request<'_>, done: &Done) -> Option<Ill> {
+    match (done.cause.map(Cause::stage), done.cause, done.status) {
+        (Some(Stage::Firewall | Stage::Deception), ..) => Some(Ill::Attack),
+        (_, None | Some(Cause::Basic | Cause::Forward), 401 | 403) => {
+            let shown = req.header("authorization").map(AsRef::as_ref);
+            guess::is_one(req.method().as_str(), req.path(), shown).then_some(Ill::Refused)
+        }
+        (_, None | Some(Cause::Unrouted), 404) => Some(Ill::Lost),
+        _ => None,
+    }
+}
+
+/// The same on every core.
+fn hash(path: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl<'a> Counted<'a> {
     /// One that has just come to `entry`.
-    pub fn new(req: &Request<'_>, entry: Option<&'a Served>, crowd: &'a Crowd) -> Self {
+    pub fn new(req: &'a Request<'a>, entry: Option<&'a Served>, crowd: &'a Crowd) -> Self {
         entry.into_iter().for_each(|entry| entry.all.open());
         let protocol = match req.version() {
             Version::Http2 => 1,
@@ -208,6 +243,7 @@ impl<'a> Counted<'a> {
             crowd,
             place: Cell::new(None),
             client: Cell::new(None),
+            req,
         }
     }
 
@@ -230,7 +266,12 @@ impl Drop for Counted<'_> {
         let micros = u64::try_from(done.took.as_micros()).unwrap_or(u64::MAX);
         let sums = Sums { requests: 1, taken: done.taken, sent: done.sent, micros };
         self.place.take().unwrap_or_else(|| self.crowd.astray()).add(sums);
-        self.client.take().into_iter().for_each(|client| client.add(sums));
+        if let Some(client) = self.client.take() {
+            client.add(sums);
+            if let Some(how) = ill(self.req, &done) {
+                client.fail(how, hash(self.req.path()));
+            }
+        }
         self.entry.into_iter().for_each(|entry| entry.all.close(&done));
         match (self.route.get(), self.entry) {
             (Some(route), _) => route.close(&done),

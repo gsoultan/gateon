@@ -26,7 +26,7 @@ use super::plan::Pool;
 use crate::data::upstream::{Aim, Hail, Limits, Upstream, Wire};
 use crate::domain::balance::{Backend, Open};
 use crate::domain::fields::Fields;
-use crate::domain::forward;
+use crate::domain::forward::{self, Streams};
 use crate::domain::queue::Place;
 use crate::domain::target::Scheme;
 
@@ -51,6 +51,8 @@ pub enum Trouble {
     Silent,
     /// It works on as many requests as it may, and none was done in time.
     Full,
+    /// The answer began, and was not out in time.
+    Late,
     /// The client has gone.
     Left,
     /// The client took too long over the request's body.
@@ -75,6 +77,16 @@ pub enum Body {
     Chunked,
 }
 
+/// The time an answer has.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds {
+    /// How long the backend may take to begin it, and how long it may then
+    /// take until it is out, if it is no stream.
+    pub answering: Duration,
+    /// Which answers are streams.
+    pub streams: Streams,
+}
+
 /// A request on its way.
 pub struct Passing<'a> {
     /// Its method.
@@ -85,8 +97,10 @@ pub struct Passing<'a> {
     pub is_upgrade: bool,
     /// Its head.
     pub head: &'a dyn Heading,
-    /// How long the backend may take to begin its answer.
-    pub answering: Duration,
+    /// The time its answer has.
+    pub bounds: Bounds,
+    /// Who the gateway is to the backend, if not who it usually is.
+    pub identity: Option<usize>,
     /// Who sent it; none when it is the gateway's own.
     pub client: Option<SocketAddr>,
     /// What hears first what the client says in the other protocol.
@@ -134,12 +148,31 @@ struct Exchange<'a> {
     is_sent: Cell<bool>,
     /// The answer's status.
     status: Cell<u16>,
+    /// Whether the answer is a stream.
+    is_stream: Cell<bool>,
 }
 
 impl<'a> Exchange<'a> {
     fn of(passing: &'a Passing<'a>, backend: &'a Backend, place: Option<Place<'a>>) -> Self {
         let place = Cell::new(place);
-        Self { passing, backend, place, began: Cell::new(None), is_sent: Cell::new(false), status: Cell::new(0) }
+        let (began, is_sent, status) = (Cell::new(None), Cell::new(false), Cell::new(0));
+        Self { passing, backend, place, began, is_sent, status, is_stream: Cell::new(false) }
+    }
+
+    /// The answer begins.
+    fn begin(&self, status: StatusCode, headers: &HeaderList, length: Option<u64>) {
+        self.began.set(Some(Instant::now()));
+        self.status.set(status.as_u16());
+        self.is_stream.set(self.passing.bounds.streams.has(status.as_u16(), headers.get("content-type"), length));
+    }
+
+    /// Passes the rest of the answer on, in the time it has. Whoever is slow
+    /// may be the client, so that is not held against the backend.
+    async fn within(&self, body: impl Future<Output = Result<(), Trouble>>) -> Result<(), Trouble> {
+        if self.is_stream.get() {
+            return body.await;
+        }
+        timeout(self.passing.bounds.answering, body).await.unwrap_or(Err(Trouble::Late))
     }
 }
 
@@ -193,7 +226,12 @@ impl Forwarder {
                 || (done.is_err()
                     && !matches!(
                         done,
-                        Err(Trouble::Left | Trouble::Slow | Trouble::Garbled | Trouble::TooLarge | Trouble::Ended(_))
+                        Err(Trouble::Left
+                            | Trouble::Late
+                            | Trouble::Slow
+                            | Trouble::Garbled
+                            | Trouble::TooLarge
+                            | Trouble::Ended(_))
                     ));
             backend.record(is_failed, began.unwrap_or_else(Instant::now) - begun, begun.elapsed());
             match &done {
@@ -231,7 +269,7 @@ impl Forwarder {
         if matches!(backend.target.scheme, Scheme::H2 | Scheme::H2c) {
             return self.exchange_multiplexed(pool, one, body, answer).await;
         }
-        let key = (backend.serial, pool.settings);
+        let key = (backend.serial, pool.terms(passing.identity).2);
         loop {
             let wire = match self.upstream.take(key) {
                 Some(wire) => wire,
@@ -260,7 +298,7 @@ impl Forwarder {
     async fn open(&self, pool: &Pool, one: &Exchange<'_>) -> io::Result<Wire> {
         let backend = one.backend;
         let target = &backend.target;
-        let tls = match (target.scheme, &pool.tls) {
+        let tls = match (target.scheme, pool.terms(one.passing.identity).0) {
             (Scheme::Http, _) => None,
             (Scheme::Https, Some(Ok(tls))) => Some((tls, pool.name.as_deref().unwrap_or(&target.host))),
             (Scheme::Https, Some(Err(why))) => return Err(io::Error::other(why.clone())),
@@ -302,7 +340,7 @@ impl Forwarder {
                 tunnel.receive(wire, answer, got).await;
                 return Ok(false);
             }
-            self.body(wire, &head, answer, one, got).await.map(|()| head.keep_alive)
+            one.within(self.body(wire, &head, answer, one, got)).await.map(|()| head.keep_alive)
         };
         both(sending, answering).await
     }
@@ -330,7 +368,7 @@ impl Forwarder {
                 }
             }
         };
-        let (head, headers, length) = match timeout(passing.answering, wait).await {
+        let (head, headers, length) = match timeout(passing.bounds.answering, wait).await {
             Ok(Ok(read)) => read,
             Ok(Err(e)) => return Err(Trouble::Lost(e)),
             Err(_) => return Err(Trouble::Silent),
@@ -338,8 +376,7 @@ impl Forwarder {
         if head.status == StatusCode::SWITCHING_PROTOCOLS && !passing.is_upgrade {
             return Err(Trouble::Lost(io::Error::other("the backend changed the protocol unasked")));
         }
-        one.began.set(Some(Instant::now()));
-        one.status.set(head.status.as_u16());
+        one.begin(head.status, &headers, length);
         let is_sized = !head.status.is_bodyless() && (passing.method == "HEAD" || head.framing != ResponseFraming::Chunked);
         answer.begin(head.status, headers, length.filter(|_| is_sized));
         Ok(head)

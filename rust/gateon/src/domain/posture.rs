@@ -276,8 +276,13 @@ impl Setup<'_> {
     }
 
     fn anomalies(&self) -> Protection {
-        let is_on = self.config.anomaly_detection.as_ref().is_some_and(|a| a.enabled);
-        let (credit, detail) = if is_on { (1.0, "On: brute force and exploit probing are shunned.") } else { (0.0, "Off.") };
+        let (credit, detail) = match self.config.anomaly_detection.as_ref().filter(|a| a.enabled) {
+            None => (0.0, "Off."),
+            Some(a) if a.enable_brute_force_detection && a.enable_exploit_detection => {
+                (1.0, "On: brute force and exploit probing are shunned.")
+            }
+            Some(_) => (0.5, "On, but not for all of brute force and exploit probing: who does that is not shunned."),
+        };
         Protection { id: "anomaly", label: "Anomaly detection", weight: 10, credit, detail: detail.into() }
     }
 
@@ -425,7 +430,11 @@ mod tests {
         is(percent(&config, &[&web, &tls], true, true), 20.0);
         is(percent(&config, &[&web], true, true), 0.0);
         config.waf = Some(WafConfig { enabled: true, ..WafConfig::default() });
-        config.anomaly_detection.get_or_insert_default().enabled = true;
+        let of = config.anomaly_detection.get_or_insert_default();
+        (of.enabled, of.enable_brute_force_detection) = (true, true);
+        let half = percent(&config, &[], false, false);
+        config.anomaly_detection.get_or_insert_default().enable_exploit_detection = true;
+        assert!(percent(&config, &[], false, false) > half);
         config.audit = Some(AuditConfig { enabled: true, ..AuditConfig::default() });
         is(percent(&config, &[], false, false), 95.0);
         config.audit.get_or_insert_default().sign_entries = true;

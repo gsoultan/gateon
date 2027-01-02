@@ -8,9 +8,13 @@ use beerus::Result;
 use stormbreaker::prelude::*;
 
 use super::db::{Db, failed, on};
+use crate::domain::secret::identifier;
 
 /// The kind of the marks that a kind has had its first objects.
 const BEGUN: &str = "begun";
+
+/// The kind of the mark that is another one after every change.
+const VERSION: &str = "version";
 
 /// One thing that is configured.
 #[derive(Model, Clone, Debug, Default, PartialEq)]
@@ -34,7 +38,47 @@ fn object(kind: &str, id: &str, body: &str) -> Object {
     Object { key: format!("{kind}/{id}"), kind: kind.into(), body: body.into() }
 }
 
+/// How a change shows to other gateways on the database: the mark that was
+/// there before it, if there was one, and the one that is there since.
+pub type Marked = (Option<String>, String);
+
+/// Says that something has changed, with the change itself: others learn of
+/// both or of neither.
+fn mark<E: Executor>(tx: &E) -> Result<Marked> {
+    let new = object(VERSION, "objects", &identifier()?);
+    let held = || Object::query().filter(Object::KEY.eq(new.key.as_str()));
+    let before = held().first(tx).map_err(failed)?.map(|mark| mark.body);
+    if held().update(tx, vec![Object::BODY.set(new.body.as_str())]).map_err(failed)? == 0 {
+        let mut first = new.clone();
+        first.insert(tx).map_err(failed)?;
+    }
+    Ok((before, new.body))
+}
+
 impl Records {
+    /// The mark of the last change, if there was any.
+    ///
+    /// # Errors
+    /// When the database cannot be read.
+    pub fn version(&self) -> Result<Option<String>> {
+        let key = object(VERSION, "objects", "").key;
+        let found = on!(&self.0, db => Object::query().filter(Object::KEY.eq(key)).first(db)).map_err(failed)?;
+        Ok(found.map(|mark| mark.body))
+    }
+
+    /// Says that something else has changed that traffic is served by.
+    ///
+    /// # Errors
+    /// When the database cannot be written.
+    pub fn mark(&self) -> Result<Marked> {
+        on!(&self.0, db => {
+            let tx = db.begin().map_err(failed)?;
+            let marked = mark(&tx)?;
+            tx.commit().map_err(failed)?;
+            Ok(marked)
+        })
+    }
+
     /// The objects in `db`.
     pub fn new(db: Db) -> Self {
         Self(db)
@@ -78,7 +122,7 @@ impl Records {
     ///
     /// # Errors
     /// When the database cannot be written.
-    pub fn put(&self, kind: &str, id: &str, body: &str) -> Result<()> {
+    pub fn put(&self, kind: &str, id: &str, body: &str) -> Result<Marked> {
         let mut new = object(kind, id, body);
         on!(&self.0, db => {
             let tx = db.begin().map_err(failed)?;
@@ -86,7 +130,9 @@ impl Records {
             if held.update(&tx, vec![Object::BODY.set(body)]).map_err(failed)? == 0 {
                 new.insert(&tx).map_err(failed)?;
             }
-            tx.commit().map_err(failed)
+            let marked = mark(&tx)?;
+            tx.commit().map_err(failed)?;
+            Ok(marked)
         })
     }
 
@@ -95,7 +141,7 @@ impl Records {
     ///
     /// # Errors
     /// When the database cannot be written.
-    pub fn delete(&self, kind: &str, id: &str, others: &str, rewritten: &[(String, String)]) -> Result<bool> {
+    pub fn delete(&self, kind: &str, id: &str, others: &str, rewritten: &[(String, String)]) -> Result<(bool, Marked)> {
         let key = object(kind, id, "").key;
         on!(&self.0, db => {
             let tx = db.begin().map_err(failed)?;
@@ -104,8 +150,9 @@ impl Records {
                 held.update(&tx, vec![Object::BODY.set(body.as_str())]).map_err(failed)?;
             }
             let gone = Object::query().filter(Object::KEY.eq(key)).delete(&tx).map_err(failed)?;
+            let marked = mark(&tx)?;
             tx.commit().map_err(failed)?;
-            Ok(gone > 0)
+            Ok((gone > 0, marked))
         })
     }
 }
@@ -127,9 +174,10 @@ mod tests {
             let mut routes = records.all("route")?;
             routes.sort();
             assert_eq!(routes, ["2", "3"], "{place:?}");
-            assert!(records.delete("tls", "b", "route", &[("a".into(), "5".into())]).is_ok_and(|gone| !gone));
+            let (gone, (before, now)) = records.delete("tls", "b", "route", &[("a".into(), "5".into())])?;
+            assert!(!gone && before.is_some_and(|before| before != now) && records.version()? == Some(now));
             assert!(records.all("route")?.contains(&"5".to_owned()));
-            let delete = |id: &str| records.delete("route", id, "route", &[]);
+            let delete = |id: &str| records.delete("route", id, "route", &[]).map(|(gone, _)| gone);
             assert!(delete("a")? && delete("b")? && !delete("b")?);
             assert!(records.has_begun("route")? && records.all("route")?.is_empty());
             assert_eq!(records.all("tls")?, ["4"]);

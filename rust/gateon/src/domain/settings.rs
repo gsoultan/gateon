@@ -7,9 +7,13 @@ use std::collections::BTreeSet;
 use std::net::IpAddr;
 
 use beerus::{Code, Error, Result};
-use gateon_proto::v1::{AIConfig, GeoIPConfig, GlobalConfig, UpdateConfig, WardeonConfig};
+use gateon_proto::v1::{
+    AIConfig, AlertDispatcher, AnomalyDetectionConfig, GeoIPConfig, GlobalConfig, OtelConfig, UpdateConfig, WardeonConfig,
+};
 
+use super::alert::Act;
 use super::cron::Cron;
+use super::election::Terms;
 use super::fail::invalid;
 use super::on_demand::Way;
 use super::opinion::is_askable;
@@ -41,6 +45,14 @@ pub struct Host<'a> {
     pub clamav_images: &'a [String],
     /// Whether these settings find a GeoIP database.
     pub is_geoip: &'a dyn Fn(&GeoIPConfig) -> bool,
+    /// Whether the one they find tells where a city is.
+    pub is_located: &'a dyn Fn(&GeoIPConfig) -> bool,
+    /// Whether a key goes with the traces; none where its environment names
+    /// neither a key nor a collector of them.
+    pub spans: Option<bool>,
+    /// The interface and the priority this gateway has among others, whatever
+    /// the settings say.
+    pub own_part: (Option<&'a str>, Option<u8>),
 }
 
 /// Refuses a change an operator may not make.
@@ -73,6 +85,18 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
     if proposed.ebpf != stored.ebpf {
         proposed.ebpf.as_ref().map_or(Ok(()), kernel::check)?;
     }
+    if proposed.otel != stored.otel {
+        proposed.otel.as_ref().map_or(Ok(()), |of| spans(of, host.spans))?;
+    }
+    if proposed.ha != stored.ha {
+        proposed.ha.as_ref().map_or(Ok(None), |of| Terms::of(of, host.own_part))?;
+        proposed.ha.as_ref().map_or(Ok(None), super::gossip::Terms::of)?;
+    }
+    alerts(stored, proposed)?;
+    if proposed.anomaly_detection != stored.anomaly_detection {
+        proposed.anomaly_detection.as_ref().map_or(Ok(()), |of| unusual(stored.anomaly_detection.as_ref(), of))?;
+    }
+    travels(stored, proposed, host.is_located)?;
     challenge(stored, proposed)?;
     image(stored, proposed, host.clamav_images)?;
     schedules(stored, proposed)?;
@@ -96,6 +120,87 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
     let known = asked(stored);
     asked(proposed).iter().filter(|one| !known.contains(one)).try_for_each(is_askable)?;
     agents(stored, proposed)
+}
+
+/// How closely it is looked for what is unusual.
+fn unusual(stored: Option<&AnomalyDetectionConfig>, proposed: &AnomalyDetectionConfig) -> Result<()> {
+    if !(0.0..=1.0).contains(&proposed.sensitivity) {
+        return Err(invalid("anomaly_detection.sensitivity is between 0, which finds nothing, and 1"));
+    }
+    if !(0.0..=100.0).contains(&proposed.security_threat_threshold) {
+        return Err(invalid("anomaly_detection.security_threat_threshold is between 1 and 100, or 0 for the usual"));
+    }
+    if proposed.check_interval_seconds != 0 && !(10..=86_400).contains(&proposed.check_interval_seconds) {
+        return Err(invalid("anomaly_detection.check_interval_seconds is between 10 and 86400, or 0 for the usual"));
+    }
+    if proposed.enable_behavioral_fingerprinting && !stored.is_some_and(|known| known.enable_behavioral_fingerprinting) {
+        return Err(invalid(
+            "anomaly_detection.enable_behavioral_fingerprinting: clients are told apart by their addresses, and who only tries \
+             is found without this switch; it would do nothing",
+        ));
+    }
+    Ok(())
+}
+
+/// Where somebody is cannot be told without a database that knows it.
+fn travels(stored: &GlobalConfig, proposed: &GlobalConfig, is_located: &dyn Fn(&GeoIPConfig) -> bool) -> Result<()> {
+    let has = |c: &GlobalConfig| {
+        let of = c.security_advanced.as_ref().and_then(|advanced| advanced.behavioral.as_ref());
+        of.is_some_and(|of| of.enabled && of.enable_impossible_travel)
+    };
+    if !has(proposed) || has(stored) || is_located(&proposed.geoip.clone().unwrap_or_default()) {
+        return Ok(());
+    }
+    Err(invalid(
+        "security_advanced.behavioral.enable_impossible_travel needs a GeoIP database of cities, such as GeoLite2-City, and there \
+         is none: nobody would be found; upload one, or give its path",
+    ))
+}
+
+/// Whether everybody who is to be told can be, and every playbook can do what
+/// it says.
+fn alerts(stored: &GlobalConfig, proposed: &GlobalConfig) -> Result<()> {
+    let of = |c: &GlobalConfig| c.alerting.clone().unwrap_or_default();
+    let has_work = |c: &GlobalConfig| c.security_advanced.as_ref().and_then(|a| a.pow.as_ref()).is_some_and(|pow| pow.enabled);
+    let (known, now) = (of(stored), of(proposed));
+    if now == known && has_work(proposed) == has_work(stored) {
+        return Ok(());
+    }
+    now.dispatchers.iter().filter(|to| !known.dispatchers.contains(to)).try_for_each(destination)?;
+    for playbook in &now.playbooks {
+        let refused = |why: &str| Err(invalid(format!("alerting.playbooks: {:?} {why}", playbook.name)));
+        let Some(act) = Act::named(&playbook.action) else {
+            return refused("has an action that is none of notify, block and challenge");
+        };
+        if act == Act::Challenge && !has_work(proposed) {
+            return refused("asks clients for work, and security_advanced.pow is off: nobody would be asked");
+        }
+        if !playbook.threshold.is_finite() {
+            return refused("has a threshold that is no number");
+        }
+        if let Some(id) = playbook.dispatcher_ids.iter().find(|id| !now.dispatchers.iter().any(|to| to.id == **id)) {
+            return refused(&format!("tells {id:?}, and there is no such destination"));
+        }
+    }
+    Ok(())
+}
+
+/// The address of a destination is a secret, and is in no message.
+fn destination(to: &AlertDispatcher) -> Result<()> {
+    let refused = |why: &str| Err(invalid(format!("alerting.dispatchers: {:?} {why}", to.name)));
+    match to.r#type.as_str() {
+        "slack" | "discord" | "webhook" if fetched("the address", &to.webhook_url, Near::Private).is_err() => refused(
+            "needs a webhook URL that is https://, or http:// at a loopback or private address, and is no cloud's metadata service",
+        ),
+        "slack" | "discord" | "webhook" => Ok(()),
+        "telegram" if to.telegram_chat_id.trim().is_empty() => refused("needs the chat it writes in"),
+        "telegram" => {
+            let is_plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_');
+            let is_token = !to.telegram_bot_token.is_empty() && to.telegram_bot_token.chars().all(is_plain);
+            if is_token { Ok(()) } else { refused("needs the token of its bot, which looks like 123456:ABC-DEF") }
+        }
+        _ => refused("is none of slack, discord, webhook and telegram"),
+    }
 }
 
 /// Which addresses may be spoken to without TLS: nobody is on the way to
@@ -164,6 +269,30 @@ pub fn is_collector(url: &str, has_token: bool) -> Result<()> {
     // The address is not repeated: it may have that key in it.
     fetched("the collector of security events", url, near)
         .map_err(|_| invalid("GATEON_SIEM_ENDPOINT has to be a whole https:// URL without a name and a password in it; http:// does for a loopback address, and elsewhere where neither a token nor a query is sent"))
+}
+
+/// Checks where traces are sent. They name clients and what they asked for,
+/// without credentials; a key that goes with them is one.
+///
+/// # Errors
+/// Why they are not sent there.
+pub fn is_span_collector(what: &str, url: &str, has_key: bool) -> Result<()> {
+    base(what, url.trim(), if has_key { Near::Loopback } else { Near::Anywhere })
+}
+
+/// The collector of traces. Switched on without one, nothing would be sent.
+fn spans(proposed: &OtelConfig, known: Option<bool>) -> Result<()> {
+    if !proposed.endpoint.is_empty() {
+        is_span_collector("otel.endpoint", &proposed.endpoint, known == Some(true))?;
+    } else if proposed.enabled && known.is_none() {
+        return Err(invalid(
+            "otel.endpoint: tracing is switched on, and nothing says where the traces go, such as http://localhost:4318",
+        ));
+    }
+    if proposed.service_name.chars().count() > 255 || proposed.service_name.contains(char::is_control) {
+        return Err(invalid("otel.service_name is longer than 255 characters, or has a control character in it"));
+    }
+    Ok(())
 }
 
 /// Whether what clients ask, and a token, may be sent there.
@@ -353,12 +482,17 @@ fn agents(stored: &GlobalConfig, proposed: &GlobalConfig) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use gateon_proto::v1::{AIAgentRangeSource, TlsBindingConfig};
+    use gateon_proto::v1::{AIAgentRangeSource, AlertPlaybook, TlsBindingConfig};
 
     use super::*;
 
-    const HOST: Host<'_> =
-        Host { clamav_images: &[], is_geoip: &|g| g.db_path == "/geo.mmdb" || g.country_db_path == "/geo.mmdb" };
+    const HOST: Host<'_> = Host {
+        clamav_images: &[],
+        is_geoip: &|g| g.db_path == "/geo.mmdb" || g.country_db_path == "/geo.mmdb",
+        is_located: &|g| g.db_path == "/geo.mmdb",
+        spans: None,
+        own_part: (None, None),
+    };
 
     fn refuses(change: impl FnOnce(&mut GlobalConfig)) -> bool {
         let stored = GlobalConfig::default();
@@ -389,6 +523,39 @@ mod tests {
             assert_eq!(fetched("x", url, Near::Loopback).is_ok(), loopback, "{url}");
             assert_eq!(fetched("x", url, Near::Private).is_ok(), private, "{url}");
         }
+    }
+
+    #[test]
+    fn tracing_is_switched_on_only_with_a_place_to_send_to() {
+        let of = |endpoint: &str, name: &str| {
+            let (endpoint, service_name) = (endpoint.to_owned(), name.to_owned());
+            refuses(|c| c.otel = Some(OtelConfig { enabled: true, endpoint, service_name }))
+        };
+        assert!(!of("http://collector:4318", "edge") && !of("https://a.example/otlp/", "") && of("", "edge"));
+        assert!(of("collector:4318", "") && of("http://a.example/?key=1", "") && of("http://169.254.169.254", ""));
+        assert!(of("http://a.example", "a\nb") && of("http://a.example", &"a".repeat(256)));
+        let plain = OtelConfig { enabled: true, endpoint: "http://collector:4318".into(), ..<_>::default() };
+        assert!(spans(&plain, Some(false)).is_ok() && spans(&plain, Some(true)).is_err(), "the key could be read on the way");
+        assert!(spans(&OtelConfig { enabled: true, ..<_>::default() }, Some(true)).is_ok(), "the environment says where to");
+    }
+
+    #[test]
+    fn a_detection_that_would_find_nothing_is_refused() {
+        let of = |change: fn(&mut AnomalyDetectionConfig)| refuses(|c| change(c.anomaly_detection.get_or_insert_default()));
+        assert!(!of(|c| (c.sensitivity, c.security_threat_threshold, c.check_interval_seconds) = (1.0, 100.0, 10)));
+        assert!(!of(|c| c.enabled = true) && of(|c| c.sensitivity = 1.1) && of(|c| c.sensitivity = -0.1));
+        assert!(of(|c| c.security_threat_threshold = 101.0) && of(|c| c.security_threat_threshold = -1.0));
+        assert!(of(|c| c.check_interval_seconds = 9) && of(|c| c.check_interval_seconds = -1));
+        assert!(of(|c| c.enable_behavioral_fingerprinting = true));
+        let travel = |path: fn(&mut GeoIPConfig)| {
+            refuses(|c| {
+                let of = c.security_advanced.get_or_insert_default().behavioral.get_or_insert_default();
+                (of.enabled, of.enable_impossible_travel) = (true, true);
+                path(c.geoip.get_or_insert_default());
+            })
+        };
+        assert!(travel(|_| ()) && travel(|g| g.country_db_path = "/geo.mmdb".into()));
+        assert!(!travel(|g| g.db_path = "/geo.mmdb".into()));
     }
 
     #[test]
@@ -468,6 +635,38 @@ mod tests {
             let binding = TlsBindingConfig { enabled: true, ..TlsBindingConfig::default() };
             c.security_advanced.get_or_insert_default().tls_binding = Some(binding);
         }));
+    }
+
+    #[test]
+    fn everybody_who_is_to_be_told_can_be() {
+        let to = |change: fn(&mut AlertDispatcher)| {
+            let mut to = AlertDispatcher { id: "a".into(), r#type: "slack".into(), ..<_>::default() };
+            to.webhook_url = "https://hooks.example/s3cr3t".into();
+            change(&mut to);
+            refuses(|c| c.alerting.get_or_insert_default().dispatchers = vec![to])
+        };
+        assert!(!to(|_| ()) && !to(|to| to.webhook_url = "http://10.0.0.7:9000/in".into()));
+        assert!(to(|to| to.webhook_url = "http://hooks.example/s3cr3t".into()) && to(|to| to.webhook_url.clear()));
+        assert!(to(|to| to.webhook_url = "http://169.254.169.254/latest".into()) && to(|to| to.r#type = "pigeon".into()));
+        let telegram = |token: &str, chat: &str| {
+            let (id, r#type, telegram_bot_token) = ("a".into(), "telegram".into(), token.into());
+            let to = AlertDispatcher { id, r#type, telegram_bot_token, telegram_chat_id: chat.into(), ..<_>::default() };
+            refuses(|c| c.alerting.get_or_insert_default().dispatchers = vec![to])
+        };
+        assert!(!telegram("123:AB-c_d", "-100") && telegram("123:AB-c_d", "") && telegram("", "-100"));
+        assert!(telegram("1/../../other", "-100"), "it would lead to another method of the API");
+        let book = |change: fn(&mut AlertPlaybook)| {
+            let mut book = AlertPlaybook::default();
+            change(&mut book);
+            refuses(|c| c.alerting.get_or_insert_default().playbooks = vec![book])
+        };
+        assert!(!book(|_| ()) && !book(|book| book.action = "block".into()));
+        assert!(book(|book| book.action = "explode".into()) && book(|book| book.action = "challenge".into()));
+        assert!(book(|book| book.dispatcher_ids = vec!["b".into()]));
+        let (mut odd, stored) = (GlobalConfig::default(), GlobalConfig::default());
+        let book = AlertPlaybook { threshold: f64::NAN, ..AlertPlaybook::default() };
+        odd.alerting.get_or_insert_default().playbooks = vec![book];
+        assert!(check(&stored, &odd, &HOST).is_err());
     }
 
     #[test]

@@ -58,6 +58,7 @@ impl Passage<'_> {
         let token = self.sent(session);
         let known = if token.is_empty() { None } else { login.session(&token).await };
         let Some(claims) = known else { return Err(self.away(login).await) };
+        self.arrive(&claims, false)?;
         for (name, claim) in WHO {
             self.draft.set_named(name, claims.shown(claim).map_or(Change::Remove, Change::Set));
         }

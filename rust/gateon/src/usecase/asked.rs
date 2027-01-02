@@ -11,11 +11,12 @@ use kinetio::time::timeout;
 use kinetio_http::{HeaderList, StatusCode};
 
 use super::files::Files;
-use super::forward::{Body, Forwarder, Gone, Heading, Passing, Sink};
+use super::forward::{Body, Bounds, Forwarder, Gone, Heading, Passing, Sink};
 use super::incoming::Incoming;
 use super::plan::Pool;
 use crate::domain::balance::Backend;
 use crate::domain::fields::Fields;
+use crate::domain::forward::Streams;
 use crate::domain::policy::Url;
 
 /// How long all of an answer may take.
@@ -121,7 +122,8 @@ impl Asked {
             body: Body::None,
             is_upgrade: false,
             head: &question,
-            answering: PATIENCE,
+            bounds: Bounds { answering: PATIENCE, streams: Streams::None },
+            identity: None,
             client: None,
             listener: None,
         };

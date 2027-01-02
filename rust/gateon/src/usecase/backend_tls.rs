@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use beerus::{Error, Result};
-use gateon_proto::v1::TlsClientConfig;
+use gateon_proto::v1::{TlsClientCertSelectionStrategy as Strategy, TlsClientConfig, TlsClientIdentity};
 use kinetio_http::tls::ClientConfig;
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -18,6 +18,7 @@ use rustls::{DigitallySignedStruct, RootCertStore, SignatureScheme};
 use super::files::Files;
 use crate::domain::certificate;
 use crate::domain::fail::invalid;
+use crate::domain::target::split;
 
 /// Takes any certificate, for a service whose operator said so. That the
 /// server has its key is still checked.
@@ -77,6 +78,66 @@ fn verifier(tls: &TlsClientConfig, files: &Files<'_>) -> Result<Option<Arc<dyn S
     }
     let verifier = verifier.build().map_err(|e| invalid(format!("crl_file {}: {e}", tls.crl_file)))?;
     Ok(Some(verifier))
+}
+
+/// Somebody the gateway can be to a backend, and for which requests.
+#[derive(Debug)]
+pub struct Identity {
+    /// The hosts they are for; none where a header says it.
+    hosts: Vec<String>,
+    /// The header that says it, and what it has to say if not just anything.
+    header: (String, String),
+    /// What TLS is made with then, or why it cannot be.
+    pub tls: Option<Terms>,
+    /// The same for those that speak HTTP/2.
+    pub multiplexed: Option<Terms>,
+}
+
+/// What TLS to a backend is made with, or why it cannot be.
+pub type Terms = std::result::Result<ClientConfig, String>;
+
+impl Identity {
+    /// Those that `tls` names, where the backends need TLS for HTTP/1.1 and
+    /// for HTTP/2.
+    pub fn all(tls: Option<&TlsClientConfig>, files: &Files<'_>, (needs, needs_multiplexed): (bool, bool)) -> Vec<Self> {
+        let Some(tls) = tls.filter(|tls| tls.enabled) else { return Vec::new() };
+        let by_host = tls.cert_selection_strategy == Strategy::ByHost;
+        let read = |of: &TlsClientIdentity| {
+            let (cert_file, key_file) = (of.cert_file.clone(), of.key_file.clone());
+            let own = TlsClientConfig { cert_file, key_file, cert_identities: Vec::new(), ..tls.clone() };
+            let terms = |protocol: &[u8]| client(Some(&own), files, protocol).map_err(|e| e.message.to_string());
+            Self {
+                hosts: if by_host { of.match_hosts.iter().map(|host| bare(host)).collect() } else { Vec::new() },
+                header: if by_host { <_>::default() } else { (of.match_header.clone(), of.match_header_value.clone()) },
+                tls: needs.then(|| terms(b"http/1.1")),
+                multiplexed: needs_multiplexed.then(|| terms(b"h2")),
+            }
+        };
+        tls.cert_identities.iter().map(read).collect()
+    }
+
+    /// The header that says whether it is this one.
+    pub fn header(&self) -> Option<&str> {
+        Some(self.header.0.as_str()).filter(|name| !name.is_empty())
+    }
+
+    /// Whether it is for a request to this host with these headers.
+    pub fn is_for<'a>(&self, host: &str, header: impl Fn(&str) -> Option<&'a str>) -> bool {
+        let (name, wanted) = &self.header;
+        let is_said = |said: &str| !said.is_empty() && (wanted.is_empty() || said == wanted);
+        if name.is_empty() { self.hosts.contains(&bare(host)) } else { header(name).is_some_and(is_said) }
+    }
+
+    /// Why it cannot be, if it cannot.
+    pub fn trouble(&self) -> Option<&str> {
+        [&self.tls, &self.multiplexed].into_iter().flatten().find_map(|terms| terms.as_ref().err().map(String::as_str))
+    }
+}
+
+/// A host as it is compared: without its port, and in small letters.
+fn bare(host: &str) -> String {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    split(&host).map_or(host.clone(), |(name, _)| name.to_owned())
 }
 
 /// What a connection to a backend is made with: `tls`, or what any client

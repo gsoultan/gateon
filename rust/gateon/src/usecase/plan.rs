@@ -15,20 +15,20 @@ use beerus::{Level, Result};
 use gateon_proto::v1::entry_point::Type;
 use gateon_proto::v1::{self, GlobalConfig};
 use gateon_waf::gwaf::Waf;
-use kinetio_http::tls::ClientConfig;
 
-use super::backend_tls;
+use super::backend_tls::{self, Identity, Terms};
 use super::control::Control;
 use super::feeds::is_believed;
 use super::files::Files;
 use super::health::Check;
-use super::link::{Around, Atlas, Engine, Ground, Link};
+use super::link::{Around, Atlas, Engine, Ground, Link, unused};
 use super::secure::{Given, Secured};
 use super::store::{Server, server};
 use crate::config::Management;
 use crate::data::{WafException, WafRule};
 use crate::domain::balance::{Backend, Balance};
 use crate::domain::fail::invalid;
+use crate::domain::forward::Streams;
 use crate::domain::geofence::Countries;
 use crate::domain::hail::Version;
 use crate::domain::policy::{self, Work};
@@ -36,7 +36,7 @@ use crate::domain::rule::{Asked, Rule};
 use crate::domain::tally::Tally;
 use crate::domain::target::{Scheme, Target};
 use crate::domain::trap::{self, Decoys};
-use crate::domain::{self, on_demand, routing, service};
+use crate::domain::{self, on_demand, routing, sample, service};
 
 /// How long an entrypoint waits for a request or an answer when it does not
 /// say.
@@ -66,9 +66,11 @@ pub struct Pool {
     balance: Balance,
     /// What TLS to them is made with, or why it cannot be; none when none of
     /// them speaks it.
-    pub tls: Option<Result<ClientConfig, String>>,
+    pub tls: Option<Terms>,
     /// The same for those that speak HTTP/2.
-    pub multiplexed: Option<Result<ClientConfig, String>>,
+    pub multiplexed: Option<Terms>,
+    /// Who else the gateway is to them, for which requests.
+    pub identities: Arc<[Identity]>,
     /// The name their certificates have to be for, when it is not their own.
     pub name: Option<String>,
     /// Which settings connections to them were made with.
@@ -86,6 +88,21 @@ impl Pool {
     /// The backend the next request goes to.
     pub fn choose(&self) -> Option<&Arc<Backend>> {
         self.balance.choose(&self.backends)
+    }
+
+    /// Who the gateway is to them for a request to `host` with these headers,
+    /// if not who it usually is.
+    pub fn identity<'a>(&self, host: &str, header: impl Fn(&str) -> Option<&'a str>) -> Option<usize> {
+        self.identities.iter().position(|one| one.is_for(host, &header))
+    }
+
+    /// What TLS is made with as `identity`, for HTTP/1.1 and for HTTP/2, and
+    /// what tells those connections from others.
+    pub fn terms(&self, identity: Option<usize>) -> (Option<&Terms>, Option<&Terms>, u64) {
+        match identity.and_then(|at| self.identities.get(at).map(|one| (one, at as u64 + 1))) {
+            Some((one, number)) => (one.tls.as_ref(), one.multiplexed.as_ref(), self.settings | number << 48),
+            None => (self.tls.as_ref(), self.multiplexed.as_ref(), self.settings),
+        }
     }
 
     /// How a backend is told who the client is where no HTTP is spoken.
@@ -122,14 +139,18 @@ impl Pool {
             |scheme: Scheme| backends.iter().any(|b| b.target.scheme == scheme || check.target(&b.target).scheme == scheme);
         // Backends may come and go without the others being connected to anew.
         let same = before.filter(|before| are_same && before.from.tls_client_config == from.tls_client_config);
-        let kept = |of: fn(&Self) -> &Option<Result<ClientConfig, String>>| same.and_then(|same| of(same).clone());
+        let kept = |of: fn(&Self) -> &Option<Terms>| same.and_then(|same| of(same).clone());
         let settings = from.tls_client_config.as_ref().filter(|tls| tls.enabled);
         let tls = |protocol: &[u8]| backend_tls::client(settings, files, protocol).map_err(|e| e.message.to_string());
+        let needs = (needs(Scheme::Https), needs(Scheme::H2));
         Ok(Self {
             id: from.id.clone(),
+            identities: same
+                .filter(|same| (same.tls.is_some(), same.multiplexed.is_some()) == needs)
+                .map_or_else(|| Identity::all(settings, files, needs).into(), |same| same.identities.clone()),
             balance: Balance::new(policy, &weights),
-            tls: needs(Scheme::Https).then(|| kept(|p| &p.tls).unwrap_or_else(|| tls(b"http/1.1"))),
-            multiplexed: needs(Scheme::H2).then(|| kept(|p| &p.multiplexed).unwrap_or_else(|| tls(b"h2"))),
+            tls: needs.0.then(|| kept(|p| &p.tls).unwrap_or_else(|| tls(b"http/1.1"))),
+            multiplexed: needs.1.then(|| kept(|p| &p.multiplexed).unwrap_or_else(|| tls(b"h2"))),
             name: settings.map(|tls| tls.server_name.clone()).filter(|name| !name.is_empty()),
             settings: same.map_or(changes, |same| same.settings),
             backends,
@@ -154,6 +175,8 @@ pub struct Way {
     pub option: Option<String>,
     /// Where it leads; none when there is no such service.
     pub pool: Option<Arc<Pool>>,
+    /// Which of its answers are streams.
+    pub streams: Streams,
     /// What is done to its requests on the way, in this order.
     pub chain: Vec<Arc<Link>>,
     /// Why it cannot be served as it is written, if it cannot.
@@ -174,7 +197,8 @@ pub struct Served {
     ways: Vec<Arc<Way>>,
     /// Where what is no HTTP goes, on an entrypoint for that.
     pub stream: Option<Arc<Way>>,
-    /// How long a backend may take to begin its answer.
+    /// How long a backend may take to begin its answer, and how long one that
+    /// is no stream may then take.
     pub answering: Duration,
     /// Whether all that comes to it is written in the access log.
     pub is_logged: bool,
@@ -217,6 +241,8 @@ pub struct Plan {
     pub turns_listed_away: bool,
     /// Of how many requests that go well one is traced; none where none is.
     pub one_traced_in: Option<u32>,
+    /// How much a trace has of each body, if it has any.
+    pub sampled: Option<usize>,
     /// What its nodes know together is there.
     pub redis: Option<Arc<Server>>,
     /// The databases that are read, each with what its file was like.
@@ -348,6 +374,9 @@ impl Plan {
                     if let Some(Err(why)) = pool.tls.as_ref().or(pool.multiplexed.as_ref()) {
                         self.troubles.push(format!("service {id:?} cannot be reached over TLS: {why}"));
                     }
+                    for why in pool.identities.iter().filter_map(Identity::trouble) {
+                        self.troubles.push(format!("service {id:?} cannot be shown one of its client certificates: {why}"));
+                    }
                     let is_deaf = |(of, b): (&v1::Target, &Arc<Backend>)| of.proxy_protocol_enabled && b.hail.is_none();
                     if service.weighted_targets.iter().zip(&pool.backends).any(is_deaf) {
                         self.troubles.push(format!(
@@ -366,7 +395,7 @@ impl Plan {
         let (objects, config, files) = (&control.objects, &*control.config(), &Files::of(&control.env));
         let mut plan = Self { changes, written: control.written.load(Ordering::Acquire), ..Self::default() };
         (plan.rules, plan.exceptions) = control.rules_now((&before.rules, &before.exceptions));
-        plan.one_traced_in = control.traces_one_in();
+        plan.watch(control, config);
         plan.fence(control, config, before);
         plan.share(control, config);
         plan.decoy(config);
@@ -413,6 +442,14 @@ impl Plan {
         plan.enter(&ways, &objects.all::<v1::EntryPoint>(), before);
         plan.engines = ground.engines.into_inner();
         plan
+    }
+
+    /// What is kept of requests, and which settings say nothing.
+    fn watch(&mut self, control: &Control, config: &v1::GlobalConfig) {
+        self.troubles.extend(config.waf.iter().flat_map(unused));
+        self.sampled = config.debugger.as_ref().and_then(|debugger| sample::most(debugger.enabled, debugger.max_body_size));
+        // What goes to somebody else is traced even where nothing is kept.
+        self.one_traced_in = control.traces_one_in().or_else(|| control.sends_spans().then_some(1));
     }
 
     /// Says which middlewares lack the Redis they need.
@@ -518,7 +555,17 @@ impl Plan {
         let (id, pool) = (route.id.clone(), self.pools.get(&route.service_id).cloned());
         let tally = self.tallies.get(&id).map(|(_, tally)| tally.clone()).unwrap_or_default();
         let option = route.tls.as_ref().map(|tls| tls.option_id.clone()).filter(|id| !id.is_empty());
-        Way { id, rule, is_tls_only: route.tls.is_some(), option, pool, chain, broken, tally }
+        let (streams, traffic) = (Streams::of(route.stream_mode), &source.control.env.traffic);
+        let streams = if streams == Streams::All && traffic.quiet_stream.is_none() && traffic.longest_stream.is_none() {
+            self.troubles.push(format!(
+                "every answer of route {id:?} is to be a stream, and nothing would end one: they keep the entrypoint's timeout, \
+                 until GATEON_STREAM_IDLE_TIMEOUT or GATEON_STREAM_MAX_LIFETIME is set"
+            ));
+            Streams::None
+        } else {
+            streams
+        };
+        Way { id, rule, is_tls_only: route.tls.is_some(), option, pool, streams, chain, broken, tally }
     }
 }
 

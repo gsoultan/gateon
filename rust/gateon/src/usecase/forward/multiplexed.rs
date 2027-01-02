@@ -47,19 +47,20 @@ impl Forwarder {
     /// replaced.
     async fn ask(&self, pool: &Pool, one: &Exchange<'_>) -> Result<multiplex::Exchange, Trouble> {
         let (passing, backend) = (one.passing, one.backend);
-        let tls = match (backend.target.scheme, &pool.multiplexed) {
+        let (_, terms, settings) = pool.terms(passing.identity);
+        let tls = match (backend.target.scheme, terms) {
             (Scheme::H2, Some(Ok(tls))) => Some((tls, pool.name.as_deref().unwrap_or(&backend.target.host))),
             (Scheme::H2, _) => return Err(Trouble::Unreached),
             _ => None,
         };
         let (path, fields) = passing.head.fields(backend);
         let head = (passing.method, backend.authority.as_str(), path.as_str());
-        let (aim, key) = (Aim { backend, tls, hail: None }, (backend.serial, pool.settings));
+        let (aim, key) = (Aim { backend, tls, hail: None }, (backend.serial, settings));
         let mut is_again = false;
         loop {
             let on = self.upstream.multiplexed(key, &aim);
             let on = on.await.map_err(|_| Trouble::Unreached)?;
-            match timeout(passing.answering, on.ask(head, &fields, passing.body != Body::None)).await {
+            match timeout(passing.bounds.answering, on.ask(head, &fields, passing.body != Body::None)).await {
                 Ok(Ok(asked)) => return Ok(asked),
                 Ok(Err(_)) if !std::mem::replace(&mut is_again, true) => {}
                 Ok(Err(e)) => return Err(Trouble::Lost(e)),
@@ -103,7 +104,7 @@ impl Forwarder {
         one: &Exchange<'_>,
         answer: &mut impl Sink,
     ) -> Result<Option<HeaderList>, Trouble> {
-        let (status, all) = match timeout(one.passing.answering, asked.head()).await {
+        let (status, all) = match timeout(one.passing.bounds.answering, asked.head()).await {
             Ok(head) => head.map_err(Trouble::Lost)?,
             Err(_) => return Err(Trouble::Silent),
         };
@@ -113,14 +114,13 @@ impl Forwarder {
         // that after the body.
         let is_all = asked.is_over() && !asked.read(&mut got).await.map_err(Trouble::Lost)?;
         let (headers, late, length) = sorted(&all, is_all);
-        one.began.set(Some(Instant::now()));
-        one.status.set(status.as_u16());
+        one.begin(status, &headers, length);
         let is_empty = status.is_bodyless() || one.passing.method == "HEAD";
         answer.begin(status, headers, length.filter(|_| !status.is_bodyless()));
         if is_empty {
             return Ok(None);
         }
-        self.pieces(asked, one, answer, got, length).await?;
+        one.within(self.pieces(asked, one, answer, got, length)).await?;
         Ok(asked.trailers().map(|trailers| sorted(&trailers, false).0).or(late))
     }
 

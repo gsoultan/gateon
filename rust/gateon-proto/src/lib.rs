@@ -12,6 +12,8 @@ mod generated {
     kinetio_http::include_protos!();
 }
 
+/// What a collector of traces is sent, from `proto/gateon/otlp/v1` here.
+pub use generated::gateon::otlp::v1 as otlp;
 pub use generated::gateon::v1;
 /// What a Wardeon hub is asked, from `proto/wardeon/v1`.
 pub use generated::wardeon::v1 as wardeon;

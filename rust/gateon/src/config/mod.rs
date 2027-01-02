@@ -8,7 +8,9 @@ mod events;
 mod given;
 mod global;
 mod management;
+mod retired;
 mod sealed;
+mod spans;
 mod threats;
 mod updates;
 
@@ -18,5 +20,6 @@ pub use env::{ClusterEnv, Env, RedisEnv, Registries, TrafficEnv, WafEnv};
 pub use events::{Collector, EventEnv};
 pub use global::Globals;
 pub use management::{Management, PORT, is_public};
+pub use retired::why;
 pub use sealed::seal;
 pub use updates::{UpdatesEnv, VERSION};

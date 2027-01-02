@@ -14,14 +14,15 @@ use super::chain::{Passage, no_body};
 use super::notes::refused;
 use super::outlet::After;
 use super::reply::Said;
+use crate::domain::cause::Cause;
 use crate::domain::claims::Claims;
 use crate::domain::expression::Sight;
 use crate::domain::geofence::{Countries, NOWHERE};
 use crate::domain::policy::{Auth, Change, Rule, Shows, Signature};
-use crate::domain::threat::{Finding, Severity};
+use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::domain::{bound, secret};
 use crate::transport::caller::SESSIONS;
-use crate::usecase::{Atlas, Body, Caller, Trouble, Who};
+use crate::usecase::{Atlas, Body, Caller, Trouble, Who, leapt};
 
 /// Whether a list of countries lets an address in.
 pub fn admits(list: &Countries, atlas: Option<&Atlas>, ip: IpAddr) -> bool {
@@ -133,6 +134,25 @@ impl<'a> Passage<'a> {
         Ok(())
     }
 
+    /// Whoever these are of is here. A program that signs in as itself may
+    /// run in many places at once, and is not asked how it came.
+    pub(super) fn arrive(&mut self, claims: &Claims, is_dry_run: bool) -> Result<(), Said> {
+        let Some(who) = claims.text("sub").filter(|who| !who.is_empty()) else { return Ok(()) };
+        if ["client_id", "azp"].iter().any(|name| claims.text(name) == Some(who)) {
+            return Ok(());
+        }
+        let name = || format!("{}\n{who}", claims.text("iss").unwrap_or_default());
+        let Err(leap) = self.traffic.control.arrive(name, self.draft.client) else { return Ok(()) };
+        let mut finding = refused("impossible_travel", "access", Severity::High, leapt(&leap));
+        if is_dry_run {
+            finding.outcome = Outcome::Detected;
+            self.told.find(finding);
+            return Ok(());
+        }
+        self.told.find(finding);
+        Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n").because(Cause::Leap))
+    }
+
     /// Passes `auth`.
     pub(super) async fn sign_in(&mut self, auth: &'a Auth, caller: &Caller) -> Result<(), Said> {
         let known = self.known(auth, caller).await.map_err(|(why, more)| {
@@ -147,6 +167,9 @@ impl<'a> Passage<'a> {
         }
         match known {
             Ok(claims) => {
+                if !matches!(auth.shows, Shows::ApiKey { .. }) {
+                    self.arrive(&claims, auth.is_dry_run)?;
+                }
                 self.tenant = claims.tenant().map(Who::known_by).or(self.tenant);
                 self.claims = Some(claims);
                 Ok(())

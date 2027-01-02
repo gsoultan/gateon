@@ -6,10 +6,11 @@
 use std::sync::Arc;
 
 use beerus::Result;
-use gateon_proto::v1::{EntryPoint, Route, Service};
+use gateon_proto::v1::{self, EntryPoint, Route, Service};
 
 use super::object_tests::{middleware, route, service, started};
 use super::plan::{Plan, Way};
+use super::settings_tests::note;
 use crate::domain::rule::Asked;
 use crate::scratch;
 
@@ -88,5 +89,25 @@ fn a_new_certificate_is_shown_to_the_backends_too() -> Result<()> {
     assert!(before.is_some() && after != before, "connections are made anew");
     control.keep_if_new("certs/managed", &[("a.key", "one"), ("a.crt", "two")])?;
     assert_eq!(settings(), after, "nothing has changed");
+    Ok(())
+}
+
+#[test]
+fn a_setting_of_the_firewall_that_does_nothing_says_so() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let control = started(&dir)?;
+    let directives = "SecRule ARGS evil".to_owned();
+    for (enabled, count) in [(true, 3), (false, 0)] {
+        let waf = v1::WafConfig {
+            enabled,
+            custom_directives: directives.clone(),
+            auto_update_rules: true,
+            dos_protection: true,
+            ..v1::WafConfig::default()
+        };
+        control.save_settings(v1::GlobalConfig { waf: Some(waf), ..v1::GlobalConfig::default() }, true, note())?;
+        let plan = control.plan();
+        assert_eq!(plan.troubles.iter().filter(|why| why.contains("does nothing")).count(), count, "{:?}", plan.troubles);
+    }
     Ok(())
 }

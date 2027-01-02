@@ -61,6 +61,8 @@ pub(super) struct Tracing {
     /// How many requests are in no file, since that was said.
     pub(super) lost: AtomicU64,
     course: Mutex<Course>,
+    /// Those on their way to a collector.
+    pub(super) spans: super::spans::Spans,
     /// Held by who looks through them: one at a time, for it takes memory.
     pub(super) looking: Arc<Mutex<()>>,
     /// Held by each who takes an archive away.
@@ -120,6 +122,15 @@ fn usual(tier: &str) -> (Option<u32>, u64, i64, u64) {
     }
 }
 
+/// How many bytes may wait to be written down.
+fn room(tier: &str) -> usize {
+    match tier {
+        "minimal" => 4 << 20,
+        "enterprise" => 64 << 20,
+        _ => 16 << 20,
+    }
+}
+
 impl Control {
     /// Of how many requests that went well one is traced, and with it every
     /// one that did not; none where none is.
@@ -129,11 +140,7 @@ impl Control {
 
     /// Takes what a core has noted, and gives it memory for more.
     pub fn hear_traces(&self, notes: Vec<u8>, count: u64) -> Vec<u8> {
-        let most = match self.tier().as_str() {
-            "minimal" => 4 << 20,
-            "enterprise" => 64 << 20,
-            _ => 16 << 20,
-        };
+        let most = room(&self.tier());
         let mut waiting = self.tracing.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         if waiting.bytes + notes.len() > most {
             self.tracing.lost.fetch_add(count, Relaxed);
@@ -188,6 +195,30 @@ impl Control {
         free >= (size / 20).min(MOST_FREE)
     }
 
+    /// Reads what was noted. Returns what is to be kept, by its hours; what
+    /// somebody else gets waits for that now.
+    fn sort_traces(&self, all: Vec<Vec<u8>>) -> BTreeMap<i64, Vec<Line>> {
+        let (is_kept, is_sent, most) = (self.traces_one_in().is_some(), self.sends_spans(), room(&self.tier()) / 2);
+        let mut hours = BTreeMap::<i64, Vec<Line>>::new();
+        for notes in all {
+            let mut reader = Reader(&notes);
+            while let Some(trace) = read(&mut reader) {
+                if is_sent {
+                    self.tracing.spans.add(&trace, most);
+                }
+                let at = crate::domain::audit::read(&trace.timestamp).unwrap_or_default();
+                if is_kept && let Ok(line) = gateon_proto::json::encode(&trace) {
+                    hours.entry(at - at.rem_euclid(HOUR)).or_default().push((at, line));
+                }
+            }
+            let mut waiting = self.tracing.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+            if waiting.used.len() < MOST_USED {
+                waiting.used.push(notes);
+            }
+        }
+        hours
+    }
+
     /// Writes down what was noted.
     ///
     /// # Errors
@@ -201,19 +232,9 @@ impl Control {
         if all.is_empty() {
             return Ok(());
         }
-        let mut hours = BTreeMap::<i64, Vec<Line>>::new();
-        for notes in all {
-            let mut reader = Reader(&notes);
-            while let Some(trace) = read(&mut reader) {
-                let at = crate::domain::audit::read(&trace.timestamp).unwrap_or_default();
-                if let Ok(line) = gateon_proto::json::encode(&trace) {
-                    hours.entry(at - at.rem_euclid(HOUR)).or_default().push((at, line));
-                }
-            }
-            let mut waiting = self.tracing.waiting.lock().unwrap_or_else(PoisonError::into_inner);
-            if waiting.used.len() < MOST_USED {
-                waiting.used.push(notes);
-            }
+        let hours = self.sort_traces(all);
+        if hours.is_empty() {
+            return Ok(());
         }
         let keep = self.keep_traces();
         std::fs::create_dir_all(&keep.dir)?;

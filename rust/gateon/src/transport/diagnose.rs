@@ -333,7 +333,8 @@ fn posture(
             enabled,
             mode: report.firewall.name(),
             routes: Routes { total, enforcing, detecting, unprotected: off, scanning, bots, limited, bare },
-            has_own_rules: enabled && waf.is_some_and(|waf| waf.auto_update_rules),
+            // They are in the database, where the dashboard writes them.
+            has_own_rules: false,
         },
         clamav: Scanner { enabled: waf.is_some_and(|waf| waf.malware_detection), installed: has_clamav },
         // They come with the firewall that compares uploads with them.

@@ -222,8 +222,8 @@ func TestPostinstallCreatesTheInstallersAccount(t *testing.T) {
 
 // dropInCapabilities is what packaging/ebpf-ha.conf adds: what loading and
 // attaching the programs needs (internal/ebpf.missingCapabilities) and what
-// HA's `ip addr` needs to move the virtual IP.
-var dropInCapabilities = []string{"CAP_BPF", "CAP_NET_ADMIN"}
+// HA needs to move the virtual IP and to tell the network where it is now.
+var dropInCapabilities = []string{"CAP_BPF", "CAP_NET_ADMIN", "CAP_NET_RAW"}
 
 // TestTheEbpfDropInGrantsWhatEbpfAndHANeed: the unit stopped granting CAP_BPF
 // and CAP_NET_ADMIN by default (review F8: a compromise of the proxy got

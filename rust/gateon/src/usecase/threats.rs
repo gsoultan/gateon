@@ -117,10 +117,16 @@ pub(super) struct Found {
     lost: AtomicU64,
     /// What of it belongs together.
     pub(super) incidents: Incidents,
+    /// Who is told at once.
+    pub(super) alerts: super::alerts::Alerts,
     /// What a Wardeon hub is told of it, and what that had blocked.
     pub(super) hubs: super::hub_blocks::Hubs,
     /// The files that nobody should change.
     pub(super) files: super::watched::Watched,
+    /// What is unusual in all of it.
+    pub(super) unusual: super::unusual::Unusual,
+    /// Who signed in, and from where.
+    pub(super) travels: super::travels::Travels,
     /// Who is turned away for it.
     pub(super) reprisals: super::reprisals::Reprisals,
 }

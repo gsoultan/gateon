@@ -18,7 +18,7 @@ use kinetio_http::{Config, CoreServer, HeaderList, Request, Response, Service, S
 use kinetio_http_service::stream::exchange;
 use rcgen::{CertificateParams, KeyPair};
 
-use super::forward::{Body, Forwarder, Gone, Heading, Passing, Sink, Trouble};
+use super::forward::{Body, Bounds, Forwarder, Gone, Heading, Passing, Sink, Trouble};
 use super::health::Health;
 use super::incoming::Incoming;
 use super::object_tests::{route, service, started};
@@ -27,11 +27,18 @@ use super::relay::relay;
 use crate::data::upstream::{Limits, Upstream};
 use crate::domain::balance::Backend;
 use crate::domain::fields::Fields;
+use crate::domain::forward::Streams;
 use crate::domain::hail::Version;
 use crate::scratch;
 
-const LIMITS: Limits =
-    Limits { most: 8, idle: Duration::from_secs(60), at_once: None, patience: Duration::ZERO, may_be_link_local: false };
+const LIMITS: Limits = Limits {
+    most: 8,
+    in_all: None,
+    idle: Duration::from_secs(60),
+    at_once: None,
+    patience: Duration::ZERO,
+    may_be_link_local: false,
+};
 
 /// A backend whose health service gives this status.
 struct Origin(Rc<Cell<u8>>);
@@ -145,7 +152,8 @@ async fn ask(
         body: if body.is_empty() { Body::None } else { Body::Chunked },
         is_upgrade: false,
         head: &Ask(path),
-        answering: Duration::from_millis(500),
+        bounds: Bounds { answering: Duration::from_millis(500), streams: Streams::Events },
+        identity: None,
         client: None,
         listener: None,
     };

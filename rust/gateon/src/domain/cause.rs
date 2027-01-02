@@ -103,6 +103,8 @@ causes! {
     Forward: Auth, "auth:forward", Some(("middleware_auth_failures_total", "auth_type", "forward"));
     /// Its session belongs to somebody else's certificate.
     Binding: Auth, "auth:tls_binding", Some(("middleware_auth_failures_total", "auth_type", "tls_binding"));
+    /// Nobody can have come so far since they were last seen.
+    Leap: Auth, "auth:travel", Some(("middleware_auth_failures_total", "auth_type", "travel"));
     /// It is not signed as it has to be.
     Signature: Signature, "hmac", Some(("middleware_hmac_failures_total", "", ""));
     /// It did not show that a person sent it.

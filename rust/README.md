@@ -25,3 +25,20 @@ scripts/packages-check.sh dist                     # installs and tries them
 | `proxy` | routes, balancing, WebSocket, event streams, TLS, TCP and UDP |
 | `wire` | malformed and ambiguous requests, byte for byte |
 | `waf` | ordinary traffic and attacks (`surface/attacks.jsonl`) at every level |
+
+## Variables
+
+The Rust gateway reads the variables of the Go one. At the start it names each
+`GATEON_` variable that is set and that it does not read, and says what took
+the place of those that are retired (`gateon/src/config/retired.rs`, see
+[ADR 0162](../doc/adr/0162-a-setting-that-nothing-reads-is-read-or-gone.md)).
+
+These are new or do more than before:
+
+| Variable | What it does |
+| :--- | :--- |
+| `GATEON_HA_INTERFACE` | the network interface the shared address goes to, before `ha.interface` |
+| `GATEON_HA_PRIORITY` | this gateway's priority, 1 to 255, before `ha.priority`: two gateways can then have the same settings |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | the collector traces are sent to, over HTTP, before `otel.endpoint` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | what it wants to hear with them, such as `api-key=abc,tenant=shop` |
+| `OTEL_SERVICE_NAME` | what this gateway is called there, before `otel.service_name` |

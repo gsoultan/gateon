@@ -58,7 +58,7 @@ account can read with `systemctl show`. See
 ### eBPF and HA need a drop-in
 
 The unit grants only `CAP_NET_BIND_SERVICE`. eBPF and HA's virtual IP also need
-`CAP_BPF` and `CAP_NET_ADMIN`; both features are off by default, and
+`CAP_BPF`, `CAP_NET_ADMIN` and `CAP_NET_RAW`; both features are off by default, and
 `CAP_NET_ADMIN` is interface, route and firewall control, so the unit no longer
 holds it for a gateway that does not use it. Before turning either on:
 
@@ -74,8 +74,9 @@ With `gateon install` or the tarball there is no `/usr/share/gateon`; run
 
 ```ini
 [Service]
-AmbientCapabilities=CAP_BPF CAP_NET_ADMIN
-CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN
+AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_NET_RAW
+RestrictAddressFamilies=AF_PACKET
 LimitMEMLOCK=infinity
 SystemCallFilter=bpf
 ```

@@ -475,7 +475,7 @@ export const SecurityAdvancedSettingsCard: React.FC<SecurityAdvancedSettingsCard
                     <Text fw={500}>Behavioral Analysis</Text>
                   </Group>
                   <Text size="xs" c="dimmed">
-                    Detect anomalies like impossible travel or invalid request sequences.
+                    Find tokens and sign-ins used in two places at once, and clients that act together.
                   </Text>
                 </Stack>
                 <Switch
@@ -489,7 +489,7 @@ export const SecurityAdvancedSettingsCard: React.FC<SecurityAdvancedSettingsCard
                   <Group justify="space-between">
                     <Stack gap={0}>
                       <Text size="sm">Impossible Travel Detection</Text>
-                      <Text size="xs" c="dimmed">Block logins from distant locations within an impossible timeframe.</Text>
+                      <Text size="xs" c="dimmed">Refuse a sign-in or a token from a place its owner cannot have reached since they were last seen. Needs a GeoIP city database.</Text>
                     </Stack>
                     <Switch
                       size="sm"
@@ -500,8 +500,8 @@ export const SecurityAdvancedSettingsCard: React.FC<SecurityAdvancedSettingsCard
                   </Group>
                   <Group justify="space-between">
                     <Stack gap={0}>
-                      <Text size="sm">Sequence Validation</Text>
-                      <Text size="xs" c="dimmed">Ensure requests follow a logical order to prevent deep endpoint bypassing.</Text>
+                      <Text size="sm">Coordinated Clients</Text>
+                      <Text size="xs" c="dimmed">Report several addresses that try the same paths in the same order and mostly fail.</Text>
                     </Stack>
                     <Switch
                       size="sm"

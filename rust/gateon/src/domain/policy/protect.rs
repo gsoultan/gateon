@@ -152,7 +152,7 @@ pub fn firewall(f: &Fields<'_>, needs: &mut Needs) -> Result<Firewall> {
         socket: (f.switch("websocket_inspection")?, limit("websocket_message_limit")?),
         is_learning: f.switch("schema_learning")?,
         samples: f.number("corpus_sample_rate", 0..)?.filter(|rate| *rate > 0),
-        advice: (f.switch("advisory_review")?, f.number("advisory_sample_rate", 0..)?.filter(|rate| *rate > 0)),
+        advice: (f.switch("advisory_review")?, f.number("advisory_sample_rate", 0..)?),
         log,
         is_log_relevant: f.switch("audit_log_relevant_only")?,
     })

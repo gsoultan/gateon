@@ -111,9 +111,10 @@ fn everywhere() -> IpAddr {
     if UdpSocket::bind((both, 0)).is_ok() { both } else { IpAddr::V4(Ipv4Addr::UNSPECIFIED) }
 }
 
-/// The entrypoints that are being listened at, by id.
+/// The entrypoints that are being listened at, by id, and the addresses that
+/// this gateway shares with others.
 #[derive(Debug, Default)]
-pub struct Listened(Mutex<BTreeMap<String, bool>>);
+pub struct Listened(Mutex<BTreeMap<String, bool>>, pub(super) super::shared_address::Shared);
 
 impl Control {
     /// The entrypoints, as they are now. A change to one is in

@@ -4,6 +4,8 @@
 //! The body of a request: passed on as it comes, or held when something has
 //! to see all of it first.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use data_encoding::BASE64;
@@ -12,6 +14,7 @@ use kinetio_http::stream::BodyReader;
 
 use super::forward::{Gone, Trouble};
 use super::holding::{FREE, Share};
+use crate::domain::sample::Sample;
 use crate::domain::suspicion::entropy_of;
 
 /// What came of holding a body.
@@ -48,6 +51,8 @@ pub struct Incoming {
     counts: Option<(Box<[u32; 256]>, f64)>,
     /// What did not fill a group of four, when it comes as text.
     text: Option<Vec<u8>>,
+    /// Where its beginning is kept, if somebody wants to see that.
+    sample: Option<Rc<RefCell<[Sample; 2]>>>,
 }
 
 impl Incoming {
@@ -63,12 +68,20 @@ impl Incoming {
             sent: 0,
             counts: None,
             text: None,
+            sample: None,
         }
+    }
+
+    /// Has its beginning kept in the first of these.
+    #[must_use]
+    pub fn kept_in(mut self, samples: &Option<Rc<RefCell<[Sample; 2]>>>) -> Self {
+        self.sample.clone_from(samples);
+        self
     }
 
     /// One with nothing in it.
     pub fn nothing() -> Self {
-        Self { reader: None, most: 0, until: None, seen: 0, held: None, sent: 0, counts: None, text: None }
+        Self { reader: None, most: 0, until: None, seen: 0, held: None, sent: 0, counts: None, text: None, sample: None }
     }
 
     /// Sets the most it may hold.
@@ -94,6 +107,9 @@ impl Incoming {
     }
 
     fn count(&mut self, piece: &[u8]) {
+        if let Some(samples) = &self.sample {
+            samples.borrow_mut().iter_mut().take(1).for_each(|sample| sample.add(piece));
+        }
         // The first million bytes tell enough.
         if let Some((counts, _)) = self.counts.as_mut().filter(|_| self.seen <= MEASURED) {
             for byte in piece {

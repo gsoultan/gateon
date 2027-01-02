@@ -143,7 +143,7 @@ impl Control {
             memory_usage: format!("{memory:.2} MB"),
             cpu_usage: format!("{:.1}%", usage.cpu_percent),
             version: VERSION.into(),
-            gossip: Some(v1::GossipStatus::default()),
+            gossip: Some(self.conduct.gossip.status()),
             ebpf: filter.is_wanted.then(|| v1::EbpfStats {
                 enabled: filter.place.is_some(),
                 shunned_ips_count: count(filter.blocked),

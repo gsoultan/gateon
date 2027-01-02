@@ -273,6 +273,7 @@ impl Control {
             outbox.add(&event(row));
         }
         self.tell_hub_finding(row, held.is_some());
+        self.alert(row, held.is_some());
         let Some(signal) = held.filter(|_| !row.who.is_empty()) else { return };
         let signal = Signal {
             id: row.id.clone(),

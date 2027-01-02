@@ -15,8 +15,8 @@ interface PresetsCardProps {
 }
 
 const PRESETS: ReadonlyArray<{ id: SettingsPreset; label: string; summary: string }> = [
-  { id: "development", label: "Development", summary: "Debug logging as text, TLS, Redis and OpenTelemetry off." },
-  { id: "production", label: "Production", summary: "Info logging as JSON, TLS, Redis and OpenTelemetry on, 30 days of path metrics." },
+  { id: "development", label: "Development", summary: "Debug logging as text, Redis and OpenTelemetry off." },
+  { id: "production", label: "Production", summary: "Info logging as JSON, Redis and OpenTelemetry on, 30 days of path metrics." },
   { id: "high-throughput", label: "High throughput", summary: "Warn logging, a 20,000-connection idle pool for 100k+ requests a second." },
 ];
 

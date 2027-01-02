@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 /// Stands where a credential was.
-const MASK: &str = "[REDACTED]";
+pub const MASK: &str = "[REDACTED]";
 /// A name with one of these in it is a credential's.
 const PARTS: [&str; 10] = ["token", "secret", "passw", "key", "auth", "session", "credential", "signature", "bearer", "jwt"];
 /// These are ones by themselves; as parts they are in "zipcode" too.
@@ -45,6 +45,28 @@ fn name(before: &str) -> (&str, bool) {
     (name.trim_start_matches(|c| !is_part(c)), before.trim_end().ends_with(['"', '\'']))
 }
 
+/// Where the value ends that `text` begins with, which has others in it: with
+/// its last bracket, or not at all where that is missing.
+fn nested(text: &str) -> usize {
+    let (mut depth, mut is_quoted, mut is_escaped) = (0_usize, false, false);
+    for (at, c) in text.char_indices() {
+        match c {
+            _ if is_escaped => is_escaped = false,
+            '\\' => is_escaped = is_quoted,
+            '"' => is_quoted = !is_quoted,
+            '{' | '[' if !is_quoted => depth += 1,
+            '}' | ']' if !is_quoted => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return at + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    text.len()
+}
+
 /// Where in `text` a value begins and ends. `text` is what follows its sign.
 fn value(text: &str, sign: char, is_quoted: bool) -> (usize, usize) {
     let start = text.len() - text.trim_start_matches([' ', '\t']).len();
@@ -65,8 +87,10 @@ fn value(text: &str, sign: char, is_quoted: bool) -> (usize, usize) {
         }
         return (start, text.len());
     }
-    let length = if rest.starts_with(['{', '[']) || (sign == ':' && !is_quoted) {
-        // A whole header, or a value with others in it.
+    let length = if rest.starts_with(['{', '[']) {
+        nested(rest)
+    } else if sign == ':' && !is_quoted {
+        // A whole header.
         line
     } else {
         rest.find(['&', ';', ',', ' ', '\t', '\r', '\n', '"', '\'', '<', '>', '}']).unwrap_or(rest.len())
@@ -124,7 +148,7 @@ mod tests {
             (r#"{"password": "a \" b", "n": 1}"#, r#"{"password": "[REDACTED]", "n": 1}"#),
             (r#"msg="{\"token\":\"abc\",\"n\":1}" x=1"#, r#"msg="{\"token\":\"[REDACTED]\",\"n\":1}" x=1"#),
             (r#"{"pin": 1234, "n": 1}"#, r#"{"pin": [REDACTED], "n": 1}"#),
-            (r#"{"auth": {"a": "b"}}"#, r#"{"auth": [REDACTED]"#),
+            (r#"{"auth": {"a": "b"}}"#, r#"{"auth": [REDACTED]}"#),
             ("Cookie: a=b; c=d\r\nHost: x", "Cookie: [REDACTED]\r\nHost: x"),
             ("Authorization: Bearer abcdefghij", "Authorization: [REDACTED]"),
             ("sent Bearer abcdefghij to x", "sent [REDACTED] to x"),

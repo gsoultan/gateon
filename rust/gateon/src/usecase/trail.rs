@@ -239,9 +239,12 @@ impl Control {
     /// Writes down what somebody did. That it was done stands, whether or not
     /// it could be written down: the log says so when it could not.
     pub fn note(&self, note: Note) {
-        self.note_under(&self.config(), note);
+        let config = self.config();
+        self.alarm(&config, &note);
+        self.note_under(&config, note);
     }
 
+    /// The same, and who should know at once is told by whoever calls this.
     pub(super) fn note_under(&self, config: &v1::GlobalConfig, note: Note) {
         self.note_of(Kind::Deed, config, note);
     }

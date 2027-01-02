@@ -13,6 +13,7 @@ use beerus::Result;
 
 use super::events::EventEnv;
 use super::given;
+use super::spans::SpanEnv;
 use super::threats::ThreatEnv;
 use super::updates::UpdatesEnv;
 use crate::domain::fail::invalid;
@@ -212,6 +213,8 @@ pub struct TraceEnv {
     pub archive_keeps: (Option<usize>, Option<usize>),
     /// What this gateway is called in it.
     pub node: Option<String>,
+    /// Who else gets them.
+    pub spans: SpanEnv,
 }
 
 impl TraceEnv {
@@ -228,6 +231,7 @@ impl TraceEnv {
             archive: path("GATEON_TRACE_ARCHIVE_DIR")?,
             archive_keeps: (of("GATEON_TRACE_ARCHIVE_RETENTION_DAYS")?, of("GATEON_TRACE_ARCHIVE_MAX_MB")?),
             node: text("GATEON_NODE_NAME")?,
+            spans: SpanEnv::from(text)?,
         })
     }
 }
@@ -314,6 +318,7 @@ fn internal(names: Option<String>) -> Result<Internal> {
     })
 }
 
+const HA_PRIORITY: &str = "GATEON_HA_PRIORITY";
 const PACKETS: &str = "GATEON_KERNEL_MAX_PACKETS_PER_SECOND";
 /// A client that downloads a gigabit in a second sends about this many to say
 /// that it got it, where the card does not put them together; who floods sends many times more.
@@ -394,6 +399,9 @@ pub struct AdvisorEnv {
     pub mode: Option<String>,
     /// How many requests wait for it at the most.
     pub most: Option<usize>,
+    /// Whether it is asked, and about one in how many more, where a firewall
+    /// says nothing of it.
+    pub usual: (bool, Option<u32>),
 }
 
 // The token is a secret, and so may be a part of the address.
@@ -407,7 +415,7 @@ impl WafEnv {
     fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
         let (rate, kept) = ("GATEON_WAF_CORPUS_SAMPLE_RATE", "GATEON_WAF_CORPUS_ENTRIES");
         let largest = "GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT";
-        let at_once = "GATEON_WAF_MAX_LARGE_BODY_INSPECTIONS";
+        let (every, at_once) = ("GATEON_WAF_ADVISORY_SAMPLE_RATE", "GATEON_WAF_MAX_LARGE_BODY_INSPECTIONS");
         let (clients, tries, samples) = ("GATEON_WAF_BYPASS_SOURCES", "GATEON_WAF_BYPASS_REFUSALS", "GATEON_WAF_ADVISORY_QUEUE");
         Ok(Self {
             has_git: text("GATEON_WAF_GIT_SMART_HTTP")?.is_some_and(|text| is_yes(&text)),
@@ -432,6 +440,10 @@ impl WafEnv {
                 token: text("GATEON_WAF_ADVISORY_TOKEN")?,
                 mode: text("GATEON_WAF_ADVISORY_MODE")?.map(|mode| mode.to_ascii_lowercase()),
                 most: text(samples)?.map(|most| count(samples, &most)).transpose()?.map(|most| most.min(4096)),
+                usual: (
+                    text("GATEON_WAF_ADVISORY_REVIEW")?.is_some_and(|text| is_yes(&text)),
+                    text(every)?.map(|text| one_in(every, &text)).transpose()?.flatten(),
+                ),
             },
             log: text("GATEON_WAF_AUDIT_LOG_MAX_MB")?.map(|most| megabytes(&most)).transpose()?,
         })
@@ -480,6 +492,10 @@ pub struct StartEnv {
     pub notify: Option<OsString>,
     /// The Kubernetes cluster it runs in, if it does.
     pub cluster: Option<ClusterEnv>,
+    /// The network interface of this gateway that has the addresses it shares
+    /// with others, and its priority among them: the settings can begin with
+    /// the same file on all of them, and these two are not the same.
+    pub own_part: (Option<String>, Option<u8>),
     /// Variables of Gateon's that are set and that nobody here has read.
     pub unread: Vec<String>,
 }
@@ -533,6 +549,7 @@ impl StartEnv {
             keeps_sockets: text("GATEON_SOCKET_HANDOFF")?.is_none_or(|said| is_yes(&said)),
             notify: text("NOTIFY_SOCKET")?.map(OsString::from),
             cluster: ClusterEnv::from(text)?,
+            own_part: (text("GATEON_HA_INTERFACE")?, text(HA_PRIORITY)?.map(|said| priority(&said)).transpose()?),
             unread: Vec::new(),
         })
     }
@@ -770,6 +787,11 @@ fn megabytes(text: &str) -> Result<u64> {
     text.parse::<u32>().map(|most| u64::from(most) << 20).map_err(|_| refused())
 }
 
+fn priority(text: &str) -> Result<u8> {
+    let number = text.parse().ok().filter(|number| *number > 0);
+    number.ok_or_else(|| invalid(format!("{HA_PRIORITY} is {text:?}; it has to be a number from 1 to 255")))
+}
+
 fn packets(text: &str) -> Result<u32> {
     let number = text.parse().ok().filter(|n| (100..=10_000_000).contains(n));
     number.ok_or_else(|| invalid(format!("{PACKETS} is {text:?}, which is not a number from 100 to 10000000")))
@@ -856,6 +878,9 @@ mod tests {
         ];
         let env = env(&set, &[])?;
         assert_eq!(env.start.unread, ["GATEON_HA_PEERS", "GATEON_PPROF_ADDR"]);
+        // One that did something once says what took its place.
+        let has_reason: Vec<_> = env.start.unread.iter().map(|name| super::super::why(name).is_some()).collect();
+        assert_eq!(has_reason, [false, true]);
         assert_eq!((env.traffic.heads, env.traffic.handshake), ((Some(4096), None), Duration::from_secs(3)));
         for (time, is_taken) in [("0", false), ("0s", false), ("soon", false), ("1s", true)] {
             assert_eq!(self::env(&[(HANDSHAKE, time)], &[]).is_ok(), is_taken, "{time}");
@@ -985,10 +1010,13 @@ mod tests {
             ("GATEON_WAF_ADVISORY_TOKEN", "s3cr3t"),
             ("GATEON_WAF_ADVISORY_MODE", "Reputation"),
             ("GATEON_WAF_ADVISORY_QUEUE", "9000"),
+            ("GATEON_WAF_ADVISORY_REVIEW", "true"),
+            ("GATEON_WAF_ADVISORY_SAMPLE_RATE", "50"),
         ];
         let (on, off) = (env(&said, &[])?.waf, env(&[], &[])?.waf);
         assert_eq!((on.searches, off.searches), ((Some(0), Some(2)), (None, None)));
         assert_eq!((on.advisor.mode.as_deref(), on.advisor.most, off.advisor.url), (Some("reputation"), Some(4096), None));
+        assert_eq!((on.advisor.usual, off.advisor.usual), ((true, Some(50)), (false, None)));
         assert!(!format!("{on:?}").contains("s3cr3t") && on.advisor.token.as_deref() == Some("s3cr3t"));
         Ok(())
     }

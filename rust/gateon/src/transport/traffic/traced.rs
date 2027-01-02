@@ -5,6 +5,7 @@
 //! of what it said into memory that is used again and again.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use kinetio_http::Request;
 
@@ -13,6 +14,7 @@ use super::tab::Tab;
 use super::{Traffic, caller, draft};
 use crate::domain::audit;
 use crate::domain::jot::Notes;
+use crate::domain::sample::Sample;
 use crate::domain::traced::{Delays, Traced};
 use crate::usecase::{Plan, Served, Way};
 
@@ -35,13 +37,14 @@ pub struct Notebook {
 impl Traffic {
     /// Begins with a request that may be traced. Of those that go well it is
     /// one in so many; one that does not is traced whenever any is.
-    pub(super) fn may_trace(&self, plan: &Plan, tab: &Tab) {
+    pub(super) fn may_trace(&self, plan: &Plan, tab: &mut Tab) {
         let Some(rate) = plan.one_traced_in else { return };
         let book = &self.notebook;
         let count = book.untraced.get() + 1;
         book.untraced.set(if count >= rate { 0 } else { count });
         let memory = book.spare.borrow_mut().pop().unwrap_or_default();
         tab.trace(count >= rate, Notes::again(memory));
+        tab.samples = plan.sampled.map(|most| Rc::new(RefCell::new([Sample::new(most), Sample::new(most)])));
     }
 
     /// Notes one that is over, if it is traced.
@@ -69,7 +72,10 @@ impl Traffic {
                 agent: header("user-agent"),
                 referer: header("referer"),
                 print: &print,
+                bodies: None,
             };
+            let bodies = tab.samples.as_ref().map(|samples| samples.borrow());
+            let traced = Traced { bodies: bodies.as_deref(), ..traced };
             let mut notes = book.notes.borrow_mut();
             traced.note(&mut notes, req.headers().iter().map(|header| (header.name, header.value)), &answered);
             book.count.set(book.count.get() + 1);

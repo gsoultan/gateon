@@ -17,7 +17,7 @@ use crate::domain::fail::invalid;
 use crate::usecase::Control;
 use crate::usecase::object_tests::service;
 
-const SHORT: Duration = Duration::from_millis(100);
+pub(super) const SHORT: Duration = Duration::from_millis(100);
 pub(super) const LONG: Duration = Duration::from_secs(20);
 
 /// A backend that the test itself is.
@@ -59,11 +59,11 @@ pub(super) async fn say(stream: &TcpStream, answer: &str) -> Result<()> {
 
 pub(super) const DONE: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
 
-fn get(to: SocketAddr, head: &'static str) -> kinetio::JoinHandle<Result<(String, Vec<u8>)>> {
+pub(super) fn get(to: SocketAddr, head: &'static str) -> kinetio::JoinHandle<Result<(String, Vec<u8>)>> {
     kinetio::spawn(async move { ask(to, head, "").await })
 }
 
-async fn head(asked: kinetio::JoinHandle<Result<(String, Vec<u8>)>>) -> Result<String> {
+pub(super) async fn head(asked: kinetio::JoinHandle<Result<(String, Vec<u8>)>>) -> Result<String> {
     asked.await.map_err(|_| invalid("it was stopped"))?.map(|(head, _)| head)
 }
 

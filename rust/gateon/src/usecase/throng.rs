@@ -21,6 +21,7 @@ use super::control::Control;
 use crate::data::places::Places;
 use crate::data::traffic::{HOSTS, PATHS, Place, Share, Traffic};
 use crate::domain::ranked::{Ranked, Sums};
+use crate::domain::unusual::Ills;
 
 const HOUR: i64 = 3_600;
 const DAY: i64 = 24 * HOUR;
@@ -50,6 +51,8 @@ pub struct Counts {
     pub clients: Vec<(IpAddr, Sums)>,
     /// Of clients that there was no room for.
     pub strangers: Sums,
+    /// What got clients nowhere.
+    pub ills: Vec<(IpAddr, Ills)>,
 }
 
 /// What waits to be written, of an hour or of a day.
@@ -145,7 +148,7 @@ fn wait(waiting: &mut Waiting, (at, most): (i64, usize), add: impl FnOnce(&mut R
 
 impl Heard {
     fn add(&mut self, counts: Counts, at: i64) {
-        let Counts { places, clients, strangers } = counts;
+        let Counts { places, clients, strangers, .. } = counts;
         for (client, sums) in &clients {
             self.clients.add(client, *sums);
             self.unplaced.add(client, *sums);
@@ -238,6 +241,7 @@ fn hosts(all: Vec<(Place, Sums)>) -> Vec<(String, Sums)> {
 impl Control {
     /// A core has counted this.
     pub fn hear(&self, counts: Counts) {
+        self.watch(&counts);
         self.throng.heard(|heard| heard.add(counts, now()));
     }
 

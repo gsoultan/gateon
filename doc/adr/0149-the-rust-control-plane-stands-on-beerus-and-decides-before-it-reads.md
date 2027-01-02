@@ -61,8 +61,9 @@ told why; the log is.
   need a C compiler to build and nothing at run time.
 - beerus is not on crates.io, so it is pinned by commit.
 - YAML configuration files are not read. JSON is what the gateway writes.
-- Another node learns of a change when it starts. That has to change before
-  high availability is claimed.
+- Another node learned of a change when it started. Since
+  [ADR 0161](0161-gateways-share-an-address-and-what-they-know-of-clients.md)
+  it does within two seconds.
 
 ## Alternatives
 

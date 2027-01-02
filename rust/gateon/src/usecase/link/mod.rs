@@ -42,7 +42,7 @@ pub use self::rule::{Match, Rule};
 pub use self::runner::Runner;
 pub use self::seal::{QUESTION, Seal, Stamp, is_worked};
 pub use self::turn::Turn;
-pub use self::wall::{Engine, Ground, Head, Read, Settings, Wall, check, is_repeated};
+pub use self::wall::{Engine, Ground, Head, Read, Settings, Wall, check, is_repeated, unused};
 use super::asked::Asked;
 use super::files::Files;
 pub use crate::data::places::Atlas;
@@ -186,7 +186,8 @@ impl Memory {
                 let book = around.ground.shelf.book(around.route, Some(own), around.ground.waf);
                 let env = around.ground.env;
                 let lesson = around.ground.lessons.lesson(around.route, Some(own), (env.is_learning, env.sample.0));
-                let advice = own.advice.0.unwrap_or(false).then(|| own.advice.1.unwrap_or(0));
+                let advice =
+                    own.advice.0.unwrap_or(env.advisor.usual.0).then(|| own.advice.1.or(env.advisor.usual.1).unwrap_or(0));
                 Self::Wall(Box::new(Wall::new(how, around.route.is_empty(), (book, lesson, advice), around.ground)?))
             }
             Work::Recognition(of) => {
