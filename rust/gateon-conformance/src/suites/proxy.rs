@@ -22,6 +22,7 @@ use crate::traffic::{Names, client, entrypoint, one_backend, push, read_all, rou
 pub fn run(run: &mut Run<'_>) -> Result<()> {
     routing(run)?;
     balancing(run)?;
+    discovered(run)?;
     streams(run)?;
     tls(run)?;
     layer_four(run)
@@ -208,6 +209,32 @@ fn balancing(run: &mut Run<'_>) -> Result<()> {
             run.records.add(format!("no backend: {path}, {attempt} request"), names.answer(&response))?;
         }
     }
+    Ok(())
+}
+
+/// How long a backend may take to be found: some look every half a minute.
+const FOUND: Duration = Duration::from_secs(45);
+
+fn discovered(run: &mut Run<'_>) -> Result<()> {
+    let origin = Origin::start("found")?;
+    let [web] = free_ports()?;
+    let mut config = Config { entrypoints: json!([entrypoint("web", web)]), ..Config::default() };
+    let mut listed = service("app", &[]);
+    if let Some(fields) = listed.as_object_mut() {
+        fields.insert("discovery_url".into(), json!(format!("eureka:http://127.0.0.1:{}/eureka/apps/APP", origin.port)));
+    }
+    push(&mut config.services, listed);
+    push(&mut config.routes, route("app", "PathPrefix(`/`)", "app", &[]));
+    let gateway = Gateway::start(run.binary, config)?;
+    gateway.wait_listening(web)?;
+    let begun = Instant::now();
+    let mut is_found = false;
+    while !is_found && begun.elapsed() < FOUND {
+        std::thread::sleep(Duration::from_millis(200));
+        let response = Request::new("GET", "/x").header("X-Forwarded-For", &client("found")).send(&Target::plain(web))?;
+        is_found = response.header("X-Origin") == Some("found");
+    }
+    run.claim(is_found, || format!("the backend that a registry names got no requests: {}", gateway.log_tail()));
     Ok(())
 }
 

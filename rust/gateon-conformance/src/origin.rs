@@ -27,7 +27,8 @@ pub struct Seen {
 ///
 /// It echoes the request as JSON. A few paths, matched anywhere in the target,
 /// ask for something else: `status-NNN`, `slow`, `big`, `set-cookie`,
-/// `websocket` and `/events`, two events a second apart.
+/// `websocket`, `/eureka`, a registry that names this backend, and `/events`,
+/// two events a second apart.
 #[derive(Clone)]
 pub struct Origin {
     /// The port it listens on.
@@ -96,6 +97,8 @@ impl Origin {
         }
         let mut body = if seen.line.contains("big") {
             json!({"origin": self.name, "filler": "lorem ipsum ".repeat(2000)})
+        } else if seen.line.contains("/eureka") {
+            json!({"application": {"instance": [{"ipAddr": "127.0.0.1", "status": "UP", "port": {"$": self.port}}]}})
         } else {
             self.echo(seen)
         }

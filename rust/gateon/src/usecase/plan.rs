@@ -101,20 +101,16 @@ impl Pool {
         let check = Check::of(from, usual);
         let needs =
             |scheme: Scheme| backends.iter().any(|b| b.target.scheme == scheme || check.target(&b.target).scheme == scheme);
-        let same = before.filter(|before| are_same && Arc::ptr_eq(&before.from, from));
+        // Backends may come and go without the others being connected to anew.
+        let same = before.filter(|before| are_same && before.from.tls_client_config == from.tls_client_config);
+        let kept = |of: fn(&Self) -> &Option<Result<ClientConfig, String>>| same.and_then(|same| of(same).clone());
         let settings = from.tls_client_config.as_ref().filter(|tls| tls.enabled);
         let tls = |protocol: &[u8]| backend_tls::client(settings, files, protocol).map_err(|e| e.message.to_string());
         Ok(Self {
             id: from.id.clone(),
             balance: Balance::new(policy, &weights),
-            tls: match same {
-                Some(same) => same.tls.clone(),
-                None => needs(Scheme::Https).then(|| tls(b"http/1.1")),
-            },
-            multiplexed: match same {
-                Some(same) => same.multiplexed.clone(),
-                None => needs(Scheme::H2).then(|| tls(b"h2")),
-            },
+            tls: needs(Scheme::Https).then(|| kept(|p| &p.tls).unwrap_or_else(|| tls(b"http/1.1"))),
+            multiplexed: needs(Scheme::H2).then(|| kept(|p| &p.multiplexed).unwrap_or_else(|| tls(b"h2"))),
             name: settings.map(|tls| tls.server_name.clone()).filter(|name| !name.is_empty()),
             settings: same.map_or(changes, |same| same.settings),
             backends,
@@ -276,9 +272,11 @@ impl Plan {
     }
 
     fn reach(&mut self, control: &Control, files: &Files<'_>, before: &Self) {
+        let own = Management::of(&control.env, control.config().management.as_ref()).map_or(0, |own| own.addr.port());
         for (id, service) in control.objects.all::<v1::Service>().iter() {
+            let service = control.discovered(service, own, &mut self.troubles);
             match Pool::read(
-                service,
+                &service,
                 (before.pools.get(id).map(AsRef::as_ref), self.written == before.written),
                 files,
                 self.changes,

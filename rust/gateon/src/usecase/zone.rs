@@ -3,7 +3,7 @@
 
 //! Finding out who serves the zone a host is in.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use gateon_proto::v1::{DnsProvider, ZoneDetection};
@@ -11,19 +11,12 @@ use kinetio::time::timeout;
 
 use super::cloudflare::{Cloudflare, ServicesAt};
 use super::control::Control;
-use crate::data::names::{Record, look_up};
+use crate::data::names::{Record, Resolver, look_up};
 use crate::domain::publish::zones;
 
 /// How long its nameservers are looked for.
 const PATIENCE: Duration = Duration::from_secs(5);
 const CLOUDFLARES: &str = ".ns.cloudflare.com";
-
-/// Whom this host asks for names.
-fn own_server() -> Option<SocketAddr> {
-    let text = std::fs::read_to_string("/etc/resolv.conf").ok()?;
-    let named = text.lines().filter_map(|line| line.trim().strip_prefix("nameserver")).find_map(|at| at.trim().parse().ok())?;
-    Some(SocketAddr::new(named, 53)).filter(|at: &SocketAddr| at.ip() != IpAddr::from([0, 0, 0, 0]))
-}
 
 /// The zone, when the token can act on it; otherwise why not.
 async fn by_token(cloudflare: &Cloudflare, host: &str) -> Result<ZoneDetection, String> {
@@ -82,7 +75,7 @@ impl Control {
                 Err(why) => why,
             },
         };
-        let at = self.services(|at| if at.is_test() { None } else { own_server() });
+        let at = self.services(|at| if at.is_test() { None } else { Resolver::own().servers.first().copied() });
         let at = at.unwrap_or_else(|| self.services(ServicesAt::names));
         let Ok(Some((zone_name, name_servers))) = timeout(PATIENCE, by_servers(at, host)).await else {
             let evidence = format!("{why} The nameservers of {shortest} could not be looked up.");

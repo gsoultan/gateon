@@ -39,7 +39,11 @@ pub struct Line {
     tls: Option<Connection>,
 }
 
-async fn addresses(host: &str, port: u16) -> Result<Vec<SocketAddr>> {
+/// The addresses of a host, each with this port.
+///
+/// # Errors
+/// [`Code::UNAVAILABLE`] when it has none.
+pub async fn addresses(host: &str, port: u16) -> Result<Vec<SocketAddr>> {
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok(vec![SocketAddr::new(ip, port)]);
     }
@@ -89,7 +93,7 @@ impl Line {
         if out.is_empty() { Ok(()) } else { self.tcp.write_all(out).await.0.map_err(failed) }
     }
 
-    async fn send(&mut self, data: Vec<u8>) -> Result<()> {
+    pub(super) async fn send(&mut self, data: Vec<u8>) -> Result<()> {
         let Some(tls) = &mut self.tls else { return self.tcp.write_all(data).await.0.map_err(failed) };
         if !tls.write(&data) {
             return Err(failed("the TLS connection is closed"));
@@ -98,7 +102,7 @@ impl Line {
     }
 
     /// Adds what comes next to `to`. False once nothing more will.
-    async fn receive(&mut self, to: &mut Vec<u8>) -> Result<bool> {
+    pub(super) async fn receive(&mut self, to: &mut Vec<u8>) -> Result<bool> {
         // What came with the goodbye was added the last time.
         if self.tls.as_ref().is_some_and(Connection::peer_closed) {
             return Ok(false);

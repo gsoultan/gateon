@@ -17,6 +17,7 @@ use gateon_proto::v1;
 use gateon_proto::v1::entry_point::Type;
 
 use super::objects::{Around, Objects};
+use crate::domain::discovery::Place;
 use crate::domain::fail::invalid;
 use crate::domain::policy::Policy;
 use crate::domain::service::usual;
@@ -124,6 +125,11 @@ pub fn service(service: &mut v1::Service, around: &Around<'_>) -> Result<()> {
     let kind = usual(service)?;
     for target in &service.weighted_targets {
         Target::parse(&target.url, kind)?.check(around.management.port(), around.may_be_link_local)?;
+    }
+    // Nor is one of those asked where the backends are.
+    if !service.discovery_url.trim().is_empty() {
+        let place = Place::parse(&service.discovery_url)?;
+        place.servers().iter().try_for_each(|at| at.check(around.management.port(), around.may_be_link_local))?;
     }
     let objects = around.objects;
     let stored = objects.all::<v1::Service>().get(&service.id).cloned();

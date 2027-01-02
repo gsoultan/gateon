@@ -144,6 +144,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0132](./0132-the-rust-gateway-learns-only-from-what-the-backend-itself-took.md) | The Rust gateway learns only from what the backend itself took | Accepted |
 | [0133](./0133-the-rust-gateway-shares-an-address-among-its-cores-and-with-nobody-else.md) | The Rust gateway shares an address among its cores and with nobody else | Accepted |
 | [0134](./0134-the-rust-gateway-has-certificates-signed-for-hosts-somebody-named.md) | The Rust gateway has certificates signed only for hosts that somebody named, and before anybody visits | Accepted |
+| [0135](./0135-the-rust-gateway-keeps-the-backends-it-found-last.md) | The Rust gateway keeps the backends it found last, and lets those of a higher priority stand by | Accepted |
 
 ## Conventions
 

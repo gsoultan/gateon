@@ -7,6 +7,7 @@
 use beerus::Result;
 use gateon_proto::v1::{HealthCheckType, Service, TlsClientCertSelectionStrategy as Strategy, TlsClientConfig};
 
+use super::discovery::Place;
 use super::fail::invalid;
 use super::target::{Scheme, Target};
 
@@ -74,7 +75,9 @@ pub fn check(service: &Service) -> Result<()> {
         ));
     }
     health(service)?;
-    discovery(&service.discovery_url)?;
+    if !service.discovery_url.trim().is_empty() {
+        Place::parse(&service.discovery_url)?;
+    }
     match &service.tls_client_config {
         Some(tls) if tls.enabled => backend_tls(tls),
         _ => Ok(()),
@@ -112,15 +115,6 @@ fn health(service: &Service) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn discovery(url: &str) -> Result<()> {
-    const KNOWN: [&str; 6] = ["dns", "consul", "etcd", "mdns", "eureka", "zk"];
-    let is_known = |url: &str| url.split_once(':').is_some_and(|(kind, name)| KNOWN.contains(&kind) && !name.trim().is_empty());
-    if url.trim().is_empty() || is_known(url.trim()) {
-        return Ok(());
-    }
-    Err(invalid(format!("discovery URL {url:?} is not kind:name, with a kind of {}", KNOWN.join(", "))))
 }
 
 /// The certificates a backend is shown and checked against. Whether the

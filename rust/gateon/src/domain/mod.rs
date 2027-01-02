@@ -16,6 +16,7 @@ pub mod certificate;
 pub mod claims;
 pub mod crawler;
 pub mod cron;
+pub mod discovery;
 pub mod entrypoint;
 pub mod expression;
 pub mod fail;

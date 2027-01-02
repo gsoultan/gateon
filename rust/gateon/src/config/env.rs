@@ -13,6 +13,7 @@ use super::updates::UpdatesEnv;
 use crate::domain::fail::invalid;
 use crate::domain::network::Network;
 use crate::domain::policy::duration;
+use crate::domain::target::{Scheme, Target};
 
 /// Everything the gateway reads from its environment, read once.
 #[derive(Clone, Debug)]
@@ -48,6 +49,8 @@ pub struct Env {
     pub waf: WafEnv,
     /// How long publishing an app may take before it is given up.
     pub publish_patience: Duration,
+    /// Where services are looked up.
+    pub registries: Registries,
     /// What it says of newer releases.
     pub updates: UpdatesEnv,
     /// Whether Cloudflare's headers are believed, whatever the settings say.
@@ -196,6 +199,30 @@ impl WafEnv {
     }
 }
 
+/// The registries that have no address in a discovery URL. The names are those
+/// that Consul's own programs read.
+#[derive(Clone, Debug)]
+pub struct Registries {
+    /// Consul's URL.
+    pub consul: String,
+    /// What it is shown; empty for nothing.
+    pub consul_token: String,
+}
+
+impl Registries {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let at = text("CONSUL_HTTP_ADDR")?.unwrap_or_else(|| "127.0.0.1:8500".to_owned());
+        let is_secure = text("CONSUL_HTTP_SSL")?.is_some_and(|text| is_yes(&text));
+        let scheme = if is_secure { "https" } else { "http" };
+        let consul = if at.contains("://") { at } else { format!("{scheme}://{at}") }.trim_end_matches('/').to_owned();
+        match Target::parse(&consul, Scheme::Http) {
+            Ok(Target { scheme: Scheme::Http | Scheme::Https, .. }) => {}
+            _ => return Err(invalid(format!("CONSUL_HTTP_ADDR must be host:port or an http or https URL, not {consul:?}"))),
+        }
+        Ok(Self { consul, consul_token: text("CONSUL_HTTP_TOKEN")?.unwrap_or_default() })
+    }
+}
+
 /// The environment's word on the management listener, which goes before the
 /// configuration's.
 #[derive(Clone, Debug, Default)]
@@ -275,6 +302,7 @@ impl Env {
             traffic: TrafficEnv::from(&text)?,
             waf: WafEnv::from(&text)?,
             publish_patience: patience(text("GATEON_PUBLISH_TIMEOUT")?)?,
+            registries: Registries::from(&text)?,
             updates: UpdatesEnv::from(&text, &UpdatesEnv::is_there)?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
             trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,

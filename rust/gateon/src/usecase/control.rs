@@ -84,6 +84,8 @@ pub struct Control {
     pub(super) mark: super::on_demand::Mark,
     /// How often a certificate or a key was written.
     pub(super) written: std::sync::atomic::AtomicU64,
+    /// The backends that were looked up.
+    pub(super) discovered: super::discovery::Discovered,
     /// Who is turned away by a block.
     pub(super) barred: super::barred::Barred,
     /// How the clients have behaved.
@@ -155,6 +157,7 @@ impl Control {
             lessons: <_>::default(),
             mark: <_>::default(),
             written: <_>::default(),
+            discovered: <_>::default(),
             barred: <_>::default(),
             conduct: <_>::default(),
             walls: <_>::default(),

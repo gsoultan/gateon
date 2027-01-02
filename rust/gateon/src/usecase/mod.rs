@@ -23,6 +23,7 @@ mod control;
 mod crawlers;
 mod cross;
 mod diagnose;
+mod discovery;
 mod doors;
 mod factor;
 mod files;
@@ -107,6 +108,8 @@ mod block_tests;
 mod certificate_tests;
 #[cfg(test)]
 mod diagnose_tests;
+#[cfg(test)]
+mod discovery_tests;
 #[cfg(test)]
 pub mod first_run_tests;
 #[cfg(test)]

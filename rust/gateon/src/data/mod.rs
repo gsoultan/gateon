@@ -30,6 +30,7 @@ mod tokens;
 mod trust;
 pub mod upstream;
 mod users;
+pub mod zookeeper;
 
 pub use archive::Archive;
 pub use audit::{Before, Line, Lines, Start};

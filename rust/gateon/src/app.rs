@@ -63,6 +63,7 @@ pub fn run() -> Result<()> {
                 .server(bar(&control, log.clone()))
                 .server(count(&control, log.clone()))
                 .server(keep(&control, log.clone()))
+                .server(find(&control, log.clone()))
                 .server(look(&control, &log))
         } else {
             app
@@ -266,6 +267,16 @@ fn shift(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("canary", Duration::from_secs(1), work).logger(log)
+}
+
+/// Looks up the backends of services that do not list them.
+fn find(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| {
+        control.tend_discovery();
+        Ok(())
+    };
+    Job::new("discovery", Duration::from_secs(1), work).logger(log)
 }
 
 /// Tries the backends that are due.

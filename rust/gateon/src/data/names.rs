@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 //! Asking a name server for what the system's resolver does not tell: who
-//! serves a zone, and the texts of a name.
+//! serves a zone, the texts of a name, and where a service is.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use beerus::{Code, Error, Result};
-use kinetio::net::UdpSocket;
+use kinetio::net::{TcpStream, UdpSocket};
 use kinetio::time::timeout;
 
 use crate::domain::secret;
@@ -20,15 +20,21 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const MOST: u16 = 1232;
 /// More names than this lead in a circle.
 const MOST_JUMPS: usize = 16;
+/// More hosts than this do not answer to one name.
+const MOST_NEARBY: usize = 1024;
 
 /// What is asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u16)]
 pub enum Record {
+    /// The addresses of a host, of the old kind.
+    Addresses = 1,
     /// The servers of a zone.
     Servers = 2,
     /// Texts.
     Texts = 16,
+    /// Where a service is: each as `priority weight port host`.
+    Places = 33,
 }
 
 fn strange() -> Error {
@@ -132,6 +138,14 @@ fn read(asked: &[u8], answer: &[u8], record: Record) -> Result<Option<Vec<String
         let end = reader.at + length;
         if kind == record as u16 {
             found.push(match record {
+                Record::Addresses => {
+                    let four = <[u8; 4]>::try_from(reader.take(4)?).map_err(|_| strange())?;
+                    Ipv4Addr::from(four).to_string()
+                }
+                Record::Places => {
+                    let (priority, weight, port) = (reader.number()?, reader.number()?, reader.number()?);
+                    format!("{priority} {weight} {port} {}", reader.name()?)
+                }
                 Record::Servers => reader.name()?,
                 Record::Texts => {
                     let mut text = Vec::new();
@@ -159,9 +173,139 @@ async fn once(server: SocketAddr, name: &str, record: Record) -> Result<Vec<Stri
         // What is heard goes behind what the buffer holds already.
         let (length, buffer) = socket.recv(Vec::with_capacity(usize::from(MOST))).await;
         let answer = buffer.get(..length?).unwrap_or_default();
+        // It says so when there is more than one datagram holds.
+        if answer.get(..2) == asked.get(..2) && answer.get(2).is_some_and(|flags| flags & 2 != 0) {
+            return whole(server, &asked, record).await;
+        }
         if let Some(found) = read(&asked, answer, record)? {
             return Ok(found);
         }
+    }
+}
+
+/// Asks over TCP, where an answer has no end but its own.
+async fn whole(server: SocketAddr, asked: &[u8], record: Record) -> Result<Vec<String>> {
+    let stream = TcpStream::connect(server).await?;
+    let mut out = u16::try_from(asked.len()).map_err(|_| strange())?.to_be_bytes().to_vec();
+    out.extend_from_slice(asked);
+    stream.write_all(out).await.0?;
+    let mut got = Vec::new();
+    loop {
+        let length = got.first_chunk::<2>().map(|length| usize::from(u16::from_be_bytes(*length)) + 2);
+        if let Some(answer) = length.and_then(|length| got.get(2..length)) {
+            return read(asked, answer, record)?.ok_or_else(strange);
+        }
+        let (read, piece) = stream.read(Vec::with_capacity(4096)).await;
+        let piece = piece.get(..read?).unwrap_or_default();
+        if piece.is_empty() {
+            return Err(strange());
+        }
+        got.extend_from_slice(piece);
+    }
+}
+
+/// Where hosts answer for themselves.
+pub const NEARBY: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(224, 0, 0, 251)), 5353);
+
+/// Asks the hosts on the same network who is `name`, and takes what comes
+/// within `patience`.
+///
+/// # Errors
+/// When nothing can be asked.
+pub async fn look_around(at: SocketAddr, name: &str, patience: Duration) -> Result<Vec<String>> {
+    let asked = question(secret::random()?, name, Record::Addresses)?;
+    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    socket.send_to(asked.clone(), at).await.0?;
+    let mut found = Vec::new();
+    let all = async {
+        loop {
+            let (got, buffer) = socket.recv_from(Vec::with_capacity(usize::from(MOST))).await;
+            let Ok((length, _)) = got else { return };
+            // What is no answer to this is somebody else's.
+            if let Ok(Some(more)) = read(&asked, buffer.get(..length).unwrap_or_default(), Record::Addresses) {
+                found.extend(more);
+            }
+            if found.len() > MOST_NEARBY {
+                return;
+            }
+        }
+    };
+    // There is no last one to wait for.
+    let _ = timeout(patience, all).await;
+    Ok(found)
+}
+
+/// Whom this host asks for names, and what it tries them with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resolver {
+    /// The servers, the first first.
+    pub servers: Vec<SocketAddr>,
+    search: Vec<String>,
+    dots: usize,
+}
+
+impl Resolver {
+    /// One that asks this server for names as they are.
+    #[cfg(test)]
+    pub fn at(server: SocketAddr) -> Self {
+        Self { servers: vec![server], search: Vec::new(), dots: 1 }
+    }
+
+    /// The host's own.
+    pub fn own() -> Self {
+        Self::read(&std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default())
+    }
+
+    fn read(text: &str) -> Self {
+        let mut own = Self { servers: Vec::new(), search: Vec::new(), dots: 1 };
+        for line in text.lines() {
+            let mut words = line.split_whitespace();
+            match words.next() {
+                Some("nameserver") => {
+                    let at = words.next().and_then(|at| at.parse::<IpAddr>().ok()).filter(|at| !at.is_unspecified());
+                    own.servers.extend(at.map(|at| SocketAddr::new(at, 53)));
+                }
+                Some("search" | "domain") => own.search = words.map(|name| name.trim_matches('.').to_owned()).collect(),
+                Some("options") => {
+                    let dots = words.find_map(|word| word.strip_prefix("ndots:")?.parse().ok());
+                    own.dots = dots.unwrap_or(own.dots);
+                }
+                _ => {}
+            }
+        }
+        own
+    }
+
+    /// What `name` may be short for, in the order in which it is tried.
+    fn names(&self, name: &str) -> Vec<String> {
+        let longer = self.search.iter().filter(|domain| !domain.is_empty()).map(|domain| format!("{name}.{domain}"));
+        let mut all: Vec<String> = longer.collect();
+        let at = if name.matches('.').count() >= self.dots { 0 } else { all.len() };
+        all.insert(at, name.to_owned());
+        all
+    }
+
+    /// The records of `name`, from the first server that answers; none when
+    /// it has none.
+    ///
+    /// # Errors
+    /// [`Code::UNAVAILABLE`] when none of them does.
+    pub async fn look_up(&self, name: &str, record: Record) -> Result<Vec<String>> {
+        let mut last = Error::new(Code::UNAVAILABLE, "this host has no name server");
+        'servers: for server in &self.servers {
+            for name in self.names(name) {
+                match look_up(*server, &name, record).await {
+                    Ok(found) if found.is_empty() => {}
+                    Ok(found) => return Ok(found),
+                    Err(e) => {
+                        last = e;
+                        continue 'servers;
+                    }
+                }
+            }
+            return Ok(Vec::new());
+        }
+        Err(last)
     }
 }
 
@@ -180,7 +324,8 @@ pub async fn look_up(server: SocketAddr, name: &str, record: Record) -> Result<V
 
 #[cfg(test)]
 pub mod tests {
-    use std::net::UdpSocket as Blocking;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, UdpSocket as Blocking};
     use std::thread;
 
     use super::*;
@@ -227,6 +372,90 @@ pub mod tests {
             }
         });
         Ok(at)
+    }
+
+    /// What an `SRV` record holds.
+    pub fn place(priority: u16, weight: u16, port: u16, host: &str) -> Vec<u8> {
+        [priority, weight, port].into_iter().flat_map(u16::to_be_bytes).chain(labels(host)).collect()
+    }
+
+    /// A name server that has `records` for the names that start with
+    /// `start`, and too many of them for one datagram.
+    pub fn crowded(start: &'static str, records: Vec<(u16, Vec<u8>)>) -> Result<SocketAddr> {
+        let stream = TcpListener::bind("127.0.0.1:0")?;
+        let at = stream.local_addr()?;
+        let socket = Blocking::bind(at)?;
+        let begins = |asked: &[u8]| asked.get(13..).is_some_and(|name| name.starts_with(start.as_bytes()));
+        thread::spawn(move || {
+            let mut asked = [0; 512];
+            while let Ok((length, from)) = socket.recv_from(&mut asked) {
+                let asked = asked.get(..length).unwrap_or_default();
+                let mut short = answer(asked, &[]);
+                if let Some(flags) = short.get_mut(2).filter(|_| begins(asked)) {
+                    *flags |= 2;
+                }
+                let _ = socket.send_to(&short, from);
+            }
+        });
+        thread::spawn(move || {
+            for one in stream.incoming() {
+                let (Ok(mut one), mut asked) = (one, [0; 512]) else { return };
+                let Ok(length) = one.read(&mut asked) else { continue };
+                let whole = answer(asked.get(2..length).unwrap_or_default(), &records);
+                let length = u16::try_from(whole.len()).unwrap_or(0).to_be_bytes();
+                let _ = (one.write_all(&length), one.write_all(&whole));
+            }
+        });
+        Ok(at)
+    }
+
+    #[test]
+    fn more_than_a_datagram_holds_is_asked_for_over_tcp() -> Result<()> {
+        let names: Vec<String> = (0..200).map(|n| format!("pod-{n}.app.example")).collect();
+        let records = names.iter().map(|name| (33, place(1, 2, 80, name))).collect();
+        let at = crowded("_http", records)?;
+        let found = kinetio::block_on(look_up(at, "_http._tcp.app", Record::Places))?;
+        assert_eq!(found, names.iter().map(|name| format!("1 2 80 {name}")).collect::<Vec<_>>());
+        assert!(kinetio::block_on(look_up(at, "other.app", Record::Places))?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn hosts_answer_for_themselves() -> Result<()> {
+        let socket = Blocking::bind("127.0.0.1:0")?;
+        let at = socket.local_addr()?;
+        thread::spawn(move || {
+            let mut asked = [0; 512];
+            let Ok((length, from)) = socket.recv_from(&mut asked) else { return };
+            let asked = asked.get(..length).unwrap_or_default();
+            for ip in [[10, 0, 0, 1], [10, 0, 0, 2]] {
+                let _ = (socket.send_to(&[1; 30], from), socket.send_to(&answer(asked, &[(1, ip.to_vec())]), from));
+            }
+        });
+        let found = kinetio::block_on(look_around(at, "app.local", Duration::from_millis(300)))?;
+        assert_eq!(found, ["10.0.0.1", "10.0.0.2"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_short_name_is_tried_with_the_domains_of_this_host() {
+        let text = "# by hand\nnameserver 10.0.0.10\nnameserver ::1\nnameserver 0.0.0.0\nsearch svc.local local.\noptions ndots:3 edns0\n";
+        let own = Resolver::read(text);
+        assert_eq!(own.servers.iter().map(ToString::to_string).collect::<Vec<_>>(), ["10.0.0.10:53", "[::1]:53"]);
+        assert_eq!(own.names("_http._tcp.app"), ["_http._tcp.app.svc.local", "_http._tcp.app.local", "_http._tcp.app"]);
+        let whole = "_http._tcp.app.example";
+        assert_eq!(own.names(whole).first().map(String::as_str), Some(whole));
+    }
+
+    #[test]
+    fn a_server_that_is_gone_is_passed_over() -> Result<()> {
+        let there = name_server(&["ada.ns.cloudflare.com"], "")?;
+        let gone = Blocking::bind("127.0.0.1:0")?.local_addr()?;
+        let own = Resolver { servers: vec![gone, there], ..Resolver::at(there) };
+        assert_eq!(kinetio::block_on(own.look_up("a.example", Record::Servers))?, ["ada.ns.cloudflare.com"]);
+        let none = Resolver { servers: Vec::new(), ..own };
+        assert!(kinetio::block_on(none.look_up("a.example", Record::Servers)).is_err());
+        Ok(())
     }
 
     #[test]
