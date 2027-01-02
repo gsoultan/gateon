@@ -33,7 +33,7 @@ use crate::domain::policy::Change;
 use crate::domain::rule::Asked;
 use crate::domain::secret;
 use crate::domain::threat::{Finding, Outcome, Severity};
-use crate::domain::{forward, target};
+use crate::domain::{forward, onward, target};
 use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Listener, Plan, Pool, Sink, Taken, Trouble, Way};
 
 mod asking;
@@ -226,6 +226,9 @@ pub fn limits(control: &Control) -> Limits {
 /// What a route that cannot be served answers.
 const NOT_AVAILABLE: &str = "this route is not available\n";
 
+/// What is answered to who comes without TLS and has to.
+const HTTPS_ONLY: &str = "HTTPS required";
+
 /// A route that takes a request.
 ///
 /// # Errors
@@ -233,7 +236,7 @@ const NOT_AVAILABLE: &str = "this route is not available\n";
 fn open(way: Option<&Arc<Way>>, is_secure: bool) -> Result<&Way, Said> {
     let way = way.ok_or_else(|| Said::text(StatusCode::NOT_FOUND, "404 page not found\n"))?;
     if way.is_tls_only && !is_secure {
-        return Err(Said::text(StatusCode::FORBIDDEN, "HTTPS required"));
+        return Err(Said::text(StatusCode::FORBIDDEN, HTTPS_ONLY));
     }
     if way.broken.is_some() {
         return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, NOT_AVAILABLE));
@@ -265,6 +268,16 @@ impl Sink for Trial<'_, '_> {
 
     async fn write(&mut self, piece: &mut Vec<u8>) -> Result<(), Gone> {
         if self.has_failed { Err(Gone) } else { self.screen.write(piece, self.outlet).await }
+    }
+}
+
+/// Sends a request on to where TLS is spoken. Not for good: a browser keeps
+/// that, and the setting could not be taken back. It is asked there in the
+/// same way, and a form is sent again and not forgotten.
+fn sent_on(req: &Request<'_>, port: u16) -> Said {
+    match onward::address(req.header("host").unwrap_or_default(), req.path(), req.query(), port) {
+        Some(to) => Said::nothing(StatusCode::TEMPORARY_REDIRECT).with("Location", to),
+        None => Said::text(StatusCode::FORBIDDEN, HTTPS_ONLY),
     }
 }
 
@@ -315,6 +328,9 @@ impl<S: Service> Entrance<S> {
     }
 
     fn is_ours(&self, req: &Request<'_>) -> bool {
+        if self.onward(req).is_some() {
+            return false;
+        }
         let Ok(path) = Path::read(req.path()) else { return false };
         if self.traffic.plan().decoys.caught(&path.routed, |name| first(req, name)).is_some() {
             return false;
@@ -336,6 +352,15 @@ impl<S: Service> Entrance<S> {
             Refused::Ambiguous => (400, "Bad Request: ambiguous path\n"),
             Refused::Malformed => (400, "Bad Request: malformed path\n"),
         })
+    }
+
+    /// The port a request is sent on to, for it came without TLS and the
+    /// settings want it with that. One that had it up to a proxy in front is
+    /// where it should be: it would come back the same way forever.
+    fn onward(&self, req: &Request<'_>) -> Option<u16> {
+        let port = self.door.onward?;
+        let is_wanted = self.traffic.control.config().tls.as_ref().is_some_and(|tls| tls.auto_redirect);
+        (is_wanted && !self.is_secure(req)).then_some(port)
     }
 
     /// Why who sends it is turned away whatever it is, if they are.
@@ -361,6 +386,9 @@ impl<S: Service> Entrance<S> {
                 return outlet(Vec::new()).say(Said::text(status, why)).await;
             }
         };
+        if let Some(port) = self.onward(req) {
+            return outlet(Vec::new()).say(sent_on(req, port)).await;
+        }
         let plan = self.traffic.plan();
         if let Some(what) = plan.decoys.caught(&path.routed, |name| first(req, name)) {
             let client = caller::address(req, &self.traffic.control);

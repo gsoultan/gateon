@@ -13,7 +13,7 @@ use gateon_proto::v1::entry_point::{Protocol, Type};
 use gateon_proto::v1::{self, EntryPoint};
 
 use super::control::Control;
-use crate::domain::{entrypoint, routing};
+use crate::domain::{entrypoint, onward, routing};
 
 /// The usual time a client has to send its request.
 const READING: Duration = Duration::from_secs(15);
@@ -42,6 +42,9 @@ pub struct Door {
     pub most: Option<usize>,
     /// Whether it speaks TLS.
     pub is_tls: bool,
+    /// The port its clients are sent on to when they should use TLS and do
+    /// not, if there is one.
+    pub onward: Option<u16>,
     /// How long a client may take to send its request.
     pub reading: Duration,
 }
@@ -83,6 +86,9 @@ impl Control {
             _ if is_stream(e) => Some(Kind::Stream),
             _ => e.protocols.contains(&Protocol::TcpProto).then_some(Kind::Http),
         };
+        let is_tls = |e: &EntryPoint| e.tls.as_ref().is_some_and(|tls| tls.enabled);
+        let secure = all.values().filter(|e| is_tls(e) && kind(e) == Some(Kind::Http));
+        let onward = onward::port(secure.filter_map(|e| entrypoint::place(&e.address).ok()).map(|(_, port)| port));
         let doors = all.values().filter_map(|e| Some((e, kind(e)?)));
         doors
             .map(|(e, kind)| Door {
@@ -90,7 +96,8 @@ impl Control {
                 most: usize::try_from(e.max_connections).ok().filter(|most| *most > 0),
                 id: e.id.clone(),
                 address: e.address.clone(),
-                is_tls: e.tls.as_ref().is_some_and(|tls| tls.enabled),
+                is_tls: is_tls(e),
+                onward: onward.filter(|_| !is_tls(e)),
                 reading: u64::try_from(e.read_timeout_ms).ok().filter(|ms| *ms > 0).map_or(READING, Duration::from_millis),
             })
             .collect()

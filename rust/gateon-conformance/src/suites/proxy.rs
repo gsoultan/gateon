@@ -313,6 +313,7 @@ fn tls(run: &mut Run<'_>) -> Result<()> {
         fields.insert("tls".into(), json!({"certificate_ids": ["c"]}));
     }
     push(&mut config.routes, secured);
+    let onward = config.clone();
     let gateway = Gateway::start(run.binary, config)?;
     gateway.wait_listening(secure)?;
     gateway.wait_listening(web)?;
@@ -338,6 +339,23 @@ fn tls(run: &mut Run<'_>) -> Result<()> {
     }
     let echoed = websocket(&over_tls)?;
     run.claim(echoed == b"\x81\x05hello", || format!("a WebSocket message over TLS came back as {echoed:?}"));
+    drop(gateway);
+    sent_on(run, onward, web, secure)
+}
+
+fn sent_on(run: &mut Run<'_>, mut config: Config, web: u16, secure: u16) -> Result<()> {
+    if let Some(settings) = config.global.pointer_mut("/tls").and_then(Value::as_object_mut) {
+        settings.insert("auto_redirect".into(), json!(true));
+    }
+    let gateway = Gateway::start(run.binary, config)?;
+    gateway.wait_listening(web)?;
+    for method in ["GET", "POST"] {
+        let request = Request::new(method, "/x?a=1").header("Host", "localhost").header("X-Forwarded-For", &client("sent on"));
+        let response = request.send(&Target::plain(web))?;
+        let (status, to) = (response.status, response.header("Location").unwrap_or_default());
+        let is_there = status == 307 && to == format!("https://localhost:{secure}/x?a=1");
+        run.claim(is_there, || format!("a {method} without TLS was answered {status} and sent on to {to:?}"));
+    }
     Ok(())
 }
 

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use beerus::Result;
+use gateon_proto::v1;
 use kinetio::net::{TcpListener, TcpStream};
 use kinetio_http::stream::{BodyReader, ResponseWriter};
 use kinetio_http::{Config, CoreServer, HeaderList, Request, Response, Service, StatusCode};
@@ -20,8 +21,8 @@ use crate::config::Env;
 use crate::domain::fail::invalid;
 use crate::domain::network::Network;
 use crate::scratch;
-use crate::usecase::Control;
 use crate::usecase::object_tests::{entrypoint, middleware, route, service, started_in};
+use crate::usecase::{Control, Note};
 
 /// A backend that keeps what it is asked, and does what the path says.
 #[derive(Clone, Default)]
@@ -344,6 +345,43 @@ fn a_request_in_flight_has_its_place_until_it_is_over() -> Result<()> {
             assert!(head.starts_with("http/1.1 200"), "{head}");
             kinetio::time::sleep(Duration::from_millis(1)).await;
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn who_comes_without_tls_is_sent_on_as_long_as_that_is_set() -> Result<()> {
+    let set = |is_on| v1::GlobalConfig {
+        tls: Some(v1::TlsConfig { auto_redirect: is_on, ..v1::TlsConfig::default() }),
+        management: Some(v1::ManagementConfig { allow_public_management: true, ..v1::ManagementConfig::default() }),
+        ..v1::GlobalConfig::default()
+    };
+    let save = |control: &Control, is_on| {
+        let ip = std::net::Ipv4Addr::LOCALHOST.into();
+        let note = Note { who: "a".into(), ip, action: "update", resource: "settings", details: String::new() };
+        control.save_settings(set(is_on), true, note)
+    };
+    let begin = |control: &Control| {
+        let tls = Some(v1::TlsConfig { enabled: true, ..v1::TlsConfig::default() });
+        control.save_object(v1::EntryPoint { tls, ..entrypoint("websecure", "127.0.0.1:8443") }, true)?;
+        save(control, true)
+    };
+    with_all(begin, &[], async |to, Around { origin, control }| {
+        // Neither the dashboard nor a probe is an exception.
+        for path in ["/r/a?b=c%20d", "/r/a%2Fb", "/v1/status", "/healthz"] {
+            for method in ["GET", "POST", "OPTIONS"] {
+                let (head, _) = ask(to, &format!("{method} {path}"), "").await?;
+                let there = format!("\r\nlocation: https://a.example:8443{}\r\n", path.to_ascii_lowercase());
+                assert!(head.starts_with("http/1.1 307") && head.contains(&there), "{head}");
+            }
+        }
+        assert!(origin.asked.borrow().is_empty(), "nothing has come to the backend without TLS");
+        // A proxy in front has ended the TLS.
+        let (head, _) = ask(to, "GET /r/a\nX-Forwarded-Proto: https", "").await?;
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        save(&control, false)?;
+        let (head, _) = ask(to, "GET /r/a", "").await?;
+        assert!(head.starts_with("http/1.1 200"), "{head}");
         Ok(())
     })
 }
