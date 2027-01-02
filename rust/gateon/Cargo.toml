@@ -53,7 +53,7 @@ nix = { version = "0.32", default-features = false, features = ["net", "fs", "di
 
 # A release holds the C library musl, whose allocator makes a gateway a quarter
 # slower (ADR 0157).
-mimalloc = { version = "0.1.52", default-features = false }
+mimalloc = { version = "3.7.3", default-features = false }
 
 # Gives the filter of rust/gateon-kernel to the kernel (ADR 0158).
 aya = { version = "0.16", default-features = false }
