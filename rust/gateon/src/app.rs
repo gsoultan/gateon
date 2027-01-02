@@ -55,7 +55,7 @@ pub fn run() -> Result<()> {
     })?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
     let doors: Vec<(Door, Limit)> = control.doors().into_iter().map(|door| limited(&control, door)).collect();
-    beerus::serve(workers, |core| {
+    let served = beerus::serve(workers, |core| {
         let log = control.logger();
         let app = App::new("gateon").logger(log.clone());
         let app = if core == 0 {
@@ -76,7 +76,25 @@ pub fn run() -> Result<()> {
             Ok((server, sweeper, doors)) => doors.into_iter().fold(app.server(server).server(sweeper), App::server),
             Err(e) => app.server(Failed(e)),
         }
-    })
+    });
+    finish(&control, &log);
+    served
+}
+
+/// Writes down what was found in the last second, and waits still.
+fn finish(control: &Control, log: &Logger) {
+    if let Err(e) = record(control) {
+        log.warn("what was found last could not be written down", &[("err", &e)]);
+    }
+}
+
+/// Writes down what was found out about requests, and what firewalls decided.
+fn record(control: &Control) -> Result<()> {
+    if control.is_new() {
+        return Ok(());
+    }
+    control.tend_ledgers();
+    control.tend_threats()
 }
 
 /// How often what is kept for a time is looked through.
@@ -210,10 +228,7 @@ const KEPT: Duration = Duration::from_secs(1);
 fn keep(control: &Arc<Control>, log: Logger) -> Job {
     let control = control.clone();
     let work = async move |_: Ctx| {
-        if control.is_new() {
-            return Ok(());
-        }
-        match control.run(Control::tend_threats).await {
+        match control.run(record).await {
             // It waits until the database is back, which the log tells.
             Err(e) if e.code == Code::UNAVAILABLE => Ok(()),
             done => done,

@@ -76,6 +76,8 @@ pub struct Control {
     pub(super) quota: super::quota::Quota,
     /// What was found out about requests.
     pub(super) found: super::threats::Found,
+    /// Where its firewalls write what they decided.
+    pub(super) ledgers: super::ledgers::Ledgers,
     /// Who is turned away by a block.
     pub(super) barred: super::barred::Barred,
     /// How the clients have behaved.
@@ -143,6 +145,7 @@ impl Control {
             holding: super::holding::Holding::default(),
             quota: super::quota::Quota::default(),
             found: super::threats::Found::default(),
+            ledgers: <_>::default(),
             barred: <_>::default(),
             conduct: <_>::default(),
             walls: <_>::default(),
@@ -159,8 +162,7 @@ impl Control {
             control.tell_left_out(&control.objects.load_files(&control.env)?);
         }
         if control.is_setup_required() {
-            let token = Token::issue(control.env.setup_token.as_deref(), &control.env.data_dir)?;
-            control.token = Mutex::new(Some(token));
+            control.token = Mutex::new(Some(Token::issue(control.env.setup_token.as_deref(), &control.env.data_dir)?));
         }
         Ok(Arc::new(control))
     }

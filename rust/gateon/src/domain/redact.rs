@@ -31,7 +31,8 @@ const SHAPES: &str = r"(?x)
 
 static KNOWN: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(SHAPES).ok());
 
-fn is_credential(name: &str) -> bool {
+/// Whether what has this name is a credential.
+pub fn is_credential(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     PARTS.iter().any(|part| name.contains(part)) || WHOLE.contains(&name.as_str())
 }

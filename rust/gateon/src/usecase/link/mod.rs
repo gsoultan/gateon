@@ -171,10 +171,12 @@ impl Memory {
             Work::Module(blob) => Self::Runner(Runner::new(blob)?),
             Work::Firewall(own) => {
                 let how = Settings::of(own, |name| from.config.get(name).map(String::as_str), around.ground)?;
-                Self::Wall(Box::new(Wall::new(how, around.route.is_empty(), around.ground)?))
+                let book = around.ground.shelf.book(around.route, Some(own), around.ground.waf);
+                Self::Wall(Box::new(Wall::new(how, around.route.is_empty(), book, around.ground)?))
             }
             Work::Recognition(of) => {
-                Self::Wall(Box::new(Wall::new(Settings::watching(*of, around.ground), false, around.ground)?))
+                let book = around.ground.shelf.book(around.route, None, around.ground.waf);
+                Self::Wall(Box::new(Wall::new(Settings::watching(*of, around.ground), false, book, around.ground)?))
             }
             _ => Self::None,
         })

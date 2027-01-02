@@ -23,7 +23,7 @@ use super::health::Check;
 use super::link::{Around, Atlas, Engine, Ground, Link};
 use super::secure::Secured;
 use crate::config::Management;
-use crate::data::WafRule;
+use crate::data::{WafException, WafRule};
 use crate::domain::balance::{Backend, Balance};
 use crate::domain::fail::invalid;
 use crate::domain::geofence::Countries;
@@ -186,6 +186,7 @@ pub struct Plan {
     engines: Vec<(Engine, Arc<Waf>)>,
     /// What the operator wrote for them.
     rules: Arc<[WafRule]>,
+    exceptions: Arc<[WafException]>,
     /// What is presented over TLS.
     pub secured: Secured,
     /// What could not be put in force, and why.
@@ -262,43 +263,49 @@ impl Plan {
         Ok(all)
     }
 
-    fn read(changes: u64, control: &Control, before: &Self) -> Self {
-        let (objects, config, files) = (&control.objects, &*control.config(), &Files::of(&control.env));
-        let mut plan = Self { changes, rules: control.rules_now(&before.rules), ..Self::default() };
-        plan.fence(control, config, before);
-        plan.decoy(config);
-        for (id, service) in objects.all::<v1::Service>().iter() {
-            match Pool::read(service, before.pools.get(id).map(AsRef::as_ref), files, changes) {
+    fn reach(&mut self, control: &Control, files: &Files<'_>, before: &Self) {
+        for (id, service) in control.objects.all::<v1::Service>().iter() {
+            match Pool::read(service, before.pools.get(id).map(AsRef::as_ref), files, self.changes) {
                 Ok(pool) => {
                     if let Some(Err(why)) = pool.tls.as_ref().or(pool.multiplexed.as_ref()) {
-                        plan.troubles.push(format!("service {id:?} cannot be reached over TLS: {why}"));
+                        self.troubles.push(format!("service {id:?} cannot be reached over TLS: {why}"));
                     }
-                    plan.pools.insert(id.clone(), Arc::new(pool));
+                    self.pools.insert(id.clone(), Arc::new(pool));
                 }
-                Err(e) => plan.troubles.push(format!("service {id:?} is not in force: {}", e.message)),
+                Err(e) => self.troubles.push(format!("service {id:?} is not in force: {}", e.message)),
             }
         }
+    }
+
+    fn read(changes: u64, control: &Control, before: &Self) -> Self {
+        let (objects, config, files) = (&control.objects, &*control.config(), &Files::of(&control.env));
+        let mut plan = Self { changes, ..Self::default() };
+        (plan.rules, plan.exceptions) = control.rules_now((&before.rules, &before.exceptions));
+        plan.fence(control, config, before);
+        plan.decoy(config);
+        plan.reach(control, files, before);
         let (routes, middlewares) = (objects.all::<v1::Route>(), objects.all::<v1::Middleware>());
         let read: Vec<_> = routing::in_order(routes.values().map(AsRef::as_ref))
             .into_iter()
             .map(|route| (route, Rule::parse(&route.rule)))
             .collect();
-        let hosts: Vec<_> =
-            read.iter().filter_map(|(_, rule)| rule.as_ref().ok()).flat_map(Rule::hosts).map(str::to_owned).collect();
-        let (tier, rules) = (control.tier(), plan.rules.clone());
+        let rules_read = read.iter().filter_map(|(_, rule)| rule.as_ref().ok());
+        let hosts: Vec<_> = rules_read.flat_map(Rule::hosts).map(str::to_owned).collect();
+        let (tier, rules, mut ways) = (control.tier(), (plan.rules.clone(), plan.exceptions.clone()), Vec::new());
         let ground = Ground {
             waf: config.waf.as_ref().filter(|waf| waf.enabled),
             tier: &tier,
             env: &control.env.waf,
             hosts: &hosts,
-            rules: &rules,
+            rules: &rules.0,
+            exceptions: &rules.1,
+            shelf: control.shelf(),
             first: <_>::default(),
             before: &before.engines,
             engines: <_>::default(),
         };
         let source = Source { control, config, files, before, ground: &ground };
         let first = plan.first(&source);
-        let mut ways = Vec::new();
         for (route, rule) in read {
             match rule {
                 Ok(rule) => {
@@ -308,8 +315,8 @@ impl Plan {
                 Err(e) => plan.troubles.push(format!("route {:?} takes no requests: {}", route.id, e.message)),
             }
         }
-        let options = objects.all::<v1::TLSOption>();
-        plan.secured = Secured::read(&ways, &options, &config.tls.clone().unwrap_or_default(), files, &mut plan.troubles);
+        let (options, tls) = (objects.all::<v1::TLSOption>(), config.tls.clone().unwrap_or_default());
+        plan.secured = Secured::read(&ways, &options, &tls, files, &mut plan.troubles);
         plan.enter(&ways, &objects.all::<v1::EntryPoint>());
         plan.engines = ground.engines.into_inner();
         plan

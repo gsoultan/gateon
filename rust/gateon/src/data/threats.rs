@@ -45,6 +45,9 @@ pub struct Threat {
     pub advice: String,
     /// The rules that matched, as an array in JSON.
     pub rules: String,
+    /// What they would have to leave alone, as JSON; nothing when that cannot
+    /// be told.
+    pub place: String,
     /// What was done.
     pub outcome: String,
     /// The client's address; empty when it is nobody's doing.

@@ -46,9 +46,13 @@ mod draft;
 mod encoders;
 mod filter;
 #[cfg(test)]
+mod fix_tests;
+#[cfg(test)]
 mod guard_tests;
 mod guards;
 mod keep;
+#[cfg(test)]
+mod ledger_tests;
 mod login;
 mod notes;
 mod outlet;

@@ -13,6 +13,7 @@ use stormbreaker::{Executor, Model};
 
 use super::audit::{Floor, Line};
 use super::blocks::Block;
+use super::exceptions::WafException;
 use super::managed::AcmeAccount;
 use super::objects::Object;
 use super::place::Place;
@@ -70,7 +71,14 @@ impl Db {
     /// # Errors
     /// When it cannot be reached, or is not one this gateway can use.
     pub fn open(place: &Place) -> Result<Self> {
-        let more = [Threat::TABLE, AcmeAccount::TABLE, ServiceCa::TABLE, InstanceCertificate::TABLE, ManagedCertificate::TABLE];
+        let more = [
+            WafException::TABLE,
+            Threat::TABLE,
+            AcmeAccount::TABLE,
+            ServiceCa::TABLE,
+            InstanceCertificate::TABLE,
+            ManagedCertificate::TABLE,
+        ];
         Self::with(
             place,
             &[&[User::TABLE, Object::TABLE, ApiToken::TABLE, Line::TABLE, Floor::TABLE, WafRule::TABLE, Block::TABLE], &more[..]]

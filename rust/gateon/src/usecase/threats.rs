@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 use beerus::{Code, Error, Level, Result};
 use gateon_proto::v1;
 
+use kinetio_http::json::to_string;
+
 use super::accounts::now;
 use super::control::Control;
 use crate::data::places::Places;
@@ -135,6 +137,7 @@ impl Found {
         if open.len() >= most.0 {
             // There are too many who do it to tell them all apart.
             (like.client, like.rules) = (None, Vec::new());
+            sighting.finding.place = None;
             sighting.client = None;
             sighting.finding.details.insert_str(0, "From many addresses, of which the first: ");
             if !open.contains_key(&like) && open.len() >= most.1 {
@@ -196,6 +199,7 @@ fn row((id, hits, of): (String, i64, Sighting), places: Option<&Places>) -> Thre
         details: hidden(&finding.details, LONGEST.0),
         advice: finding.advice.into_owned(),
         rules: format!("[{}]", rules.join(",")),
+        place: finding.place.as_ref().map(to_string).unwrap_or_default(),
         outcome: finding.outcome.name().into(),
         client: of.client.map(|ip| ip.to_string()).unwrap_or_default(),
         who: of.client.map(|ip| client(ip).to_string()).unwrap_or_default(),
@@ -336,6 +340,11 @@ impl Control {
             threats: threats.iter().map(|one| one.told(self.is_out(one))).collect(),
             total_count: i32::try_from(total).unwrap_or(i32::MAX),
         })
+    }
+
+    /// A finding as it is kept.
+    pub(super) fn kept_finding(&self, id: &str) -> Result<Option<Threat>> {
+        self.threats()?.one(id)
     }
 
     /// A finding in full.

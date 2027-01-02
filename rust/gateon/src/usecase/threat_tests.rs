@@ -26,6 +26,7 @@ pub(crate) fn finding(kind: &'static str, outcome: Outcome) -> Finding {
         rules: vec![1, 2],
         outcome,
         is_of_backend: false,
+        place: None,
     }
 }
 

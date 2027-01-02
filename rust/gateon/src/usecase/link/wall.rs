@@ -15,7 +15,7 @@ use gateon_proto::v1::WafConfig;
 use gateon_waf::applications::{Application, Scope};
 use gateon_waf::builtin::built_in;
 use gateon_waf::definition::{rule, rule_id};
-use gateon_waf::gwaf::{Decision, Transaction, Waf};
+use gateon_waf::gwaf::{Decision, Exception, RuleId, Transaction, Waf};
 use gateon_waf::policy::{Policy, THRESHOLD};
 use gateon_waf::switches::Switches;
 use gateon_waf::{api, resolved};
@@ -23,11 +23,12 @@ use kinetio::spawn_blocking;
 
 use super::turn::Turn;
 use crate::config::WafEnv;
-use crate::data::WafRule;
+use crate::data::{WafException, WafRule};
 use crate::domain::fail::invalid;
 use crate::domain::network::Network;
 use crate::domain::policy::{Firewall, Leak, Recognition, leak};
 use crate::domain::suspicion::ENTROPY;
+use crate::usecase::ledgers::{Book, Shelf};
 
 /// How much of a body is read, and of an answer.
 const MOST: usize = 1 << 20;
@@ -51,6 +52,7 @@ pub struct Engine {
     origins: Vec<String>,
     applications: (Vec<Application>, Scope),
     rules: Arc<[WafRule]>,
+    exceptions: Arc<[WafException]>,
     openapi: Option<(String, bool)>,
 }
 
@@ -92,8 +94,12 @@ pub struct Ground<'a> {
     pub hosts: &'a [String],
     /// The rules the operator wrote.
     pub rules: &'a Arc<[WafRule]>,
+    /// What an operator said is no attack.
+    pub exceptions: &'a Arc<[WafException]>,
     /// The firewall that every request passes.
     pub first: OnceCell<Settings>,
+    /// Where they write what they decide.
+    pub shelf: Shelf<'a>,
     /// The engines there were.
     pub before: &'a [(Engine, Arc<Waf>)],
     /// Those that are used.
@@ -115,6 +121,8 @@ pub struct Wall {
     pub how: Settings,
     /// Whether it is what every request has passed already.
     pub is_passed: bool,
+    /// Where it writes what it decides.
+    pub book: Book,
     waf: Arc<Waf>,
 }
 
@@ -234,6 +242,7 @@ impl Settings {
             origins,
             applications: (or(applications, usual.applications), Scope { paths, fields }),
             rules: ground.rules.clone(),
+            exceptions: ground.exceptions.clone(),
             openapi: own.openapi.clone(),
             switches,
         };
@@ -269,6 +278,7 @@ impl Settings {
             origins: ground.hosts.to_vec(),
             applications: <_>::default(),
             rules: Arc::new([]),
+            exceptions: ground.exceptions.clone(),
             openapi: None,
         };
         Self {
@@ -307,6 +317,16 @@ impl Settings {
     }
 }
 
+fn exception(of: &WafException) -> Option<Exception> {
+    Some(Exception {
+        rule: Some(RuleId(u32::try_from(of.rule).ok()?)),
+        path: Some(of.path.clone().into_bytes()),
+        target: None,
+        key: Some(of.field.clone().into_bytes()),
+        note: of.note.clone(),
+    })
+}
+
 impl Engine {
     fn build(&self) -> Result<Waf> {
         let level = i32::from(self.switches.level);
@@ -326,6 +346,7 @@ impl Engine {
             origins: self.origins.clone(),
             applications: self.applications.clone(),
             rules: self.rules.iter().filter(is_run).filter_map(read).collect(),
+            exceptions: self.exceptions.iter().filter_map(exception).collect(),
             schema: schema.transpose().map_err(invalid)?,
             ..Policy::new(self.switches.clone())
         };
@@ -350,14 +371,14 @@ impl Wall {
     ///
     /// # Errors
     /// When the engine cannot be built.
-    pub fn new(how: Settings, is_first: bool, ground: &Ground<'_>) -> Result<Self> {
+    pub fn new(how: Settings, is_first: bool, book: Book, ground: &Ground<'_>) -> Result<Self> {
         let waf = ground.engine(&how.engine)?;
-        let is_passed = !is_first && ground.first.get() == Some(&how);
+        let is_passed = !is_first && !book.is_own && ground.first.get() == Some(&how);
         if is_first {
             // There is one.
             let _ = ground.first.set(how.clone());
         }
-        Ok(Self { how, is_passed, waf })
+        Ok(Self { how, is_passed, book, waf })
     }
 
     /// Looks at all of a request but its body.

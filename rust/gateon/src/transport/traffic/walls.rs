@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 
 use gateon_waf::builtin::built_in;
-use gateon_waf::gwaf::{Decision, Reason, Transaction};
+use gateon_waf::gwaf::{Decision, Reason, TargetKind, Transaction};
 use kinetio_http::{StatusCode, Version};
 
 use super::chain::Passage;
@@ -15,8 +15,8 @@ use super::reply::Said;
 use super::screen::Eye;
 use crate::domain::policy::Change;
 use crate::domain::suspicion::{MEASURED, SAMPLE, broken, hidden, is_forged, is_no_browser, is_noise};
-use crate::domain::threat::{Finding, Outcome, Severity};
-use crate::usecase::{Body, Head, Held, Read, Settings, Wall, is_repeated};
+use crate::domain::threat::{Finding, Outcome, Place, Severity};
+use crate::usecase::{Body, Head, Held, Noted, Read, Settings, Wall, is_repeated};
 
 /// What everybody is told who is refused. It does not say which rule it was:
 /// an attacker would try until it says nothing.
@@ -151,7 +151,7 @@ pub fn threat(decision: &Decision, seen: &Transaction, is_narrow: bool) -> Findi
         advice: advice(decision),
         rules,
         outcome: if decision.is_blocked() { Outcome::Blocked } else { Outcome::Detected },
-        is_of_backend: false,
+        ..Finding::default()
     }
 }
 
@@ -179,11 +179,11 @@ impl<'a> Passage<'a> {
         if !how.is_narrow()
             && let Some((status, kind, why)) = self.flaw(how, reputation)
         {
-            self.odd(how, (status, kind), why)?;
+            self.odd(wall, (status, kind), why)?;
         }
         let (seen, decision) = self.head(wall, reputation);
         self.decided(wall, &seen, &decision)?;
-        let body = self.body_for(how, reputation).await?;
+        let body = self.body_for(wall, reputation).await?;
         let (control, kept) = (&self.traffic.control, self.draft.body != Body::None && !body.is_empty());
         let (places, most) = control.room_for_rules();
         let (body, read) = wall.read(Box::new(seen), body, places, most).await;
@@ -198,7 +198,7 @@ impl<'a> Passage<'a> {
             self.draft.set("X-Gateon-Reputation", Change::Set(format!("{reputation:.0}")));
         }
         if how.response_body.is_some() {
-            self.eyes.push(Eye::new(how, seen, turn));
+            self.eyes.push(Eye::new(wall, seen, turn));
         }
         Ok(())
     }
@@ -226,8 +226,9 @@ impl<'a> Passage<'a> {
     }
 
     /// Refuses a request that is odd, unless the firewall only watches.
-    fn odd(&mut self, how: &Settings, (status, kind): (u16, &'static str), why: String) -> Result<(), Said> {
-        let is_watching = how.is_watching();
+    fn odd(&mut self, wall: &Wall, (status, kind): (u16, &'static str), why: String) -> Result<(), Said> {
+        let is_watching = wall.how.is_watching();
+        self.told.note(Some(Noted::odd(&wall.book, (!is_watching).then_some(status), (kind, &why))));
         self.told.find(Finding {
             outcome: if is_watching { Outcome::Detected } else { Outcome::Blocked },
             advice: "If this is a client of yours, switch the check off for its route, or raise its limit.".into(),
@@ -276,7 +277,8 @@ impl<'a> Passage<'a> {
     }
 
     /// The body, for the firewall to read; empty when it is not to.
-    async fn body_for(&mut self, how: &Settings, reputation: f64) -> Result<Vec<u8>, Said> {
+    async fn body_for(&mut self, wall: &Wall, reputation: f64) -> Result<Vec<u8>, Said> {
+        let how = &wall.how;
         if self.draft.body == Body::None || (how.has_git && reputation > GOOD && self.is_git()) {
             return Ok(Vec::new());
         }
@@ -287,9 +289,10 @@ impl<'a> Passage<'a> {
             Held::TooLarge => {
                 let why = format!("its body is larger than the {} bytes that are read", how.request_body);
                 if how.is_open() {
+                    self.told.note(Some(Noted::odd(&wall.book, None, (FORM, &why))));
                     self.told.push(("the firewall let a request through unread", why));
                 } else {
-                    self.odd(how, (413, FORM), why)?;
+                    self.odd(wall, (413, FORM), why)?;
                 }
                 return Ok(Vec::new());
             }
@@ -299,7 +302,7 @@ impl<'a> Passage<'a> {
         let most = most.map(|most| leeway(most, reputation) + self.more_for_kind());
         let bits = most.and_then(|most| is_noise(body.get(..body.len().min(SAMPLE)).unwrap_or_default(), most));
         if let Some(bits) = bits {
-            self.odd(how, (403, NOISE), format!("the body is as even as noise: {bits:.2} bits for a byte"))?;
+            self.odd(wall, (403, NOISE), format!("the body is as even as noise: {bits:.2} bits for a byte"))?;
         }
         Ok(body)
     }
@@ -310,10 +313,44 @@ impl<'a> Passage<'a> {
         if ["json", "xml", "form"].iter().any(|of| kind.contains(of)) { 0.2 } else { 0.0 }
     }
 
+    /// The whole of the value a firewall found something in, when it is at
+    /// hand.
+    fn value_of(&self, target: TargetKind, name: &str) -> Option<String> {
+        match target {
+            TargetKind::RequestHeaders => super::first(self.req, name).map(str::to_owned),
+            TargetKind::Args | TargetKind::ArgsGet => {
+                let pairs = self.req.query()?.split('&').filter_map(|pair| pair.split_once('='));
+                let read = |text: &str| beerus::httpx::percent_decode(text, true).map(|text| text.to_string());
+                let values = pairs.filter(|(key, _)| read(key).is_some_and(|key| key == name));
+                Some(values.filter_map(|(_, value)| read(value)).collect::<Vec<_>>().join("\n"))
+            }
+            TargetKind::RequestUri | TargetKind::RequestLine => Some(self.req.target().to_owned()),
+            _ => None,
+        }
+    }
+
+    /// Where in the request something was found. The engine ends with the
+    /// first rule that refuses, which reads the address as a whole before the
+    /// fields in it: those it would have found it in next are told too.
+    fn place(&self, decision: &Decision, seen: &Transaction) -> Option<Place> {
+        let pairs = || self.req.query().unwrap_or_default().split('&').filter_map(|pair| pair.split_once('='));
+        let is_harmless = |value: &str| value.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+        let odd: Vec<_> = pairs().filter(|(_, value)| !is_harmless(value)).collect();
+        let odd: Vec<_> = odd.iter().filter_map(|(name, _)| beerus::httpx::percent_decode(name, true)).collect();
+        let fields = seen.matches().flat_map(|one| {
+            let rule = one.rule.derived_from.unwrap_or(one.rule.id).0;
+            let inside = odd.iter().filter(|_| one.key.is_empty()).map(move |name| (rule, name.as_bytes().to_vec()));
+            std::iter::once((rule, one.key.to_vec())).chain(inside)
+        });
+        Place::of(decision.finding()?.path(), fields)
+    }
+
     /// Does what the firewall decided.
     fn decided(&mut self, wall: &Wall, seen: &Transaction, decision: &Decision) -> Result<(), Said> {
+        let outcome = if decision.is_blocked() { Outcome::Blocked } else { Outcome::Detected };
+        self.told.note(Noted::of(&wall.book, (decision, outcome), seen, |target, name| self.value_of(target, name)));
         if decision.is_blocked() || is_observed(decision) {
-            self.told.find(threat(decision, seen, wall.how.is_narrow()));
+            self.told.find(Finding { place: self.place(decision, seen), ..threat(decision, seen, wall.how.is_narrow()) });
         }
         if is_observed(decision) {
             self.told.push(("the firewall would have refused a request", finding(decision)));

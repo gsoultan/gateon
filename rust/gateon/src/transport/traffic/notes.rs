@@ -14,6 +14,7 @@ use super::{Traffic, draft};
 use crate::domain::audit;
 use crate::domain::fingerprint::ja4h;
 use crate::domain::threat::{Finding, Outcome, Severity, Sighting};
+use crate::usecase::{About, Noted};
 
 /// The most that is copied of the headers, in bytes.
 const HEADERS: usize = 4 * 1024;
@@ -23,6 +24,7 @@ const HEADERS: usize = 4 * 1024;
 pub struct Notes {
     told: Vec<(&'static str, String)>,
     found: Vec<Finding>,
+    noted: Vec<Noted>,
 }
 
 impl Notes {
@@ -47,10 +49,21 @@ impl Notes {
         }
     }
 
+    /// What a file of a firewall is to have of it. One request is one line in
+    /// a file.
+    pub fn note(&mut self, entry: Option<Noted>) {
+        let mut left = entry;
+        for known in &mut self.noted {
+            left = left.and_then(|entry| known.join(entry));
+        }
+        self.noted.extend(left);
+    }
+
     /// All that is in `other` too.
     pub fn append(&mut self, other: Self) {
         self.told.extend(other.told);
         other.found.into_iter().for_each(|finding| self.find(finding));
+        other.noted.into_iter().for_each(|entry| self.note(Some(entry)));
     }
 
     /// Writes all of it down: about a request of `client` for this route.
@@ -58,6 +71,8 @@ impl Notes {
         for (what, why) in &self.told {
             traffic.control.log_of_request(Level::Warn, what, &[("path", &req.path()), ("why", why)]);
         }
+        let about = About { route, method: req.method().as_str(), target: req.target(), client };
+        self.noted.iter().for_each(|entry| entry.write(&about));
         for finding in &self.found {
             traffic.witness(finding.clone(), req, is_tls, (client, route));
         }

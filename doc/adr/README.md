@@ -138,6 +138,8 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0126](./0126-the-operators-own-modules-run-in-an-interpreter-in-the-rust-gateway.md) | The operator's own modules run in an interpreter in the Rust gateway | Accepted |
 | [0127](./0127-the-firewall-of-the-rust-gateway-reads-answers-whole-and-never-stands-open.md) | The firewall of the Rust gateway is shared, reads answers whole and never stands open | Accepted |
 | [0128](./0128-the-rust-gateway-keeps-one-record-for-what-a-client-does-again-and-again.md) | The Rust gateway keeps one record for what a client does again and again | Accepted |
+| [0129](./0129-what-the-firewall-of-the-rust-gateway-decided-is-a-line-in-a-file-of-limited-size.md) | What the firewall of the Rust gateway decided is a line in a file of limited size | Accepted |
+| [0130](./0130-an-exception-of-the-rust-gateways-firewall-is-one-rule-in-one-field-of-one-path.md) | An exception of the Rust gateway's firewall is one rule in one field of one path | Accepted |
 
 ## Conventions
 

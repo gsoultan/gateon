@@ -161,6 +161,8 @@ pub struct WafEnv {
     pub scope: (Vec<String>, Vec<String>),
     /// How many large bodies are looked through at once.
     pub at_once: Option<usize>,
+    /// The most bytes that a log of the firewall takes, 0 for any number.
+    pub log: Option<u64>,
 }
 
 impl WafEnv {
@@ -171,6 +173,7 @@ impl WafEnv {
             leak: text("GATEON_WAF_DLP_ACTION")?,
             scope: (list(text("GATEON_WAF_APP_PROFILE_SCOPE_PATHS")?), list(text("GATEON_WAF_APP_PROFILE_SCOPE_FIELDS")?)),
             at_once: text(at_once)?.map(|most| count(at_once, &most)).transpose()?,
+            log: text("GATEON_WAF_AUDIT_LOG_MAX_MB")?.map(|most| megabytes(&most)).transpose()?,
         })
     }
 }
@@ -314,6 +317,11 @@ fn count(name: &str, text: &str) -> Result<usize> {
     number(name, text, 65_535)
 }
 
+fn megabytes(text: &str) -> Result<u64> {
+    let refused = || invalid(format!("GATEON_WAF_AUDIT_LOG_MAX_MB is {text:?}, which is not a number; 0 is for no limit"));
+    text.parse::<u32>().map(|most| u64::from(most) << 20).map_err(|_| refused())
+}
+
 fn number(name: &str, text: &str, most: usize) -> Result<usize> {
     let number = text.parse().ok().filter(|n| (1..=most).contains(n));
     number.ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to {most}")))
@@ -369,6 +377,14 @@ mod tests {
     }
 
     #[test]
+    fn a_log_of_the_firewall_has_the_limit_that_is_said() -> Result<()> {
+        for (said, expected) in [("3", 3 << 20), ("0", 0)] {
+            assert_eq!(env(&[("GATEON_WAF_AUDIT_LOG_MAX_MB", said)], &[])?.waf.log, Some(expected));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn what_is_set_and_not_understood_is_refused() {
         for (name, value) in [
             ("PORT", "http"),
@@ -381,6 +397,7 @@ mod tests {
             ("GATEON_AUTH_ATTEMPTS_PER_MINUTE", "0"),
             ("GATEON_STREAM_MAX_LIFETIME", "long"),
             ("GATEON_PUBLISH_TIMEOUT", "0s"),
+            ("GATEON_WAF_AUDIT_LOG_MAX_MB", "-1"),
         ] {
             let refusal = env(&[(name, value)], &[]).err().map(|e| e.message).unwrap_or_default();
             assert!(refusal.contains(name), "{name}={value}: {refusal}");

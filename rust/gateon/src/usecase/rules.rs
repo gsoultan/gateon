@@ -14,7 +14,7 @@ use gateon_waf::definition::{rule, rule_id};
 use gateon_waf::switches::Switches;
 
 use super::control::Control;
-use crate::data::{Added, MOST_RULES, Rules, WafRule};
+use crate::data::{Added, Exceptions, MOST_RULES, Rules, WafException, WafRule};
 use crate::domain::audit::{now, written};
 use crate::domain::fail::invalid;
 use crate::domain::secret;
@@ -136,6 +136,9 @@ fn gone() -> Error {
     Error::new(Code::NOT_FOUND, "that WAF rule no longer exists; reload the list")
 }
 
+/// The rules that run, and what they leave alone.
+type Set = (Arc<[WafRule]>, Arc<[WafException]>);
+
 impl Control {
     fn rules(&self) -> Result<Rules> {
         self.database().map(Rules::new)
@@ -224,12 +227,15 @@ impl Control {
     /// Those that run. What was there `before` is kept when the database
     /// cannot be read: an attacker who can take it down must not get past
     /// them by that.
-    pub(super) fn rules_now(&self, before: &Arc<[WafRule]>) -> Arc<[WafRule]> {
-        match self.rules().and_then(|rules| rules.all()) {
-            Ok(all) if *all == **before => before.clone(),
-            Ok(all) => all.into(),
-            Err(_) => before.clone(),
+    pub(super) fn rules_now(&self, (rules, exceptions): (&Arc<[WafRule]>, &Arc<[WafException]>)) -> Set {
+        fn now<T: PartialEq>(read: Result<Vec<T>>, before: &Arc<[T]>) -> Arc<[T]> {
+            match read {
+                Ok(all) if *all != **before => all.into(),
+                _ => before.clone(),
+            }
         }
+        let excepted = self.database().and_then(|db| Exceptions::new(db).all());
+        (now(self.rules().and_then(|rules| rules.all()), rules), now(excepted, exceptions))
     }
 
     /// What the WAF of the whole gateway runs, if it is on, and that of each
