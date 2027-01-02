@@ -224,6 +224,15 @@ struct Security {
     stopped_today: i64,
     #[json(rename = "globalThreatScore")]
     score: f64,
+    /// Who sent the most packets, which only the kernel counts.
+    #[json(rename = "ebpfTopIPs")]
+    busiest: Vec<Sender>,
+}
+
+#[derive(ToJson)]
+struct Sender {
+    ip: String,
+    count: u64,
 }
 
 impl From<&Control> for Security {
@@ -251,6 +260,7 @@ impl From<&Control> for Security {
             active: totals.since.0,
             stopped_today: totals.since.1,
             score: totals.score,
+            busiest: control.busiest().into_iter().map(|(ip, count)| Sender { ip: ip.to_string(), count }).collect(),
         }
     }
 }
@@ -428,7 +438,7 @@ fn snapshot(control: &Control) -> Snapshot {
         routes: flow::routed(&of.plan),
         middleware: Middlewares::from(&of),
         protocols: flow::protocols(&of.plan),
-        funnel: Funnel::from(&*of.plan),
+        funnel: Funnel::from(&of),
         certificates: of.expiries.iter().map(ending).collect(),
         targets: of.aims.iter().flat_map(aimed).collect(),
         suspicious: 0,

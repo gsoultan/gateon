@@ -4,7 +4,7 @@
 //! Who is turned away by the blocks in the database, without asking it for
 //! each request.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError, RwLock};
@@ -25,6 +25,8 @@ const WHOLE: Duration = Duration::from_secs(60);
 /// The blocks as they were last read.
 #[derive(Debug, Default)]
 pub(super) struct Barred {
+    /// What drops their packets before the gateway sees them.
+    pub(super) kernel: super::kernel::Kernel,
     /// Whether there are any: most gateways have none, most of the time.
     is_any: AtomicBool,
     held: RwLock<Held>,
@@ -98,10 +100,18 @@ impl Control {
         Ok(())
     }
 
-    /// Puts a change to them in force at once.
+    /// Puts a change to them in force at once, in the kernel as well.
     pub(super) fn blocks_changed(&self) -> Result<()> {
         *self.barred.read.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        self.tend_blocks()
+        self.tend_blocks()?;
+        self.block_in_kernel();
+        Ok(())
+    }
+
+    /// The addresses that are blocked now, each as what one client can hold.
+    pub(super) fn barred_addresses(&self) -> BTreeSet<IpAddr> {
+        let (held, now) = (self.barred.held.read().unwrap_or_else(PoisonError::into_inner), now());
+        held.addresses.iter().filter(|(_, ends)| **ends > now).map(|(ip, _)| client(*ip)).collect()
     }
 }
 

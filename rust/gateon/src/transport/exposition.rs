@@ -272,6 +272,12 @@ fn copies(page: &mut Page, of: CopyNumbers) {
     page.line("", &[], u8::from(of.is_connected));
 }
 
+/// The packets that the gateway never saw.
+fn drops(page: &mut Page, of: &[(&'static str, u64)]) {
+    page.metric("ebpf_dropped_packets_total", "counter", "Packets that the kernel dropped for the gateway, by reason.");
+    of.iter().for_each(|(why, packets)| page.line("", &[("reason", why)], packets));
+}
+
 /// All of them.
 pub fn text(control: &Control) -> String {
     let of = control.measures();
@@ -284,6 +290,7 @@ pub fn text(control: &Control) -> String {
     findings(&mut page, &of.marks);
     page.metric("client_internal_headers_stripped_total", "counter", "Headers taken from requests that no client may send.");
     of.taken.iter().filter(|(_, count)| *count > 0).for_each(|(name, count)| page.line("", &[("header", name)], count));
+    drops(&mut page, &of.drops);
     backends(&mut page, &of);
     countries(&mut page, &control.countries());
     feeds(&mut page, control.feed_numbers());
@@ -296,6 +303,17 @@ pub fn text(control: &Control) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_kernel_dropped_is_there_while_it_has_the_filter() {
+        let mut page = Page::default();
+        drops(&mut page, &[]);
+        assert_eq!(page.out, "");
+        drops(&mut page, &[("shunned_ip", 7), ("syn_flood", 0)]);
+        let lines: Vec<_> = page.out.lines().filter(|line| !line.starts_with('#')).collect();
+        let name = "gateon_ebpf_dropped_packets_total";
+        assert_eq!(lines, [format!("{name}{{reason=\"shunned_ip\"}} 7"), format!("{name}{{reason=\"syn_flood\"}} 0")]);
+    }
 
     #[test]
     fn whether_the_trail_is_copied_shows_where_it_is_to_be() -> beerus::Result<()> {

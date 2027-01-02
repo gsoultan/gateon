@@ -15,7 +15,7 @@ use crate::config::EventEnv;
 use crate::domain::audit;
 use crate::domain::posture::{Coverage, Protection, Spot, score};
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{Course, Drift, HubCounts, Report, Sent as SentEvents, Taking, Telling, VERSION};
+use crate::usecase::{Course, Drift, Filtering, HubCounts, Report, Sent as SentEvents, Taking, Telling, VERSION};
 
 const READ: Access = Access::Role(Action::Read, Resource::Diagnostics);
 
@@ -129,16 +129,17 @@ impl From<(&EventEnv, SentEvents)> for Shipper {
 
 /// What is known only once it has happened, or only while there is a hub:
 /// until then it is left out.
-struct Known(Vec<(&'static str, String)>);
+pub struct Known(Vec<(&'static str, String)>);
 
 impl Known {
-    fn of(all: impl IntoIterator<Item = (&'static str, Option<String>)>) -> Self {
+    /// Of these, those that are known.
+    pub fn of(all: impl IntoIterator<Item = (&'static str, Option<String>)>) -> Self {
         Self(all.into_iter().filter_map(|(name, value)| Some((name, value?))).collect())
     }
 }
 
 /// An object, and what is known besides.
-struct More<T>(T, Known);
+pub struct More<T>(pub T, pub Known);
 
 impl<T: ToJson> ToJson for More<T> {
     fn write_json(&self, out: &mut Vec<u8>) {
@@ -239,7 +240,13 @@ struct Kernel {
     enabled: bool,
     attached: bool,
     #[json(rename = "shunnedIps")]
-    shunned: u32,
+    shunned: usize,
+}
+
+fn kernel(of: Filtering) -> More<Kernel> {
+    let (interface, mode) = of.place.map(|place| (place.interface, place.mode.to_owned())).unzip();
+    let known = Known::of([("interface", interface.clone()), ("attachMode", mode)]);
+    More(Kernel { enabled: of.is_wanted, attached: interface.is_some(), shunned: of.blocked }, known)
 }
 
 #[derive(ToJson)]
@@ -304,13 +311,18 @@ struct Posture {
     signatures: Signatures,
     siem: Shipper,
     wardeon: More<Hub>,
-    ebpf: Kernel,
+    ebpf: More<Kernel>,
     score: Score,
     #[json(rename = "blindSpots")]
     blind: Blind,
 }
 
-fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool, (siem, wardeon): (Shipper, More<Hub>)) -> Posture {
+fn posture(
+    report: Report,
+    config: &v1::GlobalConfig,
+    has_clamav: bool,
+    (siem, wardeon, ebpf): (Shipper, More<Hub>, More<Kernel>),
+) -> Posture {
     let Coverage { total, enforcing, detecting, off, bare, scanning, bots, limited } = report.routes;
     let waf = config.waf.as_ref();
     let enabled = waf.is_some_and(|waf| waf.enabled);
@@ -328,7 +340,7 @@ fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool, (siem, w
         signatures: Signatures { enabled: scanning > 0, routes: scanning, rules: 0 },
         siem,
         wardeon,
-        ebpf: Kernel { enabled: config.ebpf.as_ref().is_some_and(|e| e.enabled), attached: false, shunned: 0 },
+        ebpf,
         score: Score { percent: score(&report.protections), controls: report.protections.into_iter().map(Into::into).collect() },
         blind: Blind(report.blind, report.more_blind),
     }
@@ -355,7 +367,7 @@ pub fn bind(api: &mut Api) {
         .run(async |at: At, asked: v1::ValidateCORSRequest| at.run(move |c| Ok(c.check_cors(&asked))).await);
     api.op("GetSecurityPosture", READ).rest("GET /v1/security/posture", nothing).run_json(async |at: At, (): ()| {
         let config = at.control.config();
-        let report = at.run(|c| c.posture()).await?;
+        let (report, filter) = at.run(|c| Ok((c.posture()?, c.filtering()))).await?;
         let mut told = to_vec(&posture(
             report,
             &config,
@@ -363,6 +375,7 @@ pub fn bind(api: &mut Api) {
             (
                 at.control.sent_events().map(Shipper::from).unwrap_or_default(),
                 hub(at.control.hub_telling(), at.control.hub_taking()),
+                kernel(filter),
             ),
         ));
         if let Some(watching) = watching(&at.control) {
@@ -396,6 +409,16 @@ mod tests {
         let all = r#"{"spots":[{"kind":"waf_off","route":"a","name":"A \"b\""},{"kind":"websocket_messages"}]}"#;
         assert_eq!(text(&Blind(spots, 0)), all);
         assert_eq!(text(&Blind(Vec::new(), 3)), r#"{"spots":[],"omitted":3}"#);
+    }
+
+    #[test]
+    fn a_filter_shows_where_it_is_and_whom_it_blocks() {
+        let text = |of: Filtering| String::from_utf8(to_vec(&kernel(of))).unwrap_or_default();
+        assert_eq!(text(Filtering::default()), r#"{"enabled":false,"attached":false,"shunnedIps":0}"#);
+        let place = crate::data::kernel::Place { interface: "ens5".into(), index: 2, mode: "native" };
+        let attached = Filtering { is_wanted: true, place: Some(place), blocked: 3, ..Filtering::default() };
+        let all = r#"{"enabled":true,"attached":true,"shunnedIps":3,"interface":"ens5","attachMode":"native"}"#;
+        assert_eq!(text(attached), all);
     }
 
     #[test]

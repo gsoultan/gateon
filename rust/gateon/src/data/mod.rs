@@ -19,6 +19,7 @@ pub mod geoip;
 pub mod handed;
 pub mod host;
 pub mod hub;
+pub mod kernel;
 pub mod ledger;
 pub mod line;
 mod managed;

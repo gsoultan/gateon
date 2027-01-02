@@ -17,7 +17,7 @@ use kinetio_http::Config;
 use crate::config::{Env, Management};
 use crate::listening::{Limit, Listening, Sweeper, spots};
 use crate::transport::{self, Traffic};
-use crate::usecase::{Control, CopyLink, Door, Followed, Health, HubInlet, HubOutlet, Outlet, Sockets, Spot, restore};
+use crate::usecase::{Control, CopyLink, Door, Followed, Health, HubInlet, HubOutlet, Outlet, Sockets, Spot, Told, restore};
 
 /// A body that no operation streams is read by the gate, under a limit of its
 /// own; what arrives here has none.
@@ -62,6 +62,9 @@ pub fn run() -> Result<()> {
         let about: [(&str, &dyn std::fmt::Display); 2] = [("to", &events.shown()), ("format", &events.format.name())];
         log.info("security events are sent to a collector", &about);
     }
+    // Before anything is listened at: the port of the dashboard may be one that
+    // nobody is to find.
+    tell(&log, control.tend_kernel());
     let (sockets, doors) = places(&control, management.addr, &log)?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
     let served = beerus::serve(workers, |core| {
@@ -101,8 +104,8 @@ fn places(control: &Control, management: SocketAddr, log: &Logger) -> Result<(Ar
 /// Gives the core all that has to be done now and then.
 fn tended(app: App, control: &Arc<Control>, log: &Logger) -> App {
     let all = [
-        tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file, copy, report, inform,
-        obey, replace, watch, follow,
+        tend, renew, reach, locate, guard, list, ask, shift, bar, filter, count, keep, find, consult, trace, file, copy, report,
+        inform, obey, replace, watch, follow,
     ];
     all.into_iter().fold(app, |app, job| app.server(job(control, log.clone()))).server(look(control, log))
 }
@@ -125,6 +128,7 @@ fn finish(control: &Control, log: &Logger) {
     if let Err(e) = record(control).and_then(|()| if control.is_new() { Ok(()) } else { control.tend_throng(true) }) {
         log.warn("what was found last could not be written down", &[("err", &e)]);
     }
+    control.release_kernel();
     control.send_last_copies();
     control.send_last_events();
     control.send_last_to_hub();
@@ -266,9 +270,7 @@ const SOON: Duration = Duration::from_secs(2);
 fn guard(control: &Arc<Control>, log: Logger) -> Job {
     let (control, told) = (control.clone(), log.clone());
     let work = async move |_: Ctx| {
-        for one in control.tend_clamav().await {
-            if one.is_bad { told.warn(&one.what, &[]) } else { told.info(&one.what, &[]) }
-        }
+        tell(&told, control.tend_clamav().await);
         Ok(())
     };
     Job::new("clamav", SOON, work).logger(log)
@@ -292,6 +294,22 @@ fn bar(control: &Arc<Control>, log: Logger) -> Job {
         }
     };
     Job::new("blocks", BARRED, work).logger(log)
+}
+
+fn tell(log: &Logger, all: Vec<Told>) {
+    for one in all {
+        if one.is_bad { log.warn(&one.what, &[]) } else { log.info(&one.what, &[]) }
+    }
+}
+
+/// Has the kernel drop what blocked addresses send.
+fn filter(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, told) = (control.clone(), log.clone());
+    let work = async move |_: Ctx| {
+        tell(&told, control.run(|c| Ok(c.tend_kernel())).await?);
+        Ok(())
+    };
+    Job::new("kernel-filter", BARRED, work).logger(log)
 }
 
 /// How soon what was found out about requests is written down.

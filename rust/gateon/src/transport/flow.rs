@@ -195,8 +195,9 @@ pub struct Funnel {
     dropped: u64,
 }
 
-impl From<&Plan> for Funnel {
-    fn from(plan: &Plan) -> Self {
+impl From<&Measures> for Funnel {
+    fn from(of: &Measures) -> Self {
+        let plan = &*of.plan;
         let fate = |fate| total(plan, |of| of.fate(fate));
         let stage = |stage| total(plan, |of| of.stage(stage));
         let (allowed, refused, answered) = (fate(Fate::Forwarded), fate(Fate::Refused), fate(Fate::Answered));
@@ -220,7 +221,7 @@ impl From<&Plan> for Funnel {
             mitigated: refused,
             allowed,
             errors: total(plan, errors),
-            dropped: 0,
+            dropped: of.drops.iter().map(|(_, packets)| packets).sum(),
         };
         let told = [all.firewall, all.rate, all.countries, all.auth, all.turnstile, all.signature, all.bots, all.uploads];
         let told = told.iter().sum::<u64>() + all.deception + all.mitigation + all.checks;
@@ -269,6 +270,8 @@ pub struct Middlewares {
     retried: u64,
     #[json(rename = "retriesFailure")]
     gave_up: u64,
+    #[json(rename = "ebpfDroppedPackets")]
+    dropped: Vec<Labeled>,
     #[json(rename = "configReloads")]
     reloads: u64,
     #[json(rename = "cacheInvalidations")]
@@ -320,6 +323,7 @@ impl From<&Measures> for Middlewares {
             unsigned: all(|of| of.stage(Stage::Signature)),
             retried: all(|of| of.retried.get()),
             gave_up: all(|of| of.gave_up.get()),
+            dropped: summed(of.drops.iter().copied()),
             // What the traffic is served by is read anew after each change,
             // and with it whatever was worked out before.
             reloads: of.changes,

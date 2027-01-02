@@ -55,6 +55,9 @@ nix = { version = "0.32", default-features = false, features = ["net", "fs", "di
 # slower (ADR 0157).
 mimalloc = { version = "0.1.52", default-features = false }
 
+# Gives the filter of rust/gateon-kernel to the kernel (ADR 0158).
+aya = { version = "0.16", default-features = false }
+
 # Sockets that systemd passes on: taking a descriptor by its number is not safe
 # Rust, and this crate is that and nothing else.
 listenfd = "1"

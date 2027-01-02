@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Lists the files of the dashboard `bun run build` made, so that the binary
-//! holds them. Without them it builds all the same, and says at `/` that it
-//! has no dashboard.
+//! holds them, and takes in the program for the kernel. Without them it builds
+//! all the same, and says at `/` that it has no dashboard.
 
 use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 const DIST: &str = "../../ui/dist";
+/// What `make rust-kernel` made.
+const KERNEL: &str = "../target/kernel/gateon-kernel";
 
 fn collect(root: &Path, dir: &Path, files: &mut BTreeMap<String, PathBuf>) -> Result<()> {
     for entry in fs::read_dir(dir)? {
@@ -58,5 +60,11 @@ fn main() -> Result<()> {
     }
     out.push_str("]\n");
     let dir = env::var_os("OUT_DIR").ok_or_else(|| Error::other("cargo sets OUT_DIR"))?;
-    fs::write(Path::new(&dir).join("dashboard.rs"), out)
+    fs::write(Path::new(&dir).join("dashboard.rs"), out)?;
+    println!("cargo::rerun-if-changed={KERNEL}");
+    let kernel = fs::read(KERNEL).unwrap_or_default();
+    if kernel.is_empty() {
+        println!("cargo::warning=this gateon has no program for the kernel, so it can block nobody there (make rust-kernel)");
+    }
+    fs::write(Path::new(&dir).join("kernel"), kernel)
 }

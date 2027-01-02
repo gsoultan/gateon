@@ -25,7 +25,7 @@ GOTOOLCHAIN := $(shell go env GOVERSION)
 endif
 export GOTOOLCHAIN
 
-.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat rust conformance conformance-bless conformance-rust storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
+.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat rust rust-kernel check-kernel conformance conformance-bless conformance-rust storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
 
 ## proto: regenerate Go bindings from proto/gateon/v1/*.proto using buf
 proto:
@@ -323,10 +323,21 @@ check-compat:
 	./scripts/check-compat.sh
 
 ## rust: the Rust workspace's own gate: formatting, clippy, tests.
-rust:
+rust: rust-kernel
+	rust/gateon-kernel/build.sh clippy
 	cd rust && cargo fmt --check
 	cd rust && cargo clippy --locked --release --all-targets -- -D warnings
 	cd rust && cargo test --locked --release
+
+## rust-kernel: compile the filter that the Rust gateway puts into the kernel
+##              (ADR 0158), for the gateway to hold.
+rust-kernel:
+	rust/gateon-kernel/build.sh
+
+## check-kernel: run that filter in the kernel of this machine, on a network
+##               card made for it. It needs root, and fails without.
+check-kernel: rust-kernel
+	./scripts/kernel-check.sh
 
 ## conformance: run a gateway as a real process and hold it to what the suite
 ##              in rust/gateon-conformance records (ADR 0120): every management
@@ -344,7 +355,7 @@ conformance:
 ##              purpose, surface/differences.json says what the Rust one
 ##              answers and why, and an entry that is no longer true fails.
 RUST_SUITES := sign-in management proxy wire configuration middlewares waf
-conformance-rust:
+conformance-rust: rust-kernel
 	cd rust && cargo build --locked --release -p gateon
 	GATEON_CONFORMANCE_BINARY=$(CURDIR)/rust/target/release/gateon ./scripts/conformance.sh \
 		$(addprefix --only ,$(RUST_SUITES)) \

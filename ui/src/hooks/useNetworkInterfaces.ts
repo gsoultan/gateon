@@ -19,7 +19,10 @@ export interface EbpfStatus {
   attached: boolean;
   interface?: string;
   loadError?: string;
-  attachMode?: string; // "native" or "generic" (SKB fallback)
+  attachMode?: string; // "native", "generic" (SKB fallback), "tcx" or "clsact"
+  // Whether knocking opens the management port. Only a gateway that can do so
+  // at every hook says it.
+  portKnocking?: boolean;
 }
 
 export interface SystemInterfaces {

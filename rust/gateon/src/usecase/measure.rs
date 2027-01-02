@@ -86,6 +86,8 @@ pub struct Measures {
     pub taken: Vec<(&'static str, u64)>,
     /// How often the configuration has changed.
     pub changes: u64,
+    /// The packets that the kernel dropped for the gateway, and why.
+    pub drops: Vec<(&'static str, u64)>,
 }
 
 /// How many requests come in a second.
@@ -153,6 +155,7 @@ impl Control {
             marks: self.marks.all(),
             taken: self.marks.taken(),
             changes: plan.changes,
+            drops: self.filtering().drops,
             plan,
         }
     }

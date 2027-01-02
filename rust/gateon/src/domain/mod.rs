@@ -39,6 +39,7 @@ pub mod incident;
 pub mod jot;
 pub mod json;
 pub mod jwt;
+pub mod kernel;
 pub mod lockout;
 pub mod log_lines;
 pub mod managed;

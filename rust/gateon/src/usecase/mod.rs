@@ -52,6 +52,9 @@ mod incidents;
 mod incoming;
 mod installs;
 mod journal;
+mod kernel;
+#[cfg(test)]
+mod kernel_tests;
 mod ledgers;
 mod lessons;
 mod limits;
@@ -111,6 +114,7 @@ pub use crate::config::VERSION;
 pub use crate::data::package::MACHINE;
 pub use crate::data::systemd::Systemd;
 pub use advisor::{Advised, Noticed};
+pub use antivirus::Told;
 pub use arrival::restore;
 pub use asked::Asked;
 pub use certificates::Stored;
@@ -130,6 +134,7 @@ pub use hub_blocks::{HubInlet, Taking};
 pub use incidents::{Outlet, Sent};
 pub use incoming::{Held, Incoming};
 pub use installs::Release;
+pub use kernel::Filtering;
 pub use ledgers::{About, Book, Entry as Noted};
 pub use lessons::{Draft as Learned, Lesson, ROUTES as LEARNED, Taken};
 pub use link::{

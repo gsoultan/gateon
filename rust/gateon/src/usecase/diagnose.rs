@@ -126,12 +126,13 @@ impl Control {
             ai_model_status: "Not loaded".into(),
             ai_policy_service_count: count(objects.services.values().filter(is_predicted).count()),
             pqc_enabled: Self::is_post_quantum(),
+            shunned_ip_count: count(self.filtering().blocked),
             ..v1::TitanStats::default()
         }
     }
 
     fn system(&self, objects: &Objects) -> v1::SystemInfo {
-        let usage = self.usage();
+        let (usage, filter) = (self.usage(), self.filtering());
         #[expect(clippy::cast_precision_loss, reason = "shown with two digits")]
         let memory = usage.resident as f64 / (1024.0 * 1024.0);
         v1::SystemInfo {
@@ -143,7 +144,11 @@ impl Control {
             cpu_usage: format!("{:.1}%", usage.cpu_percent),
             version: VERSION.into(),
             gossip: Some(v1::GossipStatus::default()),
-            ebpf: None,
+            ebpf: filter.is_wanted.then(|| v1::EbpfStats {
+                enabled: filter.place.is_some(),
+                shunned_ips_count: count(filter.blocked),
+                dropped_packets: filter.drops.iter().map(|(why, packets)| ((*why).to_owned(), *packets)).collect(),
+            }),
             titan: Some(self.titan(objects)),
         }
     }

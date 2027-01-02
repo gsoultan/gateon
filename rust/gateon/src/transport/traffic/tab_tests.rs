@@ -63,8 +63,24 @@ fn funnel(control: &Control) -> Result<Vec<(&'static str, u64)>> {
         "serverErrors",
         "xdpPacketsDropped",
     ];
-    let funnel = shown(&Funnel::from(&*control.plan()))?;
+    let funnel = shown(&Funnel::from(&control.measures()))?;
     Ok(NAMES.map(|name| (name, number(&funnel, name))).into_iter().filter(|(_, count)| *count > 0).collect())
+}
+
+#[test]
+fn packets_that_the_kernel_dropped_are_counted_apart() -> Result<()> {
+    let dir = crate::scratch::Dir::new()?;
+    let control = crate::usecase::object_tests::started(&dir)?;
+    let mut of = control.measures();
+    of.drops = vec![("shunned_ip", 5), ("syn_flood", 0), ("rate_limited", 2)];
+    let funnel = shown(&Funnel::from(&of))?;
+    assert_eq!((number(&funnel, "xdpPacketsDropped"), number(&funnel, "totalMitigated")), (7, 0));
+    let drops = String::from_utf8(to_vec(&Middlewares::from(&of))).unwrap_or_default();
+    assert!(
+        drops.contains(r#""ebpfDroppedPackets":[{"label":"shunned_ip","value":5},{"label":"rate_limited","value":2}]"#),
+        "{drops}"
+    );
+    Ok(())
 }
 
 /// What became of four requests, of which the backend had one.

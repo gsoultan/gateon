@@ -13,11 +13,12 @@ use kinetio_http::{Request, Response};
 use super::answer;
 use super::api::{Access, Api, At, json, may, nothing};
 use super::caller::{self, Caller};
+use super::diagnose::{Known, More};
 use super::exposition;
 use super::gate::METRICS;
 use super::watch;
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{Control, VERSION, is_api_token};
+use crate::usecase::{Control, Filtering, VERSION, is_api_token};
 
 const READ: Access = Access::Role(Action::Read, Resource::Diagnostics);
 
@@ -48,12 +49,14 @@ struct Interface {
 struct Ebpf {
     enabled: bool,
     attached: bool,
+    #[json(rename = "portKnocking")]
+    is_knocking: bool,
 }
 
 #[derive(ToJson)]
 struct Interfaces {
     interfaces: Vec<Interface>,
-    ebpf: Ebpf,
+    ebpf: More<Ebpf>,
 }
 
 /// Newer releases.
@@ -134,7 +137,7 @@ pub fn bind(api: &mut Api) {
 }
 
 async fn interfaces(at: At, (): ()) -> Result<Vec<u8>> {
-    let (found, usual) = at.run(|c| Ok(c.interfaces())).await?;
+    let ((found, usual), of) = at.run(|c| Ok((c.interfaces(), c.filtering()))).await?;
     let interfaces = found.into_iter().enumerate().map(|(i, interface)| Interface {
         name: interface.name,
         mac: interface.mac,
@@ -144,8 +147,18 @@ async fn interfaces(at: At, (): ()) -> Result<Vec<u8>> {
         addrs: interface.addresses.iter().map(ToString::to_string).collect(),
         recommended: usual == Some(i),
     });
-    let enabled = at.control.config().ebpf.as_ref().is_some_and(|e| e.enabled);
-    Ok(to_vec(&Interfaces { interfaces: interfaces.collect(), ebpf: Ebpf { enabled, attached: false } }))
+    Ok(to_vec(&Interfaces { interfaces: interfaces.collect(), ebpf: filter(of) }))
+}
+
+/// How the filter in the kernel is doing.
+fn filter(of: Filtering) -> More<Ebpf> {
+    let known = Known::of([
+        ("interface", of.place.as_ref().map(|place| place.interface.clone())),
+        ("attachMode", of.place.as_ref().map(|place| place.mode.to_owned())),
+        ("loadError", of.why),
+    ]);
+    let ebpf = Ebpf { enabled: of.is_wanted, attached: of.place.is_some(), is_knocking: of.is_knocking };
+    More(ebpf, known)
 }
 
 /// The metrics, for a token that was made for them or somebody who may see
@@ -159,4 +172,23 @@ async fn scrape(ctx: &Ctx, req: &Request<'_>, control: &std::sync::Arc<Control>)
         None => may(control, Caller::in_ctx(ctx)?.signed_in()?, Action::Read, Resource::Diagnostics)?,
     }
     control.run(|c| Ok(exposition::text(c))).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::kernel::Place;
+
+    #[test]
+    fn the_filter_in_the_kernel_is_shown_as_it_is() {
+        let text = |of: Filtering| String::from_utf8(to_vec(&filter(of))).unwrap_or_default();
+        assert_eq!(text(Filtering::default()), r#"{"enabled":false,"attached":false,"portKnocking":false}"#);
+        let refused = Filtering { is_wanted: true, why: Some("No \"room\".".into()), ..Filtering::default() };
+        let all = r#"{"enabled":true,"attached":false,"portKnocking":false,"loadError":"No \"room\"."}"#;
+        assert_eq!(text(refused), all);
+        let place = Place { interface: "ens5".into(), index: 2, mode: "tcx" };
+        let attached = Filtering { is_wanted: true, place: Some(place), is_knocking: true, ..Filtering::default() };
+        let all = r#"{"enabled":true,"attached":true,"portKnocking":true,"interface":"ens5","attachMode":"tcx"}"#;
+        assert_eq!(text(attached), all);
+    }
 }

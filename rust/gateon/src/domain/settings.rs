@@ -14,7 +14,7 @@ use super::fail::invalid;
 use super::on_demand::Way;
 use super::opinion::is_askable;
 use super::release::clock;
-use super::{boundary, target};
+use super::{boundary, kernel, target};
 
 /// The crawlers of AI companies that can be told from their addresses.
 pub const AI_AGENTS: [&str; 12] = [
@@ -69,6 +69,9 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
     }
     if proposed.wardeon != stored.wardeon {
         proposed.wardeon.as_ref().map_or(Ok(()), hub)?;
+    }
+    if proposed.ebpf != stored.ebpf {
+        proposed.ebpf.as_ref().map_or(Ok(()), kernel::check)?;
     }
     challenge(stored, proposed)?;
     image(stored, proposed, host.clamav_images)?;

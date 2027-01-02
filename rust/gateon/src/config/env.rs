@@ -146,6 +146,9 @@ pub struct TrafficEnv {
     pub quiet_relay: Option<Duration>,
     /// How long a client may take to agree on TLS.
     pub handshake: Duration,
+    /// The packets that one sender may send in a second, where the kernel
+    /// counts them.
+    pub packets: u32,
     /// The longest head of a request in bytes, and the most requests that a
     /// connection may have open at once.
     pub heads: (Option<usize>, Option<usize>),
@@ -311,6 +314,11 @@ fn internal(names: Option<String>) -> Result<Internal> {
     })
 }
 
+const PACKETS: &str = "GATEON_KERNEL_MAX_PACKETS_PER_SECOND";
+/// A client that downloads a gigabit in a second sends about this many to say
+/// that it got it, where the card does not put them together; who floods sends many times more.
+const MOST_PACKETS: u32 = 50_000;
+
 impl TrafficEnv {
     fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
         let bound = |name: &str, usual: Duration| bound(name, text(name)?, usual);
@@ -322,6 +330,7 @@ impl TrafficEnv {
             quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
             handshake: bound(HANDSHAKE, Duration::from_secs(5))?
                 .ok_or_else(|| invalid(format!("{HANDSHAKE} must be more than 0: a client that says nothing would stay")))?,
+            packets: text(PACKETS)?.map_or(Ok(MOST_PACKETS), |most| packets(&most))?,
             heads: (bytes("GATEON_MAX_HEADER_BYTES")?, most("GATEON_H2_MAX_CONCURRENT_STREAMS")?),
             quic_streams: most("GATEON_H3_MAX_CONCURRENT_STREAMS")?,
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
@@ -759,6 +768,11 @@ fn one_in(name: &str, text: &str) -> Result<Option<u32>> {
 fn megabytes(text: &str) -> Result<u64> {
     let refused = || invalid(format!("GATEON_WAF_AUDIT_LOG_MAX_MB is {text:?}, which is not a number; 0 is for no limit"));
     text.parse::<u32>().map(|most| u64::from(most) << 20).map_err(|_| refused())
+}
+
+fn packets(text: &str) -> Result<u32> {
+    let number = text.parse().ok().filter(|n| (100..=10_000_000).contains(n));
+    number.ok_or_else(|| invalid(format!("{PACKETS} is {text:?}, which is not a number from 100 to 10000000")))
 }
 
 pub(super) fn number(name: &str, text: &str, most: usize) -> Result<usize> {

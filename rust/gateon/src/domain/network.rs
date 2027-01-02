@@ -76,6 +76,15 @@ impl Network {
         (base & !rest, base | rest)
     }
 
+    /// Its first address, and how many bits all its addresses share with it.
+    pub fn prefix(&self) -> (IpAddr, u8) {
+        let first = match self.base {
+            IpAddr::V4(ip) => IpAddr::V4((ip.to_bits() & u32::MAX.checked_shl(32 - u32::from(self.bits)).unwrap_or(0)).into()),
+            IpAddr::V6(ip) => IpAddr::V6((ip.to_bits() & u128::MAX.checked_shl(128 - u32::from(self.bits)).unwrap_or(0)).into()),
+        };
+        (first, self.bits)
+    }
+
     /// How many bits of an address it leaves open, and whether it has those
     /// of version 4.
     pub fn open_bits(&self) -> (u8, bool) {
@@ -120,10 +129,15 @@ const CLOUDFLARE: &str = "103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 104.16.0
     197.234.240.0/22 198.41.128.0/17 2400:cb00::/32 2405:8100::/32 2405:b500::/32 2606:4700::/32 2803:f800::/32 \
     2c0f:f248::/32 2a06:98c0::/29";
 
+/// The networks that Cloudflare calls from.
+pub fn cloudflare() -> &'static [Network] {
+    static ALL: LazyLock<Vec<Network>> = LazyLock::new(|| CLOUDFLARE.split(' ').filter_map(Network::parse).collect());
+    &ALL
+}
+
 /// Whether an address is one that Cloudflare calls from.
 pub fn is_cloudflare(ip: IpAddr) -> bool {
-    static ALL: LazyLock<Vec<Network>> = LazyLock::new(|| CLOUDFLARE.split(' ').filter_map(Network::parse).collect());
-    ALL.iter().any(|network| network.contains(ip))
+    cloudflare().iter().any(|network| network.contains(ip))
 }
 
 /// As [`forwarded`], where Cloudflare may be one of the proxies and `said` is
@@ -163,6 +177,19 @@ mod tests {
         }
         for text in ["", "10.0.0.0/33", "::/129", "ten/8", "10.0.0.0/"] {
             assert_eq!(Network::parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_network_begins_at_its_first_address() {
+        for (network, first, bits) in [
+            ("10.1.2.3/8", "10.0.0.0", 8),
+            ("10.1.2.3", "10.1.2.3", 32),
+            ("10.1.2.3/0", "0.0.0.0", 0),
+            ("2001:db8::9/33", "2001:db8::", 33),
+            ("2001:db8::9/0", "::", 0),
+        ] {
+            assert_eq!(Network::parse(network).map(|n| n.prefix()), Some((ip(first), bits)), "{network}");
         }
     }
 

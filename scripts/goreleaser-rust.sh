@@ -9,7 +9,7 @@
 #   scripts/goreleaser-rust.sh                 both architectures, into dist/
 #   scripts/goreleaser-rust.sh --config        the configuration it would use
 #
-# It needs goreleaser, syft, cargo-auditable, cargo-zigbuild with zig
+# It needs zstd, goreleaser, syft, cargo-auditable, cargo-zigbuild with zig
 # (rust/zig.txt), and a built dashboard (ui/dist).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -37,6 +37,8 @@ fi
 
 # The headers that the eBPF program is compiled with are not those of musl.
 unset CPATH
+
+rust/gateon-kernel/build.sh
 
 config="$(mktemp --suffix=.yaml)"
 trap 'rm -f "$config"' EXIT

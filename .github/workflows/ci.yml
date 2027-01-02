@@ -252,7 +252,7 @@ jobs:
         env:
           RUST_VERSION: "1.100.1"
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt,rust-src
           rustup default "$RUST_VERSION"
 
       # What the nodes of a gateway know together is in a Redis or in a cluster
@@ -278,6 +278,12 @@ jobs:
           GATEON_TEST_REDIS_CLUSTER: 127.0.0.1:7000
           GATEON_TEST_POSTGRES_URL: postgres://gateon:gateon@localhost:5432/gateon_test?sslmode=disable
         run: make rust
+
+      # `cargo test` leaves out what needs root. What the kernel's proof makes
+      # of the program, and what the program makes of a packet, is known only
+      # once a kernel has run it.
+      - name: The Rust gateway blocks in a real kernel
+        run: make check-kernel
 
       - name: This build answers what is recorded
         run: make conformance
@@ -395,7 +401,7 @@ jobs:
         env:
           RUST_VERSION: "1.100.1"
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rust-src
           rustup default "$RUST_VERSION"
           python3 -m venv "$RUNNER_TEMP/zig"
           "$RUNNER_TEMP/zig/bin/pip" install --require-hashes -r rust/zig.txt
