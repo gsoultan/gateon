@@ -29,7 +29,7 @@ impl<S: Service + 'static> Listening<S> {
         if self.door.is_tls {
             return Err(invalid("a TCP route is on it, and its clients' TLS is for the service to answer: turn TLS off here"));
         }
-        Ok(TcpListener::bind_reuseport(self.door.socket()?)?)
+        self.bind()
     }
 
     pub(super) async fn streams(&self) -> Result<()> {

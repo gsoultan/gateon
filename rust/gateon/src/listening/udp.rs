@@ -22,7 +22,10 @@ const BREATH: Duration = Duration::from_millis(50);
 
 impl<S: Service + 'static> Listening<S> {
     pub(super) async fn datagrams(&self) -> Result<()> {
-        let open = || Ok(UdpSocket::bind_reuseport(self.door.socket()?)?);
+        let open = || {
+            let at = self.door.socket()?;
+            self.limit.claim.open(|| Ok(std::net::UdpSocket::bind(at)?), || Ok(UdpSocket::bind_reuseport(at)?))
+        };
         let Some(socket) = self.ready(open).await else { return Ok(()) };
         let _listened = self.begin();
         let workers = self.traffic.control().env().workers.max(1);

@@ -24,7 +24,7 @@ const IDLE: Duration = Duration::from_secs(60);
 impl<S: Service + 'static> Listening<S> {
     fn listener(&self) -> Result<(TcpListener, Option<Arc<ServerConfig>>)> {
         let tls = if self.door.is_tls { Some(self.traffic.control().server_tls()?) } else { None };
-        let listener = TcpListener::bind_reuseport(self.door.socket()?)?;
+        let listener = self.bind()?;
         Ok((listener, tls.map(|tls| Arc::new(ServerConfig::from_rustls(tls)))))
     }
 

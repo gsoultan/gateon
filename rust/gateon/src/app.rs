@@ -4,12 +4,13 @@
 //! Starting the gateway.
 
 use std::cell::Cell;
+use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use beerus::{App, Code, Ctx, Error, Job, Logger, Result, Server, grpcx};
-use kinetio::net::{TcpListener, TcpStream};
+use kinetio::net::TcpStream;
 use kinetio::time::timeout;
 use kinetio_http::Config;
 
@@ -46,13 +47,7 @@ pub fn run() -> Result<()> {
     if let Some(token) = control.setup_token() {
         log.info("open the dashboard to set this gateway up; it asks for the setup token", &[("setup_token", &token)]);
     }
-    // Tried once here, for one clear message instead of one from each core.
-    TcpListener::bind_reuseport(management.addr).map_err(|e| {
-        Error::internal_msg(format!(
-            "the management listener cannot use {}: {e} (set GATEON_MANAGEMENT_PORT or management.port to a free port)",
-            management.addr
-        ))
-    })?;
+    is_free(management.addr)?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
     let doors: Vec<(Door, Limit)> = control.doors().into_iter().map(|door| limited(&control, door)).collect();
     let served = beerus::serve(workers, |core| {
@@ -79,6 +74,16 @@ pub fn run() -> Result<()> {
     });
     finish(&control, &log);
     served
+}
+
+/// Tried once before the cores start, for one clear message instead of one
+/// from each. They let others share the address, and another gateway could be
+/// one of them: here nobody may.
+fn is_free(addr: SocketAddr) -> Result<()> {
+    let why = "set GATEON_MANAGEMENT_PORT or management.port to a free port";
+    let told = |e| Error::internal_msg(format!("the management listener cannot use {addr}: {e} ({why})"));
+    // One of the system's own, for it is closed at once.
+    std::net::TcpListener::bind(addr).map(drop).map_err(told)
 }
 
 /// Writes down what was found in the last second, and waits still.
@@ -309,5 +314,26 @@ impl Server for Failed {
 
     fn shutdown(&self, _: Ctx) -> beerus::BoxFuture<'_, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kinetio::net::TcpListener;
+
+    use super::*;
+
+    #[test]
+    fn a_second_gateway_gets_no_part_of_the_first_ones_management_api() -> Result<()> {
+        kinetio::block_on(async {
+            let first = TcpListener::bind_reuseport("127.0.0.1:0")?;
+            let addr = first.local_addr()?;
+            assert!(is_free(addr).is_err());
+            drop(first);
+            while is_free(addr).is_err() {
+                kinetio::time::sleep(Duration::from_millis(1)).await;
+            }
+            Ok(())
+        })
     }
 }

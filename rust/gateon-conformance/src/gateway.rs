@@ -4,11 +4,11 @@
 //! Starting, watching and stopping one gateon process.
 
 use std::fs::{self, File};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -75,15 +75,43 @@ impl Drop for Workdir {
     }
 }
 
-/// Distinct free ports on loopback. All are held until the last is chosen, so
-/// the kernel cannot hand out one twice.
+/// The ports the lanes are made of begin here, below those the system hands
+/// out by itself on any system.
+const FIRST_PORT: u16 = 20_000;
+/// How many ports a lane has.
+const LANE: u16 = 250;
+/// How many lanes there are.
+const LANES: u16 = 50;
+
+/// The ports that are this process's alone while it runs. A port is chosen
+/// before the gateway under test listens there, and the gateway lets others
+/// share it: two suites that had chosen the same one got each other's answers.
+fn lane() -> Result<&'static (File, u16)> {
+    static MINE: OnceLock<(File, u16)> = OnceLock::new();
+    if let Some(mine) = MINE.get() {
+        return Ok(mine);
+    }
+    let dir = std::env::temp_dir().join("gateon-conformance-ports");
+    fs::create_dir_all(&dir)?;
+    for lane in 0..LANES {
+        let file = File::options().create(true).truncate(false).write(true).open(dir.join(lane.to_string()))?;
+        if file.try_lock().is_ok() {
+            return Ok(MINE.get_or_init(|| (file, FIRST_PORT + lane * LANE)));
+        }
+    }
+    Err("every lane of ports is taken: too many suites run at once".into())
+}
+
+/// Distinct free ports on loopback.
 pub fn free_ports<const N: usize>() -> Result<[u16; N]> {
-    let mut held = Vec::new();
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let (_, first) = lane()?;
     let mut ports = [0; N];
     for port in &mut ports {
-        let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))?;
-        *port = listener.local_addr()?.port();
-        held.push(listener);
+        let mut tried = (0..LANE).map(|_| first + NEXT.fetch_add(1, Ordering::Relaxed) % LANE);
+        let is_free =
+            |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok() && UdpSocket::bind(("127.0.0.1", *port)).is_ok();
+        *port = tried.find(is_free).ok_or("no port is free")?;
     }
     Ok(ports)
 }

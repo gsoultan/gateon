@@ -10,12 +10,15 @@ use std::time::Duration;
 use beerus::app::Lifecycle;
 use beerus::{BoxFuture, Ctx, Logger, Result, Server};
 use kinetio::future::select;
+use kinetio::net::TcpListener;
 use kinetio::time::sleep;
 use kinetio_http::{ConnectionLimit, Service, Shutdown};
 
+use self::claim::Claim;
 use crate::transport::Traffic;
 use crate::usecase::{Door, Kind, Places};
 
+mod claim;
 mod http;
 mod tcp;
 mod udp;
@@ -31,12 +34,18 @@ pub struct Limit {
     requests: ConnectionLimit,
     streams: Arc<Places>,
     most: usize,
+    claim: Claim,
 }
 
 impl Limit {
     /// So many clients at once, and so many connections of one.
     pub fn new(most: usize, each: usize) -> Self {
-        Self { requests: ConnectionLimit::new(most).per_address(each).except_loopback(), streams: Places::new(most, each), most }
+        Self {
+            requests: ConnectionLimit::new(most).per_address(each).except_loopback(),
+            streams: Places::new(most, each),
+            most,
+            claim: Claim::default(),
+        }
     }
 }
 
@@ -76,6 +85,12 @@ impl<S: Service + 'static> Listening<S> {
             select(std::pin::pin!(sleep(AGAIN)), std::pin::pin!(self.life.stopped())).await;
         }
         None
+    }
+
+    /// A listener for connections, where nobody but this gateway has one.
+    fn bind(&self) -> Result<TcpListener> {
+        let at = self.door.socket()?;
+        self.limit.claim.open(|| Ok(std::net::TcpListener::bind(at)?), || Ok(TcpListener::bind_reuseport(at)?))
     }
 
     async fn run(&self) -> Result<()> {
