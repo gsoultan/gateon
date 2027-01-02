@@ -4,9 +4,10 @@
 //! What the traffic is served by: the objects, read once after each change
 //! and not once for each request.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
@@ -31,7 +32,7 @@ use crate::domain::policy::{self, Work};
 use crate::domain::rule::{Asked, Rule};
 use crate::domain::target::{Scheme, Target};
 use crate::domain::trap::{self, Decoys};
-use crate::domain::{self, routing, service};
+use crate::domain::{self, on_demand, routing, service};
 
 /// How long an entrypoint waits for a request or an answer when it does not
 /// say.
@@ -77,7 +78,14 @@ impl Pool {
         self.balance.choose(&self.backends)
     }
 
-    pub(super) fn read(from: &Arc<v1::Service>, before: Option<&Self>, files: &Files<'_>, changes: u64) -> Result<Self> {
+    /// Reads one. Unless the files `are_same` as `before`, what it speaks
+    /// TLS with is read again.
+    pub(super) fn read(
+        from: &Arc<v1::Service>,
+        (before, are_same): (Option<&Self>, bool),
+        files: &Files<'_>,
+        changes: u64,
+    ) -> Result<Self> {
         let usual = service::usual(from)?;
         let policy = service::Policy::parse(&from.load_balancer_policy);
         let policy = policy.ok_or_else(|| invalid("there is no such load balancer policy"))?;
@@ -93,7 +101,7 @@ impl Pool {
         let check = Check::of(from, usual);
         let needs =
             |scheme: Scheme| backends.iter().any(|b| b.target.scheme == scheme || check.target(&b.target).scheme == scheme);
-        let same = before.filter(|before| Arc::ptr_eq(&before.from, from));
+        let same = before.filter(|before| are_same && Arc::ptr_eq(&before.from, from));
         let settings = from.tls_client_config.as_ref().filter(|tls| tls.enabled);
         let tls = |protocol: &[u8]| backend_tls::client(settings, files, protocol).map_err(|e| e.message.to_string());
         Ok(Self {
@@ -187,6 +195,10 @@ pub struct Plan {
     /// What the operator wrote for them.
     rules: Arc<[WafRule]>,
     exceptions: Arc<[WafException]>,
+    /// The hosts that have their certificate without anybody adding it.
+    pub wanted: BTreeSet<String>,
+    /// How often a certificate or a key had been written.
+    written: u64,
     /// What is presented over TLS.
     pub secured: Secured,
     /// What could not be put in force, and why.
@@ -265,7 +277,12 @@ impl Plan {
 
     fn reach(&mut self, control: &Control, files: &Files<'_>, before: &Self) {
         for (id, service) in control.objects.all::<v1::Service>().iter() {
-            match Pool::read(service, before.pools.get(id).map(AsRef::as_ref), files, self.changes) {
+            match Pool::read(
+                service,
+                (before.pools.get(id).map(AsRef::as_ref), self.written == before.written),
+                files,
+                self.changes,
+            ) {
                 Ok(pool) => {
                     if let Some(Err(why)) = pool.tls.as_ref().or(pool.multiplexed.as_ref()) {
                         self.troubles.push(format!("service {id:?} cannot be reached over TLS: {why}"));
@@ -279,7 +296,7 @@ impl Plan {
 
     fn read(changes: u64, control: &Control, before: &Self) -> Self {
         let (objects, config, files) = (&control.objects, &*control.config(), &Files::of(&control.env));
-        let mut plan = Self { changes, ..Self::default() };
+        let mut plan = Self { changes, written: control.written.load(Ordering::Acquire), ..Self::default() };
         (plan.rules, plan.exceptions) = control.rules_now((&before.rules, &before.exceptions));
         plan.fence(control, config, before);
         plan.decoy(config);
@@ -317,7 +334,8 @@ impl Plan {
             }
         }
         let (options, tls) = (objects.all::<v1::TLSOption>(), config.tls.clone().unwrap_or_default());
-        plan.secured = Secured::read(&ways, &options, &tls, files, &mut plan.troubles);
+        plan.wanted = on_demand::wanted(ways.iter().map(|(route, way)| (*route, way.rule.host())), &tls);
+        plan.secured = Secured::read(&ways, &options, (&tls, &plan.wanted), files, &mut plan.troubles);
         plan.enter(&ways, &objects.all::<v1::EntryPoint>());
         plan.engines = ground.engines.into_inner();
         plan

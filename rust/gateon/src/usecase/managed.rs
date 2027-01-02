@@ -13,6 +13,7 @@ use gateon_proto::v1;
 use super::acme::{self, Account, Authority, Deadline, Prove};
 use super::cloudflare::{Cloudflare, Record, ServicesAt};
 use super::control::Control;
+use super::on_demand::Answered;
 use super::trail::Note;
 use super::trust::{MANAGED, seconds};
 use crate::config::seal;
@@ -65,14 +66,17 @@ struct Records<'a> {
 }
 
 impl Prove for Records<'_> {
-    async fn show(&self, name: &str, text: &str) -> Result<String> {
-        let record = Record { kind: "TXT".into(), name: name.into(), content: text.into(), is_proxied: false };
+    const KIND: &str = "dns-01";
+
+    async fn show(&self, host: &str, proof: &str) -> Result<String> {
+        let (name, text) = (format!("_acme-challenge.{host}"), acme::recorded(proof));
+        let record = Record { kind: "TXT".into(), name: name.clone(), content: text.clone(), is_proxied: false };
         let id = self.cloudflare.add_record(self.zone, &record).await?;
         let (at, longest, pause) = self.control.services(|at| (at.names(), at.patience, at.pause(SEEN)));
         let deadline = self.deadline.or_after(longest);
         // Only so that the authority does not look too early; it asks the
         // zone's own servers, and may see it where this host cannot.
-        while !look_up(at, name, names::Record::Texts).await.is_ok_and(|all| all.iter().any(|one| one == text)) {
+        while !look_up(at, &name, names::Record::Texts).await.is_ok_and(|all| all.contains(&text)) {
             if deadline.pause(pause).await.is_err() {
                 break;
             }
@@ -109,17 +113,27 @@ impl Control {
 
     /// Has the certificate signed. It is not kept yet.
     pub(super) async fn obtain(self: &Arc<Self>, wish: Wish, deadline: Deadline) -> Result<ManagedCertificate> {
-        let cloudflare = self.cloudflare().ok_or_else(no_token)?;
-        if wish.signer == Signer::OriginPull {
-            return self.obtain_for_zone(&cloudflare, wish, deadline).await;
+        // Only what a host answers itself needs nobody else.
+        let cloudflare = match self.cloudflare() {
+            None if wish.signer == Signer::OverHttp => None,
+            found => Some(found.ok_or_else(no_token)?),
+        };
+        if let (Signer::OriginPull, Some(cloudflare)) = (wish.signer, &cloudflare) {
+            return self.obtain_for_zone(cloudflare, wish, deadline).await;
         }
         let (host, is_rsa) = (wish.host.clone(), wish.is_rsa);
         let request = self.run(move |_| Request::of(&host, is_rsa)).await?;
-        let (provider_id, cert_pem) = if wish.signer == Signer::Cloudflare {
-            let pem = request.signing.pem().map_err(Error::internal)?;
-            cloudflare.sign(&pem, &wish.host, wish.is_rsa).await?
-        } else {
-            (String::new(), self.sign_by_acme(&cloudflare, &wish, request.signing.der(), deadline).await?)
+        let (host, signing) = (wish.host.as_str(), request.signing.der());
+        let (provider_id, cert_pem) = match &cloudflare {
+            Some(cloudflare) if wish.signer == Signer::Cloudflare => {
+                let pem = request.signing.pem().map_err(Error::internal)?;
+                cloudflare.sign(&pem, host, wish.is_rsa).await?
+            }
+            Some(cloudflare) if wish.signer != Signer::OverHttp => {
+                let by = Records { cloudflare, zone: &wish.zone, control: self, deadline };
+                (String::new(), self.sign_by_acme(host, signing, &by, deadline).await?)
+            }
+            _ => (String::new(), self.sign_by_acme(host, signing, &Answered, deadline).await?),
         };
         let checked = pair(cert_pem.as_bytes(), request.key.as_bytes()).map(drop);
         let ends = checked.and_then(|()| {
@@ -129,7 +143,9 @@ impl Control {
         let not_after = match ends {
             Ok(ends) => ends,
             Err(e) => {
-                self.forget(&cloudflare, &wish, &provider_id).await;
+                if let Some(cloudflare) = &cloudflare {
+                    self.forget(cloudflare, &wish, &provider_id).await;
+                }
                 return Err(e);
             }
         };
@@ -161,25 +177,22 @@ impl Control {
         })
     }
 
-    async fn sign_by_acme(
-        self: &Arc<Self>,
-        cloudflare: &Cloudflare,
-        wish: &Wish,
-        signing: &[u8],
-        deadline: Deadline,
-    ) -> Result<String> {
+    async fn sign_by_acme(self: &Arc<Self>, host: &str, signing: &[u8], by: &impl Prove, deadline: Deadline) -> Result<String> {
+        let (at, account) = self.run(|control| control.acme_account()).await?;
+        let authority = Authority::meet(&at, &account, deadline, self.services(ServicesAt::is_test)).await?;
+        authority.sign(host, signing, by).await
+    }
+
+    /// Who the gateway is to the authority that speaks ACME, and where that
+    /// is.
+    pub(super) fn acme_account(&self) -> Result<(String, Account)> {
         let tls = self.config().tls.clone().unwrap_or_default();
         let acme = tls.acme.unwrap_or_default();
         let at = if acme.ca_server.trim().is_empty() { acme::USUAL } else { acme.ca_server.trim() }.to_owned();
         let email = if acme.email.trim().is_empty() { tls.email } else { acme.email };
-        let directory = at.clone();
-        let account = self.run(move |control| {
-            let held = control.trust()?.account(&directory, &|| control.closed(&acme::new_key()?))?;
-            Account::read(&control.opened(&held.key)?, &email)
-        });
-        let account = account.await?;
-        let authority = Authority::meet(&at, &account, deadline, self.services(ServicesAt::is_test)).await?;
-        authority.sign(&wish.host, signing, &Records { cloudflare, zone: &wish.zone, control: self, deadline }).await
+        let held = self.trust()?.account(&at, &|| self.closed(&acme::new_key()?))?;
+        let account = Account::read(&self.opened(&held.key)?, &email)?;
+        Ok((at, account))
     }
 
     /// Signs a zone's certificate and gives it to Cloudflare. It comes back
@@ -221,7 +234,7 @@ impl Control {
     /// Has who signed a certificate no longer stand for it.
     pub(super) async fn give_back(&self, held: &ManagedCertificate) -> Result<()> {
         let Some(signer) = Signer::named(&held.issuer) else { return Ok(()) };
-        if signer == Signer::LetsEncrypt {
+        if matches!(signer, Signer::LetsEncrypt | Signer::OverHttp) {
             return Ok(());
         }
         revoke(&self.cloudflare().ok_or_else(no_token)?, signer, &held.zone_id, &held.provider_id).await
@@ -231,8 +244,7 @@ impl Control {
     /// who finds the two not to fit keeps what it had.
     fn keep_managed(&self, held: &ManagedCertificate) -> Result<()> {
         let key = self.opened(&held.key_pem)?;
-        self.keep_if_new(MANAGED, &format!("{}.key", held.id), &key)?;
-        self.keep_if_new(MANAGED, &format!("{}.crt", held.id), &held.cert_pem)
+        self.keep_if_new(MANAGED, &[(&format!("{}.key", held.id), &key), (&format!("{}.crt", held.id), &held.cert_pem)])
     }
 
     /// Has a certificate signed for a host and adds it to the settings, or
@@ -298,14 +310,21 @@ impl Control {
         let due = self.run(move |control| control.trust()?.take_due(&names, seconds(), MOST_RENEWED)).await?;
         for held in due {
             let (id, host) = (held.id.clone(), held.hosts.clone());
+            if self.is_left_over(&held) {
+                self.run(move |control| control.trust()?.remove_managed(&id)).await?;
+                continue;
+            }
+            let is_new = held.cert_pem.is_empty();
             match self.renew_one(held).await {
+                Ok(()) if is_new => self.log(Level::Info, "a host has its certificate", &[("host", &host)]),
                 Ok(()) => self.log(Level::Info, "a certificate was renewed", &[("host", &host)]),
                 Err(e) => {
-                    self.log(
-                        Level::Warn,
-                        "a certificate could not be renewed; the one there is serves until it ends",
-                        &[("host", &host), ("err", &e.message)],
-                    );
+                    let why = if is_new {
+                        "a host could not be given a certificate; it is tried again in an hour"
+                    } else {
+                        "a certificate could not be renewed; the one there is serves until it ends"
+                    };
+                    self.log(Level::Warn, why, &[("host", &host), ("err", &e.message)]);
                     self.run(move |control| control.trust()?.blame_managed(&id, &e.message)).await?;
                 }
             }
@@ -348,8 +367,9 @@ impl Control {
     pub(super) fn keep_all_managed(&self, trust: &Trust) -> Result<()> {
         for page in 0.. {
             let (found, total) = trust.all_managed(page, MOST_LISTED)?;
-            let served =
-                |held: &&ManagedCertificate| Signer::named(&held.issuer).is_some_and(|signer| signer != Signer::OriginPull);
+            let served = |held: &&ManagedCertificate| {
+                !held.cert_pem.is_empty() && Signer::named(&held.issuer).is_some_and(|signer| signer != Signer::OriginPull)
+            };
             found.iter().filter(served).try_for_each(|held| self.keep_managed(held))?;
             if i64::from(page + 1) * i64::from(MOST_LISTED) >= total {
                 break;
@@ -369,6 +389,6 @@ async fn revoke(cloudflare: &Cloudflare, signer: Signer, zone: &str, id: &str) -
         Signer::Cloudflare => cloudflare.revoke(id).await,
         Signer::OriginPull => cloudflare.take_back(zone, id).await,
         // It is never revoked for having been replaced.
-        Signer::LetsEncrypt => Ok(()),
+        Signer::LetsEncrypt | Signer::OverHttp => Ok(()),
     }
 }

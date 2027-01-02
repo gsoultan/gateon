@@ -80,6 +80,10 @@ pub struct Control {
     pub(super) ledgers: super::ledgers::Ledgers,
     /// What it learned from requests.
     pub(super) lessons: super::lessons::Lessons,
+    /// What shows its hosts to be ours.
+    pub(super) mark: super::on_demand::Mark,
+    /// How often a certificate or a key was written.
+    pub(super) written: std::sync::atomic::AtomicU64,
     /// Who is turned away by a block.
     pub(super) barred: super::barred::Barred,
     /// How the clients have behaved.
@@ -149,6 +153,8 @@ impl Control {
             found: super::threats::Found::default(),
             ledgers: <_>::default(),
             lessons: <_>::default(),
+            mark: <_>::default(),
+            written: <_>::default(),
             barred: <_>::default(),
             conduct: <_>::default(),
             walls: <_>::default(),

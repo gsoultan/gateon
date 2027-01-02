@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
@@ -50,6 +50,8 @@ pub(super) struct Told {
     pub days: Option<i64>,
     /// Whether what Cloudflare signs arrives as nothing that can be read.
     pub is_garbled: bool,
+    /// Where the hosts are that it looks at.
+    pub visits: Option<SocketAddr>,
     made: usize,
     nonce: usize,
     /// The ACME account's key.
@@ -189,10 +191,21 @@ impl Told {
     }
 
     /// Whether the record that was asked for is there.
-    fn is_proven(&self) -> bool {
-        let Some((x, y)) = self.key.split_once('.') else { return false };
+    fn mark(&self) -> String {
+        let (x, y) = self.key.split_once('.').unwrap_or_default();
         let mark = digest(&SHA256, format!(r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#).as_bytes());
-        let proof = digest(&SHA256, format!("t0ken.{}", BASE64URL_NOPAD.encode(mark.as_ref())).as_bytes());
+        BASE64URL_NOPAD.encode(mark.as_ref())
+    }
+
+    /// Whether the host itself says it.
+    fn is_answered(&self) -> bool {
+        let Some(at) = self.visits else { return false };
+        let said = visit(at, &self.order.0, "/.well-known/acme-challenge/v1sit").unwrap_or_default();
+        said.starts_with("HTTP/1.1 200") && said.ends_with(&format!("\r\n\r\nv1sit.{}", self.mark()))
+    }
+
+    fn is_proven(&self) -> bool {
+        let proof = digest(&SHA256, format!("t0ken.{}", self.mark()).as_bytes());
         let wanted =
             ("TXT".to_owned(), format!("_acme-challenge.{}", self.order.0), BASE64URL_NOPAD.encode(proof.as_ref()), false);
         self.records.values().any(|record| *record == wanted)
@@ -238,14 +251,15 @@ impl Told {
             "/acme/proof" => (
                 200,
                 format!(
-                    r#"{{"status":"{}","identifier":{{"type":"dns","value":"{}"}},"challenges":[{{"type":"http-01","url":"x","token":"x"}},{{"type":"dns-01","url":"{}","token":"t0ken"}}]}}"#,
+                    r#"{{"status":"{}","identifier":{{"type":"dns","value":"{}"}},"challenges":[{{"type":"http-01","url":"{}","token":"v1sit"}},{{"type":"dns-01","url":"{}","token":"t0ken"}}]}}"#,
                     status(self.order.1, "valid"),
                     self.other_host.as_ref().unwrap_or(&self.order.0),
+                    of("check-http"),
                     of("check"),
                 ),
             ),
-            "/acme/check" => {
-                self.order.1 = self.is_proven();
+            "/acme/check" | "/acme/check-http" => {
+                self.order.1 = if path == "/acme/check" { self.is_proven() } else { self.is_answered() };
                 if self.order.1 { (200, "{}".into()) } else { (403, r#"{"detail":"no such record"}"#.into()) }
             }
             "/acme/finish" if self.order.1 => {
@@ -258,6 +272,15 @@ impl Told {
             _ => (404, r#"{"detail":"no such thing"}"#.into()),
         }
     }
+}
+
+/// What `host` at this address says at `path`.
+pub(super) fn visit(at: SocketAddr, host: &str, path: &str) -> Result<String> {
+    let mut stream = TcpStream::connect(at)?;
+    stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes())?;
+    let mut said = String::new();
+    stream.read_to_string(&mut said)?;
+    Ok(said)
 }
 
 /// A whole request: its first line, and its body.

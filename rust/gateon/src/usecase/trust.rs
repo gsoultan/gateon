@@ -4,6 +4,8 @@
 //! Mutual TLS to services: the gateway and the instances of a service show
 //! each other certificates that the gateway's own authority signed.
 
+use std::sync::atomic::Ordering;
+
 use beerus::{Code, Error, Result};
 use gateon_proto::v1;
 
@@ -151,10 +153,22 @@ impl Control {
         trust.found(listed(seal, &new, &[], now)?)
     }
 
-    pub(super) fn keep_if_new(&self, dir: &str, name: &str, content: &str) -> Result<()> {
+    /// Writes what is not there yet, and then has it read: what belongs
+    /// together is given together.
+    pub(super) fn keep_if_new(&self, dir: &str, all: &[(&str, &str)]) -> Result<()> {
         let files = Files::of(self.env());
-        let is_there = files.read(name, &format!("{dir}/{name}")).is_ok_and(|held| held == content.as_bytes());
-        if is_there { Ok(()) } else { files.keep(dir, name, content.as_bytes()).map(drop) }
+        let mut is_any_new = false;
+        for (name, content) in all {
+            if !files.read(name, &format!("{dir}/{name}")).is_ok_and(|held| held == content.as_bytes()) {
+                files.keep(dir, name, content.as_bytes())?;
+                is_any_new = true;
+            }
+        }
+        if is_any_new {
+            self.written.fetch_add(1, Ordering::Release);
+            self.objects.touch();
+        }
+        Ok(())
     }
 
     /// The authority that signs for zones.
@@ -180,15 +194,14 @@ impl Control {
             trust.found(ServiceCa { id: ZONES.into(), cert_pem, key_pem: seal.close(&key)?, ..ServiceCa::default() })?
         };
         authority(&seal, &held)?;
-        self.keep_if_new(TRUST, ZONES_FILE, &held.cert_pem)?;
+        self.keep_if_new(TRUST, &[(ZONES_FILE, &held.cert_pem)])?;
         Ok(format!("{TRUST}/{ZONES_FILE}"))
     }
 
     /// Writes the authority's certificate and list where connections read
     /// them.
     fn keep_trust(&self, held: &ServiceCa) -> Result<()> {
-        self.keep_if_new(TRUST, "ca.crt", &held.cert_pem)?;
-        self.keep_if_new(TRUST, "ca.crl", &held.crl_pem)
+        self.keep_if_new(TRUST, &[("ca.crt", &held.cert_pem), ("ca.crl", &held.crl_pem)])
     }
 
     /// Renews the gateway's own certificate when it is time, and writes it
@@ -209,8 +222,7 @@ impl Control {
             })
         })?;
         let key = seal.open(&held.key_pem)?;
-        self.keep_if_new(MANAGED, &format!("{GATEWAY}.key"), &key)?;
-        self.keep_if_new(MANAGED, &format!("{GATEWAY}.crt"), &held.cert_pem)
+        self.keep_if_new(MANAGED, &[(&format!("{GATEWAY}.key"), &key), (&format!("{GATEWAY}.crt"), &held.cert_pem)])
     }
 
     /// Turns showing the gateway's certificate to a service on or off.
@@ -372,7 +384,7 @@ impl Control {
     pub fn tend_trust(&self) -> Result<()> {
         let trust = self.trust()?;
         if let Some(held) = trust.authority_for(ZONES)? {
-            self.keep_if_new(TRUST, ZONES_FILE, &held.cert_pem)?;
+            self.keep_if_new(TRUST, &[(ZONES_FILE, &held.cert_pem)])?;
         }
         self.keep_all_managed(&trust)?;
         if trust.authority()?.is_none() {

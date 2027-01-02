@@ -135,6 +135,7 @@ fn renew(control: &Arc<Control>, log: Logger) -> Job {
             return Ok(());
         }
         control.run(Control::tend_trust).await?;
+        control.run(Control::tend_hosts).await?;
         control.renew_managed().await
     };
     Job::new("service-trust", RENEWAL, work).logger(log)

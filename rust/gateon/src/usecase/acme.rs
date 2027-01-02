@@ -3,7 +3,8 @@
 
 //! Having a certificate signed by an authority that speaks ACME (RFC 8555),
 //! such as Let's Encrypt. That a host is ours is shown by a record of its
-//! zone (DNS-01): no port has to be open for it.
+//! zone (DNS-01), for which no port has to be open, or by an answer of the
+//! host itself (HTTP-01), for which nobody has to be asked.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -70,10 +71,17 @@ fn failed(why: impl std::fmt::Display) -> Error {
     Error::new(Code::UNAVAILABLE, format!("the certificate authority {why}"))
 }
 
+/// What a record says that stands for `proof`.
+pub(super) fn recorded(proof: &str) -> String {
+    base64(digest(&SHA256, proof.as_bytes()))
+}
+
 /// Shows that a host is ours.
 pub(super) trait Prove {
-    /// Makes the record `name` say `text`, and answers with what undoes it.
-    async fn show(&self, name: &str, text: &str) -> Result<String>;
+    /// What the authority calls showing it like this.
+    const KIND: &str;
+    /// Has `host` answer with `proof`, and says what undoes it.
+    async fn show(&self, host: &str, proof: &str) -> Result<String>;
     /// Undoes it, whatever came of it.
     async fn hide(&self, shown: String);
 }
@@ -109,10 +117,9 @@ impl Account {
         format!(r#"{{"crv":"P-256","kty":"EC","x":"{}","y":"{}"}}"#, base64(x), base64(y))
     }
 
-    /// What a record has to say that answers to `token`.
-    fn proof(&self, token: &str) -> String {
-        let mark = base64(digest(&SHA256, self.public().as_bytes()));
-        base64(digest(&SHA256, format!("{token}.{mark}").as_bytes()))
+    /// What it is known by, in an answer to a token.
+    pub(super) fn mark(&self) -> String {
+        base64(digest(&SHA256, self.public().as_bytes()))
     }
 
     fn sign(&self, header: &str, content: &[u8]) -> Result<Vec<u8>> {
@@ -246,7 +253,7 @@ impl<'a> Authority<'a> {
     }
 
     /// Shows that the host of the authorization at `url` is ours.
-    async fn authorize(&self, url: &str, host: &str, by: &impl Prove) -> Result<()> {
+    async fn authorize<P: Prove>(&self, url: &str, host: &str, by: &P) -> Result<()> {
         let found = self.read(url).await?;
         if text(&found, "status") == "valid" {
             return Ok(());
@@ -258,9 +265,9 @@ impl<'a> Authority<'a> {
             return Err(failed(format!("wants to be shown {named:?}, which it was not asked about")));
         }
         let all = found.get("challenges").and_then(Value::as_array).unwrap_or_default();
-        let challenge = all.iter().find(|c| text(c, "type") == "dns-01");
-        let challenge = challenge.ok_or_else(|| failed("does not accept a DNS record as proof"))?;
-        let shown = by.show(&format!("_acme-challenge.{host}"), &self.account.proof(text(challenge, "token"))).await?;
+        let challenge = all.iter().find(|c| text(c, "type") == P::KIND);
+        let challenge = challenge.ok_or_else(|| failed(format!("does not accept a proof of the kind {}", P::KIND)))?;
+        let shown = by.show(host, &format!("{}.{}", text(challenge, "token"), self.account.mark())).await?;
         let judged = async {
             self.post(text(challenge, "url"), b"{}").await?;
             let judged = self.settled(url, &["pending", "processing"]).await?;

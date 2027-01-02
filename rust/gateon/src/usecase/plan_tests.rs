@@ -73,3 +73,20 @@ fn a_stream_goes_where_only_addresses_are_judged() -> Result<()> {
     assert!(admits("10.1.2.3") && admits("::ffff:10.1.2.3") && !admits("10.9.0.1") && !admits("192.0.2.1"));
     Ok(())
 }
+
+#[test]
+fn a_new_certificate_is_shown_to_the_backends_too() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let control = started(&dir)?;
+    control.save_object(service("app", "https://app.example:443"), true)?;
+    let settings = || control.plan().pool("app").map(|pool| pool.settings);
+    let before = settings();
+    control.save_object(service("other", "http://other.example:80"), true)?;
+    assert_eq!(settings(), before, "another service is none of its business");
+    control.keep_if_new("certs/managed", &[("a.key", "one"), ("a.crt", "two")])?;
+    let after = settings();
+    assert!(before.is_some() && after != before, "connections are made anew");
+    control.keep_if_new("certs/managed", &[("a.key", "one"), ("a.crt", "two")])?;
+    assert_eq!(settings(), after, "nothing has changed");
+    Ok(())
+}

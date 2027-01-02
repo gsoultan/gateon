@@ -21,19 +21,22 @@ pub enum Signer {
     Cloudflare,
     /// Let's Encrypt, shown a record of the zone.
     LetsEncrypt,
+    /// Let's Encrypt, shown an answer of the host itself.
+    OverHttp,
     /// This gateway, for Cloudflare to show.
     OriginPull,
 }
 
 impl Signer {
     /// All of them.
-    pub const ALL: [Self; 3] = [Self::Cloudflare, Self::LetsEncrypt, Self::OriginPull];
+    pub const ALL: [Self; 4] = [Self::Cloudflare, Self::LetsEncrypt, Self::OverHttp, Self::OriginPull];
 
     /// Its name, where it is stored.
     pub fn name(self) -> &'static str {
         match self {
             Self::Cloudflare => "cloudflare_origin_ca",
             Self::LetsEncrypt => "acme_dns01",
+            Self::OverHttp => "acme_http01",
             Self::OriginPull => "gateon_origin_pull",
         }
     }
@@ -44,7 +47,7 @@ impl Signer {
     }
 
     /// Who signs for a route that has its certificate from here; none when
-    /// it is not had before a visitor comes.
+    /// it is had after the route was saved.
     pub fn of(source: Source) -> Option<Self> {
         match source {
             Source::CloudflareOriginCa => Some(Self::Cloudflare),

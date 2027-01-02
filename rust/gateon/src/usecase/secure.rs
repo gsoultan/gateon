@@ -4,7 +4,7 @@
 //! What is presented over TLS, and what is asked of a client: by the name it
 //! asks for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -22,8 +22,10 @@ use rustls::{DigitallySignedStruct, DistinguishedName, RootCertStore, ServerConf
 use super::control::Control;
 use super::files::Files;
 use super::plan::Way;
+use super::trust::MANAGED;
 use crate::domain::certificate;
 use crate::domain::fail::invalid;
+use crate::domain::on_demand;
 use crate::domain::rule::is_host;
 
 /// What is spoken over TLS when nobody says.
@@ -63,6 +65,8 @@ struct Presented {
 pub struct Secured {
     hosts: Vec<Presented>,
     usual: Several,
+    /// The hosts that should have a certificate and have none yet.
+    pub lacking: Vec<String>,
 }
 
 /// The conditions of a handshake.
@@ -80,7 +84,7 @@ impl Secured {
     pub fn read(
         ways: &[(&v1::Route, Arc<Way>)],
         options: &BTreeMap<String, Arc<v1::TLSOption>>,
-        settings: &TlsConfig,
+        (settings, wanted): (&TlsConfig, &BTreeSet<String>),
         files: &Files<'_>,
         troubles: &mut Vec<String>,
     ) -> Self {
@@ -103,9 +107,34 @@ impl Secured {
                 hosts.push(Presented { host: host.to_owned(), certificates, option });
             }
         }
+        let mut this = Self { hosts, usual: Several(pairs.into_values().collect()), lacking: Vec::new() };
+        for host in wanted {
+            let id = on_demand::id(host);
+            let file = |end: &str| format!("{MANAGED}/{id}.{end}");
+            let one = v1::Certificate { cert_file: file("crt"), key_file: file("key"), ..v1::Certificate::default() };
+            match load(&one, files) {
+                Ok(pair) => this.present(host, &Several(vec![Arc::new(pair)])),
+                Err(_) => this.lacking.push(host.clone()),
+            }
+        }
         // A name of its own goes before every name of a domain.
-        hosts.sort_by_key(|one| one.host.starts_with('*'));
-        Self { hosts, usual: Several(pairs.into_values().collect()) }
+        this.hosts.sort_by_key(|one| one.host.starts_with('*'));
+        this
+    }
+
+    /// Has `host` present these, on the terms that it has already.
+    fn present(&mut self, host: &str, certificates: &Several) {
+        let mut is_there = false;
+        for one in self.hosts.iter_mut().filter(|one| one.host.eq_ignore_ascii_case(host)) {
+            is_there = true;
+            if one.certificates.0.is_empty() {
+                one.certificates = certificates.clone();
+            }
+        }
+        if !is_there {
+            let option = self.of(Some(host)).and_then(|one| one.option.clone());
+            self.hosts.push(Presented { host: host.to_owned(), certificates: certificates.clone(), option });
+        }
     }
 
     fn of(&self, name: Option<&str>) -> Option<&Presented> {

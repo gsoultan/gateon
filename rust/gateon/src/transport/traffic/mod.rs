@@ -52,6 +52,8 @@ mod fix_tests;
 #[cfg(test)]
 mod guard_tests;
 mod guards;
+#[cfg(test)]
+mod host_tests;
 mod keep;
 #[cfg(test)]
 mod ledger_tests;
@@ -328,7 +330,7 @@ impl<S: Service> Entrance<S> {
     }
 
     fn is_ours(&self, req: &Request<'_>) -> bool {
-        if self.onward(req).is_some() {
+        if self.onward(req).is_some() || self.proof(req).is_some() {
             return false;
         }
         let Ok(path) = Path::read(req.path()) else { return false };
@@ -354,6 +356,18 @@ impl<S: Service> Entrance<S> {
         })
     }
 
+    /// What a certificate authority is answered that looks whether a host is
+    /// ours.
+    fn proof(&self, req: &Request<'_>) -> Option<String> {
+        let is_read = matches!(req.method(), Method::Get | Method::Head);
+        let control = &self.traffic.control;
+        req.path()
+            .starts_with("/.")
+            .then(|| control.proof(&self.traffic.plan(), &host_of(req), req.path()))
+            .flatten()
+            .filter(|_| is_read)
+    }
+
     /// The port a request is sent on to, for it came without TLS and the
     /// settings want it with that. One that had it up to a proxy in front is
     /// where it should be: it would come back the same way forever.
@@ -374,6 +388,11 @@ impl<S: Service> Entrance<S> {
         let (began, status) = (Instant::now(), Cell::new(0));
         let id = Id::of(req, || self.traffic.name());
         let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, &status, after);
+        // Before anything else: an authority looks from where it likes, and
+        // without TLS.
+        if let Some(proof) = self.proof(req) {
+            return outlet(Vec::new()).say(Said::text(StatusCode::OK, proof)).await;
+        }
         if let Some(why) = self.fence(req) {
             let client = caller::address(req, &self.traffic.control);
             self.traffic.witness(self.traffic.fenced(why, client), req, self.door.is_tls, (client, ""));

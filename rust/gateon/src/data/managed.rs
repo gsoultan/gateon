@@ -118,6 +118,14 @@ impl Trust {
         })
     }
 
+    /// Makes one due, as if its time had come.
+    #[cfg(test)]
+    pub(crate) fn make_due(&self, id: &str) -> Result<()> {
+        let this = ManagedCertificate::query().filter(ManagedCertificate::ID.eq(id));
+        let now = vec![ManagedCertificate::RENEW_AFTER.set(0), ManagedCertificate::LAST_ATTEMPT_AT.set(0)];
+        on!(&self.0, db => this.update(db, now)).map(drop).map_err(failed)
+    }
+
     /// Removes one; one that is not there is removed already.
     ///
     /// # Errors

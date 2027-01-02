@@ -42,6 +42,7 @@ mod manage;
 mod managed;
 mod measure;
 mod objects;
+mod on_demand;
 mod places;
 mod plan;
 mod posture;
@@ -110,6 +111,8 @@ mod diagnose_tests;
 pub mod first_run_tests;
 #[cfg(test)]
 mod forward_tests;
+#[cfg(test)]
+pub(crate) mod host_fake;
 #[cfg(test)]
 pub(crate) mod object_tests;
 #[cfg(test)]

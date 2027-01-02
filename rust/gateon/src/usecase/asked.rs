@@ -100,7 +100,7 @@ impl Asked {
         let rest = url.text.split_once("://").map_or("", |(_, rest)| rest);
         let path = rest.find(['/', '?']).and_then(|at| rest.get(at..)).unwrap_or("/");
         let path = if path.starts_with('/') { path.to_owned() } else { format!("/{path}") };
-        Ok(Self { pool: Pool::read(&service.into(), None, files, 0)?, path })
+        Ok(Self { pool: Pool::read(&service.into(), (None, false), files, 0)?, path })
     }
 
     /// Asks. Asking twice is asking once, so a connection that turns out to
