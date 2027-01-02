@@ -60,6 +60,7 @@ pub fn run() -> Result<()> {
                 .server(locate(&control, log.clone()))
                 .server(guard(&control, log.clone()))
                 .server(list(&control, log.clone()))
+                .server(ask(&control, log.clone()))
                 .server(shift(&control, log.clone()))
                 .server(bar(&control, log.clone()))
                 .server(count(&control, log.clone()))
@@ -209,6 +210,19 @@ fn list(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("ip-feeds", LISTED, work).logger(log)
+}
+
+/// How often others are asked about a client at the most.
+const ASKED: Duration = Duration::from_secs(1);
+
+/// Asks the IP reputation providers about clients that attacked.
+fn ask(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| {
+        control.ask_around().await;
+        Ok(())
+    };
+    Job::new("ip-opinions", ASKED, work).logger(log)
 }
 
 /// How soon what somebody asks of `ClamAV` is begun.

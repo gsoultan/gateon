@@ -102,6 +102,8 @@ pub struct Control {
     pub(super) crawlers: super::crawlers::Crawlers,
     /// Who is on the lists of malicious addresses.
     pub(super) feeds: super::feeds::Feeds,
+    /// Of whom others are asked.
+    pub(super) opinions: super::opinions::Opinions,
     /// Whether a large file is being received: one at a time, or they could
     /// fill the disk.
     pub receiving: AtomicBool,
@@ -174,6 +176,7 @@ impl Control {
             walls: <_>::default(),
             crawlers: super::crawlers::Crawlers::default(),
             feeds: super::feeds::Feeds::default(),
+            opinions: super::opinions::Opinions::default(),
             receiving: AtomicBool::new(false),
         };
         control.begin()?;

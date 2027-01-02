@@ -51,6 +51,9 @@ pub(super) struct ServicesAt {
     pub cloudflare: String,
     /// Who says whether somebody is a person.
     pub turnstile: String,
+    /// Who is asked about addresses, when it is none of those whom the
+    /// operator chose.
+    pub opinions: Option<String>,
     /// Who is asked for names, when it is not the usual.
     pub resolver: Option<SocketAddr>,
     /// How long a change there takes at most to be seen.
@@ -59,7 +62,13 @@ pub(super) struct ServicesAt {
 
 impl Default for ServicesAt {
     fn default() -> Self {
-        Self { cloudflare: API.into(), turnstile: TURNSTILE.into(), resolver: None, patience: Duration::from_secs(60) }
+        Self {
+            cloudflare: API.into(),
+            turnstile: TURNSTILE.into(),
+            opinions: None,
+            resolver: None,
+            patience: Duration::from_secs(60),
+        }
     }
 }
 

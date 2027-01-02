@@ -35,6 +35,11 @@ impl Control {
     pub(crate) fn set_turnstile(&self, url: &str) {
         url.clone_into(&mut self.services_at.lock().unwrap_or_else(PoisonError::into_inner).turnstile);
     }
+
+    /// Has somebody else say who does harm.
+    pub(crate) fn set_opinions(&self, url: &str) {
+        self.services_at.lock().unwrap_or_else(PoisonError::into_inner).opinions = Some(url.to_owned());
+    }
 }
 
 pub(crate) fn route(id: &str, service: &str, middlewares: &[&str]) -> v1::Route {

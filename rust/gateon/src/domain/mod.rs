@@ -44,6 +44,7 @@ pub mod password;
 pub mod path;
 pub mod plugin;
 // The data plane works from what is read here.
+pub mod opinion;
 #[expect(dead_code, reason = "the data plane comes next")]
 pub mod policy;
 pub mod posture;

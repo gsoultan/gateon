@@ -45,9 +45,9 @@ fn set(control: &Control, urls: &[String], threshold: f64) -> Result<()> {
     control.save_settings(v1::GlobalConfig { security_advanced: advanced, ..v1::GlobalConfig::default() }, true, note)
 }
 
-/// Has something found of it that was let through.
-fn before(control: &Control) {
-    let (client, finding) = (Some([11, 0, 0, 7].into()), Finding { outcome: Outcome::Detected, ..Finding::default() });
+/// Has something found of a client that was let through.
+pub(super) fn before(control: &Control, client: [u8; 4], score: f64) {
+    let (client, finding) = (Some(client.into()), Finding { outcome: Outcome::Detected, score, ..Finding::default() });
     let text = String::new;
     control.witness(finding, (client, "r"), |finding| Sighting {
         finding,
@@ -110,7 +110,7 @@ fn who_is_on_a_list_is_turned_away() -> Result<()> {
         assert!(numbers.contains("\ngateon_ip_feed_entries 2\n"), "{numbers}");
         assert!(numbers.contains("\ngateon_ip_feed_entries_refused_total{reason=\"too_wide\"} 1\n"), "{numbers}");
         // What it did before is known to have come from somebody who is out.
-        before(control);
+        before(control, [11, 0, 0, 7], 0.0);
         control.tend_threats()?;
         let found = control.findings(&v1::ListSecurityThreatsRequest::default())?.threats;
         assert!(found.len() == 2 && found.iter().all(|one| one.mitigated), "{found:?}");

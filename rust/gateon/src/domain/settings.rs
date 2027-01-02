@@ -11,6 +11,7 @@ use gateon_proto::v1::{AIConfig, GeoIPConfig, GlobalConfig, UpdateConfig, Wardeo
 
 use super::cron::Cron;
 use super::fail::invalid;
+use super::opinion::is_askable;
 use super::release::clock;
 use super::{boundary, target};
 
@@ -86,6 +87,9 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
     for feed in feeds(proposed).iter().filter(|f| !known.contains(f)) {
         is_feed(feed)?;
     }
+    let asked = |c: &GlobalConfig| advanced(c).ip_reputation.map(|r| r.integrations).unwrap_or_default();
+    let known = asked(stored);
+    asked(proposed).iter().filter(|one| !known.contains(one)).try_for_each(is_askable)?;
     agents(stored, proposed)
 }
 

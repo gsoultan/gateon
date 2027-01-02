@@ -268,6 +268,7 @@ impl Control {
         if self.is_new() {
             return;
         }
+        self.wonder(&finding, who.0);
         let like = Like {
             kind: finding.kind.clone(),
             rules: finding.rules.clone(),

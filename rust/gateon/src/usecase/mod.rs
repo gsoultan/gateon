@@ -46,6 +46,7 @@ mod marks;
 mod measure;
 mod objects;
 mod on_demand;
+mod opinions;
 mod places;
 mod plan;
 mod posture;

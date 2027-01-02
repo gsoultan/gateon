@@ -65,7 +65,7 @@ pub struct FeedNumbers {
     pub left: [(&'static str, u64); 3],
 }
 
-fn settings(config: &GlobalConfig) -> Option<&IPReputationConfig> {
+pub(super) fn settings(config: &GlobalConfig) -> Option<&IPReputationConfig> {
     config.security_advanced.as_ref()?.ip_reputation.as_ref().filter(|of| of.enabled)
 }
 

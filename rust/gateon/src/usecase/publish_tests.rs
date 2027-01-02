@@ -46,7 +46,7 @@ fn gateway_with(dir: &scratch::Dir, has_key: bool, patience: Duration) -> Result
     let (control, fake) = (Control::open(env)?, Fake::new()?);
     let resolver = Some(name_server(&["ada.ns.cloudflare.com"], "not what is asked")?);
     *control.services_at.lock().unwrap_or_else(PoisonError::into_inner) =
-        ServicesAt { cloudflare: fake.url.clone(), resolver, patience: Duration::from_millis(60), turnstile: String::new() };
+        ServicesAt { cloudflare: fake.url.clone(), resolver, patience: Duration::from_millis(60), ..ServicesAt::default() };
     control.edit_settings(true, note(), |config| {
         config.cloudflare.get_or_insert_default().api_token = TOKEN.into();
         config.tls.get_or_insert_default().acme.get_or_insert_default().ca_server = format!("{}/acme/directory", fake.url);

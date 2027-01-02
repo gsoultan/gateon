@@ -71,6 +71,8 @@ mod keep;
 mod ledger_tests;
 mod login;
 mod notes;
+#[cfg(test)]
+mod opinion_tests;
 mod outlet;
 #[cfg(test)]
 mod plugin_tests;
