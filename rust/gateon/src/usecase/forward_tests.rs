@@ -10,8 +10,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use beerus::{Error, Logger, Result};
-use gateon_proto::v1::{HealthCheckType, Service as Settings, TlsClientConfig};
-use kinetio::net::TcpListener;
+use gateon_proto::v1::{HealthCheckType, ProxyProtocolVersion, Service as Settings, TlsClientConfig};
+use kinetio::net::{TcpListener, TcpStream};
 use kinetio_http::stream::{BodyReader, ResponseWriter};
 use kinetio_http::tls::ServerConfig;
 use kinetio_http::{Config, CoreServer, HeaderList, Request, Response, Service, Shutdown, StatusCode};
@@ -23,12 +23,15 @@ use super::health::Health;
 use super::incoming::Incoming;
 use super::object_tests::{route, service, started};
 use super::plan::Pool;
-use crate::data::upstream::Limits;
+use super::relay::relay;
+use crate::data::upstream::{Limits, Upstream};
 use crate::domain::balance::Backend;
 use crate::domain::fields::Fields;
+use crate::domain::hail::Version;
 use crate::scratch;
 
-const LIMITS: Limits = Limits { most: 8, idle: Duration::from_secs(60), may_be_link_local: false };
+const LIMITS: Limits =
+    Limits { most: 8, idle: Duration::from_secs(60), at_once: None, patience: Duration::ZERO, may_be_link_local: false };
 
 /// A backend whose health service gives this status.
 struct Origin(Rc<Cell<u8>>);
@@ -143,6 +146,7 @@ async fn ask(
         is_upgrade: false,
         head: &Ask(path),
         answering: Duration::from_millis(500),
+        client: None,
         listener: None,
     };
     let mut got = Got::default();
@@ -196,6 +200,64 @@ fn a_call_goes_both_ways_and_says_how_it_went() -> Result<()> {
         assert!(matches!(done, Err(Trouble::Lost(_))), "{} {done:?}", got.body.len());
         assert!(matches!(ask(&forwarder, &pool, "/silent", b"").await.1, Err(Trouble::Silent)));
         served.abort();
+        Ok(())
+    })
+}
+
+/// What a backend hears until a head or a greeting is over.
+async fn hear(listener: TcpListener) -> Result<Vec<u8>> {
+    let (stream, _) = listener.accept().await?;
+    let mut all = Vec::new();
+    while !all.ends_with(b"\r\n\r\n") && !all.ends_with(b"hello\n") {
+        let (read, piece) = stream.read(Vec::with_capacity(1024)).await;
+        if read? == 0 {
+            break;
+        }
+        all.extend_from_slice(&piece);
+    }
+    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+    Ok(all)
+}
+
+#[test]
+fn the_gateways_own_question_is_nobodys_and_a_relay_names_its_client() -> Result<()> {
+    kinetio::block_on(async {
+        for (version, is_service, line) in [
+            (None, false, "GET / HTTP/1.1\r\n"),
+            (Some(ProxyProtocolVersion::V1), false, "PROXY UNKNOWN\r\nGET / "),
+            (None, true, "PROXY UNKNOWN\r\nGET / "),
+            (Some(ProxyProtocolVersion::V2), true, "\r\n\r\n\0\r\nQUIT\n\x20\0\0\0GET / "),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0")?;
+            let mut settings = service("s", &format!("http://{}", listener.local_addr()?));
+            settings.l4_proxy_protocol = is_service;
+            settings.health_check_path = "/".into();
+            for target in &mut settings.weighted_targets {
+                target.proxy_protocol_enabled = version.is_some();
+                target.proxy_protocol_version = version.unwrap_or_default();
+            }
+            let pool = pool(settings, |_| Ok(()))?;
+            let backend = pool.backends.first().ok_or_else(|| Error::internal_msg("no backend"))?;
+            let health = Health::new(LIMITS, quiet());
+            let (heard, tried) = kinetio::future::join(hear(listener), health.attempt(&pool, backend)).await;
+            tried?;
+            assert!(heard?.starts_with(line.as_bytes()), "{version:?} {is_service}");
+        }
+        let (listener, door) = (TcpListener::bind("127.0.0.1:0")?, TcpListener::bind("127.0.0.1:0")?);
+        let mut settings = service("s", &format!("tcp://{}", listener.local_addr()?));
+        (settings.backend_type, settings.l4_proxy_protocol) = ("tcp".into(), true);
+        for target in &mut settings.weighted_targets {
+            (target.proxy_protocol_enabled, target.proxy_protocol_version) = (true, ProxyProtocolVersion::V2);
+        }
+        let pool = pool(settings, |_| Ok(()))?;
+        let client = TcpStream::connect(door.local_addr()?).await?;
+        let (here, _) = door.accept().await?;
+        client.write_all(b"hello\n".to_vec()).await.0?;
+        let upstream = Upstream::new(LIMITS, quiet());
+        let wait = Some(Duration::from_secs(5));
+        let (heard, _) = kinetio::future::join(hear(listener), relay(&upstream, &pool, &here, wait)).await;
+        let ends = (client.local_addr()?, door.local_addr()?);
+        assert_eq!(heard?, [Version::Two.header(Some(ends)), b"hello\n".to_vec()].concat());
         Ok(())
     })
 }

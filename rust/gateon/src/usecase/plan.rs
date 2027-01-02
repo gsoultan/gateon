@@ -28,6 +28,7 @@ use crate::data::{WafException, WafRule};
 use crate::domain::balance::{Backend, Balance};
 use crate::domain::fail::invalid;
 use crate::domain::geofence::Countries;
+use crate::domain::hail::Version;
 use crate::domain::policy::{self, Work};
 use crate::domain::rule::{Asked, Rule};
 use crate::domain::tally::Tally;
@@ -45,6 +46,12 @@ type Stamp = (Option<SystemTime>, u64, u64);
 /// A setting that says nothing when it is zero.
 fn wait(value: i32) -> Option<u64> {
     u64::try_from(value).ok().filter(|value| *value > 0)
+}
+
+/// How a target is told who the client is. Over HTTP/2 a connection is shared
+/// by clients, so there is nobody to name.
+fn hail(of: &v1::Target, target: &Target) -> Option<Version> {
+    Version::of(of).filter(|_| !matches!(target.scheme, Scheme::H2 | Scheme::H2c))
 }
 
 /// A service, ready to take requests.
@@ -79,6 +86,11 @@ impl Pool {
         self.balance.choose(&self.backends)
     }
 
+    /// How a backend is told who the client is where no HTTP is spoken.
+    pub fn hail(&self, backend: &Backend) -> Option<Version> {
+        backend.hail.or(self.has_proxy_header.then_some(Version::One))
+    }
+
     /// Reads one. Unless the files `are_same` as `before`, what it speaks
     /// TLS with is read again.
     pub(super) fn read(
@@ -92,10 +104,14 @@ impl Pool {
         let policy = policy.ok_or_else(|| invalid("there is no such load balancer policy"))?;
         let mut backends = Vec::with_capacity(from.weighted_targets.len());
         for of in &from.weighted_targets {
-            let known = before.and_then(|b| b.backends.iter().find(|b| b.url == of.url));
+            let known = before.and_then(|b| b.backends.iter().find(|b| b.url == of.url && b.hail == hail(of, &b.target)));
             backends.push(match known {
                 Some(known) => known.clone(),
-                None => Arc::new(Backend::new(&of.url, Target::parse(&of.url, usual)?)),
+                None => {
+                    let target = Target::parse(&of.url, usual)?;
+                    let hail = hail(of, &target);
+                    Arc::new(Backend::new(&of.url, target, hail))
+                }
             });
         }
         let weights: Vec<u32> = from.weighted_targets.iter().map(|t| u32::try_from(t.weight).unwrap_or(0)).collect();
@@ -313,6 +329,13 @@ impl Plan {
                 Ok(pool) => {
                     if let Some(Err(why)) = pool.tls.as_ref().or(pool.multiplexed.as_ref()) {
                         self.troubles.push(format!("service {id:?} cannot be reached over TLS: {why}"));
+                    }
+                    let is_deaf = |(of, b): (&v1::Target, &Arc<Backend>)| of.proxy_protocol_enabled && b.hail.is_none();
+                    if service.weighted_targets.iter().zip(&pool.backends).any(is_deaf) {
+                        self.troubles.push(format!(
+                            "service {id:?} is not told who the client is where it speaks HTTP/2: \
+                             one connection carries the requests of many, and the PROXY protocol names one"
+                        ));
                     }
                     self.pools.insert(id.clone(), Arc::new(pool));
                 }

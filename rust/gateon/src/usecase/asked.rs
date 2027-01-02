@@ -116,8 +116,15 @@ impl Asked {
     ) -> Option<Reply> {
         let question = Question { method, path: &self.path, headers, body };
         let method = if method == "HEAD" { "HEAD" } else { "GET" };
-        let passing =
-            Passing { method, body: Body::None, is_upgrade: false, head: &question, answering: PATIENCE, listener: None };
+        let passing = Passing {
+            method,
+            body: Body::None,
+            is_upgrade: false,
+            head: &question,
+            answering: PATIENCE,
+            client: None,
+            listener: None,
+        };
         let (mut reply, mut nothing) =
             (Reply { status: StatusCode::BAD_GATEWAY, headers: HeaderList::new(), body: Vec::new(), most }, Incoming::nothing());
         let asking = forwarder.pass(&self.pool, &passing, &mut nothing, &mut reply);

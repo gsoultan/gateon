@@ -24,6 +24,7 @@ use nix::sys::socket::{MsgFlags, recv};
 
 use super::multiplex::Multiplex;
 use crate::domain::balance::Backend;
+use crate::domain::hail::Version;
 use crate::domain::target;
 
 /// What is read at once.
@@ -44,6 +45,20 @@ pub struct Aim<'a> {
     pub backend: &'a Backend,
     /// What TLS is made with, and the name its certificate has to be for.
     pub tls: Option<(&'a ClientConfig, &'a str)>,
+    /// What the backend is told first, if it is told anything.
+    pub hail: Option<Hail>,
+}
+
+/// Who is on whose behalf at a backend.
+#[derive(Clone, Copy, Debug)]
+pub struct Hail {
+    /// How that is said.
+    pub version: Version,
+    /// The client; none when it is the gateway itself.
+    pub client: Option<SocketAddr>,
+    /// Where the client connected to, when that is known. Else it is where
+    /// the backend is.
+    pub at: Option<SocketAddr>,
 }
 
 /// A backend, and the settings its connections are made with.
@@ -58,6 +73,10 @@ pub struct Limits {
     pub most: usize,
     /// How long one is kept without a request.
     pub idle: Duration,
+    /// The most requests one backend works on at once, if there is a limit.
+    pub at_once: Option<u32>,
+    /// How long a request waits for a place among them.
+    pub patience: Duration,
     /// Whether the operator lets backends have link-local addresses.
     pub may_be_link_local: bool,
 }
@@ -91,6 +110,11 @@ impl Upstream {
     /// Changes the limits for what is kept from now on.
     pub fn set_limits(&self, limits: Limits) {
         self.limits.set(limits);
+    }
+
+    /// The limits in force.
+    pub fn limits(&self) -> Limits {
+        self.limits.get()
     }
 
     /// A connection that is kept and still open, the one used last first:
@@ -207,8 +231,15 @@ impl Upstream {
         let all = self.allowed(host).await?;
         let mut last = other(format!("{host} has no address"));
         for ip in all.iter() {
-            match TcpStream::connect(SocketAddr::new(*ip, port)).await {
-                Ok(tcp) => return Wire::secured(tcp, aim.tls).await,
+            let to = SocketAddr::new(*ip, port);
+            match TcpStream::connect(to).await {
+                Ok(tcp) => {
+                    if let Some(hail) = aim.hail {
+                        let ends = hail.client.map(|client| (client, hail.at.unwrap_or(to)));
+                        tcp.write_all(hail.version.header(ends)).await.0?;
+                    }
+                    return Wire::secured(tcp, aim.tls).await;
+                }
                 Err(e) => last = e,
             }
         }

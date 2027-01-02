@@ -54,7 +54,7 @@ impl Forwarder {
         };
         let (path, fields) = passing.head.fields(backend);
         let head = (passing.method, backend.authority.as_str(), path.as_str());
-        let (aim, key) = (Aim { backend, tls }, (backend.serial, pool.settings));
+        let (aim, key) = (Aim { backend, tls, hail: None }, (backend.serial, pool.settings));
         let mut is_again = false;
         loop {
             let on = self.upstream.multiplexed(key, &aim);

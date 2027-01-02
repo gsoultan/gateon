@@ -4,6 +4,7 @@
 //! A request as a backend gets it, and its answer as the client does.
 
 use std::borrow::Cow;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use kinetio_http::{Header, Method, Request, Version};
@@ -77,8 +78,10 @@ impl<'a> Draft<'a> {
 
     /// It on its way to a backend, which has so long to begin its answer.
     pub fn passing<'b>(&'b self, answering: Duration, listener: Option<&'b dyn Listener>) -> Passing<'b> {
+        // The port is that of whoever connected, which may be a proxy.
+        let client = Some(SocketAddr::new(self.client, self.req.peer().map_or(0, |peer| peer.port())));
         let (method, body, is_upgrade) = (self.method(), self.body, self.is_upgrade);
-        Passing { method, body, is_upgrade, head: self, answering, listener }
+        Passing { method, body, is_upgrade, head: self, answering, client, listener }
     }
 
     /// Its method.
@@ -402,7 +405,7 @@ mod tests {
         let path = Path::read(req.path()).map_err(|e| invalid(format!("{e:?}")))?;
         let mut draft = Draft::new(&req, path, &control);
         draft.change(changes);
-        write(&draft, &Backend::new("http://b:81/base", Target::parse("http://b:81/base", Scheme::Http)?))
+        write(&draft, &Backend::new("http://b:81/base", Target::parse("http://b:81/base", Scheme::Http)?, None))
     }
 
     #[test]

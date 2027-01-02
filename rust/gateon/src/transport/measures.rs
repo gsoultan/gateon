@@ -460,7 +460,10 @@ fn numbers(api: &mut Api) {
         let of = |cause| flow::refused_for(&plan, cause);
         Ok(to_vec(&Limits {
             rate_limit_rejected: keyed([("local", of(Cause::Rate)), ("redis", 0)]),
-            inflight_rejected: keyed([("max_connections", of(Cause::Crowd)), ("max_connections_per_ip", of(Cause::Client))]),
+            inflight_rejected: keyed([
+                ("max_connections", of(Cause::Crowd) + of(Cause::Full)),
+                ("max_connections_per_ip", of(Cause::Client)),
+            ]),
             buffering_rejected: keyed([("max_request_body_bytes", of(Cause::Large))]),
         }))
     });

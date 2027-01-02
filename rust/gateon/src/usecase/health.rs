@@ -21,7 +21,7 @@ use kinetio_http::protobuf::Message;
 
 use super::plan::{Plan, Pool};
 use crate::data::multiplex::Multiplex;
-use crate::data::upstream::{Aim, Limits, Upstream};
+use crate::data::upstream::{Aim, Hail, Limits, Upstream};
 use crate::domain::balance::Backend;
 use crate::domain::fields::Fields;
 use crate::domain::target::{Scheme, Target};
@@ -206,13 +206,14 @@ impl Health {
     pub(super) async fn attempt(&self, pool: &Pool, backend: &Backend) -> io::Result<()> {
         let target = pool.check.target(&backend.target);
         let is_secure = matches!(target.scheme, Scheme::Https | Scheme::H2);
-        let asked = Backend::new(&backend.url, target);
+        let asked = Backend::new(&backend.url, target, backend.hail);
         let tls = match if asked.target.scheme == Scheme::H2 { &pool.multiplexed } else { &pool.tls } {
             Some(Ok(tls)) if is_secure => Some((tls, pool.name.as_deref().unwrap_or(&asked.target.host))),
             Some(Err(why)) if is_secure => return Err(io::Error::other(why.clone())),
             _ => None,
         };
-        let wire = self.upstream.dial(&Aim { backend: &asked, tls }).await?;
+        let hail = pool.hail(&asked).map(|version| Hail { version, client: None, at: None });
+        let wire = self.upstream.dial(&Aim { backend: &asked, tls, hail }).await?;
         if matches!(asked.target.scheme, Scheme::H2 | Scheme::H2c) {
             return ask_multiplexed(&Multiplex::over(wire, is_secure), &pool.check.question, &asked.authority).await;
         }

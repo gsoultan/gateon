@@ -4,6 +4,7 @@
 //! How much of a request is held to be looked through, by what the host has.
 
 use std::sync::atomic::AtomicUsize;
+use std::time::Duration;
 
 use super::control::Control;
 use super::holding::Share;
@@ -66,6 +67,18 @@ impl Control {
             _ => 16,
         };
         (&self.walls, self.env().waf.at_once.unwrap_or(usual).max(1))
+    }
+
+    /// How many requests one backend works on at once, if there is a limit,
+    /// and how long another waits for its turn.
+    pub fn room_at_backends(&self) -> (Option<u32>, Duration) {
+        let usual = match self.tier().as_str() {
+            "minimal" => 256,
+            "enterprise" => 8192,
+            _ => 1024,
+        };
+        let (set, patience) = self.env().traffic.at_backends;
+        (Some(set.unwrap_or(usual)).filter(|most| *most > 0), patience)
     }
 
     /// What a request has of the memory for bodies: nothing yet.

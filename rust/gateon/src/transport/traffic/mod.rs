@@ -44,6 +44,8 @@ mod asking;
 #[cfg(test)]
 mod asking_tests;
 #[cfg(test)]
+mod backend_tests;
+#[cfg(test)]
 mod body_tests;
 mod chain;
 mod challenge;
@@ -251,7 +253,10 @@ pub fn limits(control: &Control) -> Limits {
     let transport = control.transport();
     let set = |value: i32| usize::try_from(value).ok().filter(|value| *value > 0);
     let workers = control.env().workers.max(1);
+    let (at_once, patience) = control.room_at_backends();
     Limits {
+        at_once,
+        patience,
         // The setting is for the gateway, and each core has its share.
         most: set(transport.max_idle_conns_per_host).map_or(MOST_KEPT, |all| all.div_ceil(workers)),
         idle: set(transport.idle_conn_timeout_seconds).map_or(KEPT_FOR, |s| Duration::from_secs(s as u64)),
@@ -261,6 +266,9 @@ pub fn limits(control: &Control) -> Limits {
 
 /// What a route that cannot be served answers.
 const NOT_AVAILABLE: &str = "this route is not available\n";
+
+/// What is answered when the backend has enough to do.
+const BUSY: &str = "service busy, retry shortly\n";
 
 /// What is answered to who comes without TLS and has to.
 const HTTPS_ONLY: &str = "HTTPS required";
@@ -611,6 +619,7 @@ async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_
         _ if refusal.is_some() => Cause::Leak,
         Trouble::NoBackend | Trouble::Lost(_) | Trouble::Unreached => Cause::Down,
         Trouble::Silent => Cause::Silent,
+        Trouble::Full => Cause::Full,
         Trouble::Ended(_) => Cause::Socket,
         Trouble::TooLarge => Cause::Large,
         Trouble::Garbled => Cause::Malformed,
@@ -625,11 +634,12 @@ async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_
     if let Some(said) = refusal {
         return outlet.say(said).await;
     }
-    if matches!(trouble, Trouble::TooLarge | Trouble::Garbled | Trouble::Left) {
+    if matches!(trouble, Trouble::TooLarge | Trouble::Garbled | Trouble::Left | Trouble::Full) {
         outlet = outlet.without_service();
     }
     let said = match trouble {
         Trouble::NoBackend => Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND),
+        Trouble::Full => Said::text(StatusCode::SERVICE_UNAVAILABLE, BUSY).with("Retry-After", "1"),
         Trouble::Lost(_) | Trouble::Unreached => Said::nothing(StatusCode::BAD_GATEWAY),
         Trouble::Silent | Trouble::Ended(_) => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
         Trouble::TooLarge | Trouble::Garbled | Trouble::Left => chain::no_body(trouble, draft),

@@ -104,6 +104,11 @@ impl Files {
 /// Of how many requests one is written down.
 const LINES_ONE_IN: &str = "GATEON_ACCESS_LOG_SAMPLE_RATE";
 
+/// How many requests one backend works on at once.
+const AT_BACKENDS: &str = "GATEON_BACKEND_MAX_INFLIGHT";
+/// How long a request waits for its turn at one.
+const BACKEND_PATIENCE: &str = "GATEON_BACKEND_QUEUE_TIMEOUT";
+
 /// The environment's limits on the traffic.
 #[derive(Clone, Copy, Debug)]
 pub struct TrafficEnv {
@@ -135,6 +140,9 @@ pub struct TrafficEnv {
     pub schemas: (Option<usize>, Option<usize>),
     /// How many modules of the operator's run at once that take long.
     pub plugins: Option<usize>,
+    /// How many requests one backend works on at once, 0 for any number, and
+    /// how long another waits for its turn.
+    pub at_backends: (Option<u32>, Duration),
 }
 
 impl TrafficEnv {
@@ -155,6 +163,10 @@ impl TrafficEnv {
             uploads: (most("GATEON_FILE_SCAN_MAX_CONCURRENT")?, most("GATEON_FILE_SCAN_MAX_MB")?),
             schemas: (bytes("GATEON_SCHEMA_VALIDATION_MAX_BODY_BYTES")?, most("GATEON_SCHEMA_VALIDATION_MAX_LARGE_BODIES")?),
             plugins: most("GATEON_WASM_MAX_LONG_RUNS")?,
+            at_backends: (
+                text(AT_BACKENDS)?.map(|most| zero_or_more(AT_BACKENDS, &most)).transpose()?,
+                time(BACKEND_PATIENCE, text(BACKEND_PATIENCE)?, Duration::from_secs(2))?,
+            ),
         })
     }
 }
@@ -308,7 +320,7 @@ impl Env {
             is_production: text("ENV")?.is_some_and(|env| env == "production"),
             traffic: TrafficEnv::from(&text)?,
             waf: WafEnv::from(&text)?,
-            publish_patience: patience(text("GATEON_PUBLISH_TIMEOUT")?)?,
+            publish_patience: time("GATEON_PUBLISH_TIMEOUT", text("GATEON_PUBLISH_TIMEOUT")?, Duration::from_secs(120))?,
             registries: Registries::from(&text)?,
             updates: UpdatesEnv::from(&text, &UpdatesEnv::is_there)?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
@@ -338,10 +350,10 @@ fn long_enough(name: &str, secret: Option<String>) -> Result<Option<String>> {
     }
 }
 
-fn patience(text: Option<String>) -> Result<Duration> {
-    let Some(text) = text else { return Ok(Duration::from_secs(120)) };
-    let refused = || invalid(format!("GATEON_PUBLISH_TIMEOUT must be a time such as 2m, not {text:?}"));
-    duration(&text).filter(|patience| !patience.is_zero()).ok_or_else(refused)
+fn time(name: &str, text: Option<String>, usual: Duration) -> Result<Duration> {
+    let Some(text) = text else { return Ok(usual) };
+    let refused = || invalid(format!("{name} must be a time such as 2m, not {text:?}"));
+    duration(&text).filter(|time| !time.is_zero()).ok_or_else(refused)
 }
 
 /// A bound on streams: `0` is none.
@@ -370,9 +382,12 @@ fn count(name: &str, text: &str) -> Result<usize> {
     number(name, text, 65_535)
 }
 
+fn zero_or_more(name: &str, text: &str) -> Result<u32> {
+    text.parse().map_err(|_| invalid(format!("{name} is {text:?}, which is not a number; 0 is for none")))
+}
+
 fn one_in(name: &str, text: &str) -> Result<Option<u32>> {
-    let refused = |_| invalid(format!("{name} is {text:?}, which is not a number; 0 is for none"));
-    text.parse().map(|rate| Some(rate).filter(|rate| *rate > 0)).map_err(refused)
+    zero_or_more(name, text).map(|rate| Some(rate).filter(|rate| *rate > 0))
 }
 
 fn megabytes(text: &str) -> Result<u64> {
@@ -430,6 +445,22 @@ mod tests {
             assert_eq!(env(&set, &[])?.traffic.one_line_in, wanted, "{said:?}");
         }
         assert!(env(&[(LINES_ONE_IN, "often")], &[]).is_err_and(|e| e.message.contains(LINES_ONE_IN)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_backend_has_as_many_requests_as_the_environment_says() -> Result<()> {
+        let second = Duration::from_secs(1);
+        for (set, expected) in [
+            (&[][..], (None, second * 2)),
+            (&[(AT_BACKENDS, "0"), (BACKEND_PATIENCE, "5s")], (Some(0), second * 5)),
+            (&[(AT_BACKENDS, "9")], (Some(9), second * 2)),
+        ] {
+            assert_eq!(env(set, &[])?.traffic.at_backends, expected);
+        }
+        for (name, value) in [(AT_BACKENDS, "-1"), (BACKEND_PATIENCE, "0"), (BACKEND_PATIENCE, "soon")] {
+            assert!(env(&[(name, value)], &[]).is_err_and(|e| e.message.contains(name)), "{name}");
+        }
         Ok(())
     }
 

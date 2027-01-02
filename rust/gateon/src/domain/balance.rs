@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use super::hail::Version;
+use super::queue::Queue;
 use super::service::Policy;
 use super::target::Target;
 use super::times::Times;
@@ -32,10 +34,14 @@ pub struct Backend {
     pub target: Target,
     /// Its address, as a request to it has it in `Host`.
     pub authority: String,
+    /// How it is told who the client is, before anything else.
+    pub hail: Option<Version>,
     is_down: AtomicBool,
     is_lost: AtomicBool,
     /// The requests it is working on.
     pub open: AtomicU32,
+    /// Where requests wait while it has as many as it may.
+    pub queue: Queue,
     /// The requests it has answered.
     pub requests: AtomicU64,
     /// Those of them it failed.
@@ -50,16 +56,18 @@ pub struct Backend {
 
 impl Backend {
     /// A backend nobody has asked anything of yet.
-    pub fn new(url: &str, target: Target) -> Self {
+    pub fn new(url: &str, target: Target, hail: Option<Version>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Self {
             serial: NEXT.fetch_add(1, Ordering::Relaxed),
             url: url.to_owned(),
             authority: target.authority(),
             target,
+            hail,
             is_down: AtomicBool::new(false),
             is_lost: AtomicBool::new(false),
             open: AtomicU32::new(0),
+            queue: Queue::default(),
             requests: AtomicU64::new(0),
             errors: AtomicU64::new(0),
             times: Times::default(),
@@ -197,7 +205,7 @@ mod tests {
 
     fn backends(count: usize) -> Vec<Arc<Backend>> {
         let target = || Target { scheme: Scheme::Http, host: "h".into(), port: 1, base: String::new() };
-        (0..count).map(|n| Arc::new(Backend::new(&n.to_string(), target()))).collect()
+        (0..count).map(|n| Arc::new(Backend::new(&n.to_string(), target(), None))).collect()
     }
 
     fn share(balance: &Balance, backends: &[Arc<Backend>], times: usize) -> Vec<usize> {

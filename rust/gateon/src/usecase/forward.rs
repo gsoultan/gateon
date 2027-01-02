@@ -9,6 +9,7 @@ mod tunnel;
 use std::cell::Cell;
 use std::future::{Future, poll_fn};
 use std::io;
+use std::net::SocketAddr;
 use std::pin::pin;
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -22,10 +23,11 @@ use kinetio_http::{HeaderList, StatusCode};
 
 use super::incoming::Incoming;
 use super::plan::Pool;
-use crate::data::upstream::{Aim, Limits, Upstream, Wire};
+use crate::data::upstream::{Aim, Hail, Limits, Upstream, Wire};
 use crate::domain::balance::{Backend, Open};
 use crate::domain::fields::Fields;
 use crate::domain::forward;
+use crate::domain::queue::Place;
 use crate::domain::target::Scheme;
 
 pub use tunnel::Listener;
@@ -47,6 +49,8 @@ pub enum Trouble {
     Unreached,
     /// It did not begin to answer in time.
     Silent,
+    /// It works on as many requests as it may, and none was done in time.
+    Full,
     /// The client has gone.
     Left,
     /// The request's body is none that it says to be.
@@ -81,6 +85,8 @@ pub struct Passing<'a> {
     pub head: &'a dyn Heading,
     /// How long the backend may take to begin its answer.
     pub answering: Duration,
+    /// Who sent it; none when it is the gateway's own.
+    pub client: Option<SocketAddr>,
     /// What hears first what the client says in the other protocol.
     pub listener: Option<&'a dyn Listener>,
 }
@@ -118,6 +124,8 @@ pub struct Forwarder {
 struct Exchange<'a> {
     passing: &'a Passing<'a>,
     backend: &'a Backend,
+    /// Its place among those the backend works on.
+    place: Cell<Option<Place<'a>>>,
     /// When the answer began.
     began: Cell<Option<Instant>>,
     /// Whether the whole request was sent.
@@ -127,8 +135,9 @@ struct Exchange<'a> {
 }
 
 impl<'a> Exchange<'a> {
-    fn of(passing: &'a Passing<'a>, backend: &'a Backend) -> Self {
-        Self { passing, backend, began: Cell::new(None), is_sent: Cell::new(false), status: Cell::new(0) }
+    fn of(passing: &'a Passing<'a>, backend: &'a Backend, place: Option<Place<'a>>) -> Self {
+        let place = Cell::new(place);
+        Self { passing, backend, place, began: Cell::new(None), is_sent: Cell::new(false), status: Cell::new(0) }
     }
 }
 
@@ -171,7 +180,11 @@ impl Forwarder {
         let mut tried = Vec::new();
         loop {
             let Some(backend) = pool.choose() else { return Err(Trouble::NoBackend) };
-            let (begun, one, open) = (Instant::now(), Exchange::of(passing, backend), Open::at(backend));
+            let open = Open::at(backend);
+            // A backend that is busy has done nothing wrong, so this is not
+            // held against it.
+            let place = self.place(backend).await?;
+            let (begun, one) = (Instant::now(), Exchange::of(passing, backend, place));
             let done = self.exchange(pool, &one, body, answer).await;
             let began = one.began.get();
             let is_failed = one.status.get() >= 500
@@ -191,6 +204,17 @@ impl Forwarder {
         }
     }
 
+    /// Waits for one of the places at a backend, if they are limited.
+    async fn place<'a>(&self, backend: &'a Backend) -> Result<Option<Place<'a>>, Trouble> {
+        let limits = self.upstream.limits();
+        let Some(most) = limits.at_once else { return Ok(None) };
+        // Most of the time there is one, and no timer is needed.
+        if let Some(place) = backend.queue.enter_now(most) {
+            return Ok(Some(place));
+        }
+        timeout(limits.patience, backend.queue.enter(most)).await.map(Some).map_err(|_| Trouble::Full)
+    }
+
     async fn exchange(
         &self,
         pool: &Pool,
@@ -206,7 +230,7 @@ impl Forwarder {
         loop {
             let wire = match self.upstream.take(key) {
                 Some(wire) => wire,
-                None => self.open(pool, backend).await.map_err(|_| Trouble::Unreached)?,
+                None => self.open(pool, one).await.map_err(|_| Trouble::Unreached)?,
             };
             let mut got = Vec::new();
             let done = self.over(&wire, one, body, answer, &mut got).await;
@@ -217,7 +241,8 @@ impl Forwarder {
             match done {
                 Err(Trouble::Lost(_)) if is_stale && passing.body == Body::None && forward::is_repeatable(passing.method) => {}
                 Ok(is_reusable) => {
-                    if is_reusable && one.is_sent.get() && got.is_empty() {
+                    // One that began with who the client is, is that client's.
+                    if is_reusable && one.is_sent.get() && got.is_empty() && backend.hail.is_none() {
                         self.upstream.keep(key, wire);
                     }
                     return Ok(None);
@@ -227,7 +252,8 @@ impl Forwarder {
         }
     }
 
-    async fn open(&self, pool: &Pool, backend: &Backend) -> io::Result<Wire> {
+    async fn open(&self, pool: &Pool, one: &Exchange<'_>) -> io::Result<Wire> {
+        let backend = one.backend;
         let target = &backend.target;
         let tls = match (target.scheme, &pool.tls) {
             (Scheme::Http, _) => None,
@@ -235,7 +261,8 @@ impl Forwarder {
             (Scheme::Https, Some(Err(why))) => return Err(io::Error::other(why.clone())),
             (scheme, _) => return Err(io::Error::other(format!("{scheme:?} is not spoken to backends yet"))),
         };
-        self.upstream.open(&Aim { backend, tls }).await
+        let hail = backend.hail.map(|version| Hail { version, client: one.passing.client, at: None });
+        self.upstream.open(&Aim { backend, tls, hail }).await
     }
 
     /// One exchange over one connection. Answers whether it can carry
@@ -265,6 +292,8 @@ impl Forwarder {
         let answering = async {
             let head = self.head(wire, one, answer, got).await?;
             if head.status == StatusCode::SWITCHING_PROTOCOLS {
+                // It may last for days, and is no request that is worked on.
+                drop(one.place.take());
                 tunnel.receive(wire, answer, got).await;
                 return Ok(false);
             }

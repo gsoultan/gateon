@@ -15,8 +15,8 @@ use kinetio::net::{TcpStream, UdpSocket};
 use kinetio::time::sleep;
 
 use super::plan::{Pool, Way};
-use crate::data::upstream::{Aim, Upstream};
-use crate::domain::balance::Open;
+use crate::data::upstream::{Aim, Hail, Upstream};
+use crate::domain::balance::{Backend, Open};
 use crate::domain::policy::Work;
 
 /// How much of a stream is held on its way, in each direction.
@@ -45,13 +45,15 @@ impl Way {
 /// Why there is no backend, or which connection was lost.
 pub async fn relay(upstream: &Upstream, pool: &Pool, client: &TcpStream, idle: Option<Duration>) -> io::Result<()> {
     client.set_nodelay(true)?;
+    let (from, at) = (client.peer_addr()?, client.local_addr()?);
+    let hail = |backend: &Backend| pool.hail(backend).map(|version| Hail { version, client: Some(from), at: Some(at) });
     // Those that did not answer stay counted as busy meanwhile, so that
     // another one is tried.
     let mut tried = Vec::new();
     let (backend, opened) = loop {
         let Some(backend) = pool.choose() else { return Err(io::Error::other("no backend is in rotation")) };
         let open = Open::at(backend);
-        match upstream.open(&Aim { backend, tls: None }).await {
+        match upstream.open(&Aim { backend, tls: None, hail: hail(backend) }).await {
             Ok(wire) => {
                 upstream.tell(backend, Ok(()));
                 break (open, wire.into_plain());
@@ -61,9 +63,6 @@ pub async fn relay(upstream: &Upstream, pool: &Pool, client: &TcpStream, idle: O
         }
     };
     tried.clear();
-    if pool.has_proxy_header {
-        opened.write_all(proxy_header(client.peer_addr()?, client.local_addr()?).into_bytes()).await.0?;
-    }
     let last = Cell::new(Instant::now());
     let carried = kinetio::future::select(both(client, &opened, &last), silence(&last, idle)).await;
     drop(backend);
@@ -106,13 +105,6 @@ async fn silence(last: &Cell<Instant>, idle: Option<Duration>) {
     while let Some(left) = idle.checked_sub(last.get().elapsed()).filter(|left| !left.is_zero()) {
         sleep(left).await;
     }
-}
-
-/// Says who the client is, as version 1 of the PROXY protocol has it.
-fn proxy_header(client: SocketAddr, here: SocketAddr) -> String {
-    let (from, to) = (client.ip().to_canonical(), here.ip().to_canonical());
-    let family = if from.is_ipv4() && to.is_ipv4() { "TCP4" } else { "TCP6" };
-    format!("PROXY {family} {from} {to} {} {}\r\n", client.port(), here.port())
 }
 
 /// A client of a UDP service, and the socket its backend answers at.
@@ -219,19 +211,5 @@ impl Datagrams {
         };
         let answers = std::pin::pin!(answers);
         select(answers, std::pin::pin!(silence(&session.last, Some(idle)))).await;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_backend_is_told_who_the_client_is() {
-        let header = |from: &str, to: &str| Some(proxy_header(from.parse().ok()?, to.parse().ok()?));
-        let four = header("[::ffff:192.0.2.1]:4000", "[::ffff:10.0.0.1]:25");
-        assert_eq!(four.as_deref(), Some("PROXY TCP4 192.0.2.1 10.0.0.1 4000 25\r\n"));
-        let six = header("[2001:db8::1]:4000", "[2001:db8::2]:25");
-        assert_eq!(six.as_deref(), Some("PROXY TCP6 2001:db8::1 2001:db8::2 4000 25\r\n"));
     }
 }

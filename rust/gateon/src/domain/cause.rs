@@ -139,6 +139,8 @@ causes! {
     Silent: Other, "timeout", None;
     /// The client went before it had its answer.
     Left: Other, "client_gone", None;
+    /// The backend works on as many as it may.
+    Full: Other, "backend_max_inflight", None;
     /// Too much is looked through already.
     Busy: Other, "inspection_busy", None;
     /// Anything else.
