@@ -12,7 +12,8 @@ use super::env::Env;
 use crate::domain::fail::invalid;
 use crate::domain::network::Network;
 
-const PORT: u16 = 8080;
+/// The port of the management API.
+pub const PORT: u16 = 8080;
 const LOOPBACK: &str = "127.0.0.1,::1";
 
 /// The management listener, from the environment and the configuration.

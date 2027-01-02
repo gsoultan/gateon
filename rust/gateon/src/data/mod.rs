@@ -26,6 +26,7 @@ pub mod program;
 pub mod redis;
 pub mod remote;
 mod rules;
+pub mod syslog;
 pub mod threats;
 mod tokens;
 pub mod traces;

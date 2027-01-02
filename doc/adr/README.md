@@ -154,6 +154,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0142](./0142-rust-limits-by-build-and-believes-a-proxys-ja4.md) | The Rust gateway limits by client build, and believes a trusted proxy's JA4 | Accepted |
 | [0143](./0143-rust-traces-are-noted-by-the-core-and-kept-by-the-hour.md) | The Rust gateway notes traces on each core, and keeps them in a file for each hour | Accepted |
 | [0144](./0144-rust-looks-back-at-what-the-firewall-let-through.md) | The Rust gateway looks back at what the firewall let through | Accepted |
+| [0145](./0145-rust-answers-at-a-terminal-and-copies-its-trail.md) | The Rust gateway answers at a terminal, and copies its audit trail to another host | Accepted |
 
 ## Conventions
 

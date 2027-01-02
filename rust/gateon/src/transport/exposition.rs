@@ -12,7 +12,7 @@ use std::fmt::{Display, Write};
 use super::flow::{self, country, rule};
 use crate::domain::tally::{Fate, Read, Tally, WITHIN};
 use crate::domain::threat::Outcome;
-use crate::usecase::{Control, FeedNumbers, Mark, Measures, Memory, VERSION};
+use crate::usecase::{Control, CopyNumbers, FeedNumbers, Mark, Measures, Memory, VERSION};
 
 /// A label and what it says.
 type Said<'a> = (&'a str, &'a str);
@@ -248,6 +248,17 @@ fn feeds(page: &mut Page, of: FeedNumbers) {
     of.left.iter().for_each(|(reason, count)| page.line("", &[("reason", reason)], count));
 }
 
+/// The copy of the audit trail on another host, when there is to be one.
+fn copies(page: &mut Page, of: CopyNumbers) {
+    page.metric("audit_forward_sent_total", "counter", "Entries of the audit trail that were sent to the other host.");
+    page.line("", &[], of.sent);
+    page.metric("audit_forward_dropped_total", "counter", "Entries that were not, for too many waited.");
+    page.line("", &[("queue", "account")], of.left_out.0);
+    page.line("", &[("queue", "refused")], of.left_out.1);
+    page.metric("audit_forward_connected", "gauge", "Whether that host takes them.");
+    page.line("", &[], u8::from(of.is_connected));
+}
+
 /// All of them.
 pub fn text(control: &Control) -> String {
     let of = control.measures();
@@ -260,12 +271,32 @@ pub fn text(control: &Control) -> String {
     findings(&mut page, &of.marks);
     backends(&mut page, &of);
     feeds(&mut page, control.feed_numbers());
+    if let Some(of) = control.copy_numbers() {
+        copies(&mut page, of);
+    }
     page.out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whether_the_trail_is_copied_shows_where_it_is_to_be() -> beerus::Result<()> {
+        use crate::domain::syslog::Receiver;
+        for (to, is_shown) in [(Some(Receiver::parse("udp://127.0.0.1:514")?), true), (None, false)] {
+            let dir = crate::scratch::Dir::new()?;
+            let shown = text(&*crate::usecase::object_tests::started_in(&dir, |env| env.copies.to = to)?);
+            assert_eq!(shown.contains("\ngateon_audit_forward_connected 0\n"), is_shown);
+        }
+        let mut page = Page::default();
+        copies(&mut page, CopyNumbers { sent: 5, left_out: (1, 2), is_connected: true });
+        let lines: Vec<_> = page.out.lines().filter_map(|line| line.strip_prefix("gateon_audit_forward_")).collect();
+        let expected =
+            ["sent_total 5", "dropped_total{queue=\"account\"} 1", "dropped_total{queue=\"refused\"} 2", "connected 1"];
+        assert_eq!(lines, expected);
+        Ok(())
+    }
 
     #[test]
     fn a_label_says_what_it_is_given_and_ends_where_it_ends() {

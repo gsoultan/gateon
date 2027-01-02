@@ -67,6 +67,7 @@ pub mod settings;
 pub mod socket;
 pub mod source;
 pub mod suspicion;
+pub mod syslog;
 pub mod tally;
 pub mod target;
 pub mod threat;

@@ -195,6 +195,7 @@ impl Control {
 
     /// Reads what is configured.
     fn begin(&mut self) -> Result<()> {
+        self.trail.copy_to(super::copies::Copies::of(&self.env)?);
         let has_key = self.globals.get().auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());
         if self.globals.is_saved() && has_key {
             self.reopen();

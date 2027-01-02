@@ -14,5 +14,5 @@ mod updates;
 pub use env::Files;
 pub use env::{Env, RedisEnv, Registries, WafEnv};
 pub use global::Globals;
-pub use management::{Management, is_public};
+pub use management::{Management, PORT, is_public};
 pub use sealed::seal;

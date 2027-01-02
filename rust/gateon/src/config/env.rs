@@ -13,6 +13,7 @@ use super::updates::UpdatesEnv;
 use crate::domain::fail::invalid;
 use crate::domain::network::Network;
 use crate::domain::policy::duration;
+use crate::domain::syslog::Receiver;
 use crate::domain::target::{Scheme, Target};
 
 /// Everything the gateway reads from its environment, read once.
@@ -57,6 +58,8 @@ pub struct Env {
     pub registries: Registries,
     /// What it says of newer releases.
     pub updates: UpdatesEnv,
+    /// Who gets a copy of the audit trail.
+    pub copies: CopyEnv,
     /// Whether Cloudflare's headers are believed, whatever the settings say.
     pub trust_cloudflare: bool,
     /// The first-run setup token, instead of a random one.
@@ -187,6 +190,24 @@ impl TraceEnv {
             archive_keeps: (of("GATEON_TRACE_ARCHIVE_RETENTION_DAYS")?, of("GATEON_TRACE_ARCHIVE_MAX_MB")?),
             node: text("GATEON_NODE_NAME")?,
         })
+    }
+}
+
+/// Where the audit trail is copied to. Only the environment says so: who has
+/// taken over an administrator's session cannot end it from the dashboard.
+#[derive(Clone, Debug, Default)]
+pub struct CopyEnv {
+    /// Who gets the entries.
+    pub to: Option<Receiver>,
+    /// The file with the authority that vouches for it.
+    pub authority: Option<String>,
+}
+
+impl CopyEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let named = |e: beerus::Error| invalid(format!("GATEON_AUDIT_SYSLOG_ADDR: {}", e.message));
+        let to = text("GATEON_AUDIT_SYSLOG_ADDR")?.map(|said| Receiver::parse(&said)).transpose().map_err(named)?;
+        Ok(Self { to, authority: text("GATEON_AUDIT_SYSLOG_CA")? })
     }
 }
 
@@ -420,10 +441,7 @@ impl Env {
 
     fn from(var: &dyn Fn(&str) -> Option<OsString>, is_dir: &dyn Fn(&str) -> bool) -> Result<Self> {
         let text = |name: &str| text(name, var(name));
-        let number = |name: &str, default: usize| match text(name)? {
-            None => Ok(default),
-            Some(text) => count(name, &text),
-        };
+        let number = |name: &str, usual: usize| text(name)?.map_or(Ok(usual), |text| count(name, &text));
         let secret = |name: &str| long_enough(name, text(name)?);
         let packaged = |path: &str| PathBuf::from(if cfg!(target_os = "linux") && is_dir(path) { path } else { "." });
         let data = var("GATEON_DATA_DIR").or_else(|| var("GATEON_STATE_DIR"));
@@ -459,6 +477,7 @@ impl Env {
             waf: WafEnv::from(&text)?,
             publish_patience: time("GATEON_PUBLISH_TIMEOUT", text("GATEON_PUBLISH_TIMEOUT")?, Duration::from_secs(120))?,
             registries: Registries::from(&text)?,
+            copies: CopyEnv::from(&text)?,
             updates: UpdatesEnv::from(&text, &UpdatesEnv::is_there)?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
             trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,
@@ -710,6 +729,7 @@ mod tests {
             ("GATEON_WAF_CORPUS_ENTRIES", "65537"),
             ("GATEON_WAF_BYPASS_REFUSALS", "33"),
             ("GATEON_WAF_ADVISORY_QUEUE", "0"),
+            ("GATEON_AUDIT_SYSLOG_ADDR", "logs.example.com:514"),
         ] {
             let refusal = env(&[(name, value)], &[]).err().map(|e| e.message).unwrap_or_default();
             assert!(refusal.contains(name), "{name}={value}: {refusal}");

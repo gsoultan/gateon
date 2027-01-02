@@ -71,6 +71,13 @@ impl Bindings {
         state.changes += 1;
         state.held.remove(id);
     }
+
+    /// Forgets everybody, because all changed.
+    pub fn forget_all(&self) {
+        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        state.changes += 1;
+        state.held.clear();
+    }
 }
 
 #[cfg(test)]

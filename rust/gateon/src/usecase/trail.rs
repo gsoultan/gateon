@@ -14,6 +14,7 @@ use gateon_proto::v1;
 use kinetio_http::json::{self, FromJson, ToJson};
 
 use super::control::Control;
+use super::copies::{Copies, Kind};
 use crate::data::{Archive, Before, Db, Line, Lines, Place, Start};
 use crate::domain::audit::{now, read, storable};
 use crate::domain::budget::Budget;
@@ -66,6 +67,13 @@ pub struct Entry {
     previous_hash: String,
 }
 
+impl Entry {
+    /// When it was made.
+    pub fn timestamp(&self) -> &str {
+        &self.timestamp
+    }
+}
+
 impl From<&Line> for Entry {
     fn from(line: &Line) -> Self {
         let line = line.clone();
@@ -110,6 +118,8 @@ pub struct Trail {
     watched: Mutex<(u64, VecDeque<Arc<Entry>>)>,
     refusals: Budget,
     unlisted: AtomicU64,
+    /// The copy on another host.
+    copies: Option<Copies>,
 }
 
 #[derive(Debug, Default)]
@@ -127,15 +137,26 @@ impl Default for Trail {
             watched: Mutex::default(),
             refusals: Budget::new(REFUSALS),
             unlisted: AtomicU64::new(0),
+            copies: None,
         }
     }
 }
 
 impl Trail {
-    fn show(&self, line: &Line) {
+    /// Has entries sent to another host too.
+    pub(super) fn copy_to(&mut self, copies: Option<Copies>) {
+        self.copies = copies;
+    }
+
+    /// The copy on another host, when there is one.
+    pub(super) fn copies(&self) -> Option<&Copies> {
+        self.copies.as_ref()
+    }
+
+    fn show(&self, entry: Arc<Entry>) {
         let mut watched = self.watched.lock().unwrap_or_else(PoisonError::into_inner);
         watched.0 += 1;
-        watched.1.push_back(Arc::new(line.into()));
+        watched.1.push_back(entry);
         if watched.1.len() > WATCHED {
             watched.1.pop_front();
         }
@@ -222,17 +243,21 @@ impl Control {
     }
 
     pub(super) fn note_under(&self, config: &v1::GlobalConfig, note: Note) {
-        if config.audit.as_ref().is_some_and(|a| !a.enabled) {
+        self.note_of(Kind::Deed, config, note);
+    }
+
+    fn note_of(&self, kind: Kind, config: &v1::GlobalConfig, note: Note) {
+        if config.audit.as_ref().is_some_and(|a| !a.enabled) && self.trail.copies().is_none() {
             return;
         }
         let (action, resource) = (note.action, note.resource);
-        if let Err(e) = self.write(config, note) {
+        if let Err(e) = self.write(kind, config, note) {
             let about: [(&str, &dyn std::fmt::Display); 3] = [("action", &action), ("resource", &resource), ("err", &e)];
             self.log(Level::Error, "an entry is missing from the audit trail", &about);
         }
     }
 
-    fn write(&self, config: &v1::GlobalConfig, note: Note) -> Result<()> {
+    fn write(&self, kind: Kind, config: &v1::GlobalConfig, note: Note) -> Result<()> {
         let mut line = Line {
             id: secret::identifier()?,
             user_id: storable(&note.who),
@@ -243,11 +268,26 @@ impl Control {
             ip_address: note.ip.to_string(),
             ..Line::default()
         };
-        self.lines(config)?.append(&mut line, key(config.audit.as_ref()))?;
-        self.trail.show(&line);
+        let is_kept = config.audit.as_ref().is_none_or(|a| a.enabled);
+        let kept = if is_kept { self.chain(config, &mut line) } else { Ok(()) };
+        let entry: Arc<Entry> = Arc::new((&line).into());
+        // Whether the trail is on is asked of the dashboard, and whether
+        // there is a copy is not.
+        if let Some(copies) = self.trail.copies() {
+            copies.add(entry.clone(), kind);
+        }
+        kept?;
+        if is_kept {
+            self.trail.show(entry);
+        }
+        Ok(())
+    }
+
+    fn chain(&self, config: &v1::GlobalConfig, line: &mut Line) -> Result<()> {
+        self.lines(config)?.append(line, key(config.audit.as_ref()))?;
         let mut newest = self.trail.newest.lock().unwrap_or_else(PoisonError::into_inner);
         if newest.as_ref().is_none_or(|n| n.seq < line.seq) {
-            *newest = Some(line);
+            *newest = Some(line.clone());
         }
         Ok(())
     }
@@ -262,7 +302,7 @@ impl Control {
         if unlisted > 0 {
             note.details = format!("{} ({unlisted} more refused sign-ins before this one are not listed)", note.details);
         }
-        self.note(note);
+        self.note_of(Kind::Refusal, &self.config(), note);
     }
 
     /// Entries that contain `search`, newest first, and how many there are.

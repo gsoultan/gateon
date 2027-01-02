@@ -49,7 +49,7 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash
 
 # The machine, and the time where it is.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
-nix = { version = "0.32", default-features = false, features = ["net", "fs", "hostname", "socket"] }
+nix = { version = "0.32", default-features = false, features = ["net", "fs", "hostname", "socket", "user"] }
 
 # Looking through bodies.
 memchr = "2"

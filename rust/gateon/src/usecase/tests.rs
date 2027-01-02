@@ -156,6 +156,32 @@ fn what_changes_an_account_ends_its_sessions() -> Result<()> {
 }
 
 #[test]
+fn whoever_has_the_host_gets_back_in_and_nobody_else_stays() -> Result<()> {
+    each(|accounts| {
+        let (root, thief) = (enrolled(accounts, "root", "admin")?, enrolled(accounts, "thief", "admin")?);
+        // What a thief would have done to the owner.
+        accounts.save(&v1::User { id: root.id.clone(), disabled: true, ..user("root", "viewer") })?;
+        for _ in 0..5 {
+            accounts.users.charge(&root.id, NOW, NOW + 900)?;
+        }
+        assert!(refused(accounts.recover("rot", false), Code::NOT_FOUND));
+        assert!(is_signed_in(accounts, &thief.token));
+        let back = accounts.recover("root", false)?;
+        assert!(!back.is_new && back.ended == 2);
+        assert!(!is_signed_in(accounts, &thief.token));
+        assert!(accounts.sign_in("root", PASSWORD, HOME).is_err());
+        let step = accounts.sign_in("root", &back.password, HOME)?;
+        assert!(step.user.role == "admin" && !step.user.two_factor_enabled && step.user.two_factor_pending);
+        let factor = accounts.enrol("root", &back.password, HOME)?;
+        accounts.verify(&step.challenge, &factor.id, &totp::code(&factor.secret, NOW))?;
+        let other = accounts.recover("ann", true)?;
+        assert!(other.is_new && other.password != back.password);
+        assert_eq!(accounts.sign_in("ann", &other.password, HOME)?.user.role, "admin");
+        Ok(())
+    })
+}
+
+#[test]
 fn a_second_factor_outlives_its_key_and_its_replacement_is_staged() -> Result<()> {
     each(|accounts| {
         let ann = enrolled(accounts, "ann", "viewer")?;

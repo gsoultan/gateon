@@ -17,7 +17,7 @@ use kinetio_http::Config;
 use crate::config::{Env, Management};
 use crate::listening::{Limit, Listening, Sweeper};
 use crate::transport::{self, Traffic};
-use crate::usecase::{Control, Door, Health};
+use crate::usecase::{Control, CopyLink, Door, Health};
 
 /// A body that no operation streams is read by the gate, under a limit of its
 /// own; what arrives here has none.
@@ -47,6 +47,9 @@ pub fn run() -> Result<()> {
     if let Some(token) = control.setup_token() {
         log.info("open the dashboard to set this gateway up; it asks for the setup token", &[("setup_token", &token)]);
     }
+    if let Some(to) = &control.env().copies.to {
+        log.info("the audit trail is copied to another host", &[("to", &to.host), ("port", &to.port)]);
+    }
     is_free(management.addr)?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
     let doors: Vec<(Door, Limit)> = control.doors().into_iter().map(|door| limited(&control, door)).collect();
@@ -65,7 +68,7 @@ pub fn run() -> Result<()> {
 
 /// Gives the core all that has to be done now and then.
 fn tended(app: App, control: &Arc<Control>, log: &Logger) -> App {
-    let all = [tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file];
+    let all = [tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file, copy];
     all.into_iter().fold(app, |app, job| app.server(job(control, log.clone()))).server(look(control, log))
 }
 
@@ -87,6 +90,7 @@ fn finish(control: &Control, log: &Logger) {
     if let Err(e) = record(control).and_then(|()| if control.is_new() { Ok(()) } else { control.tend_throng(true) }) {
         log.warn("what was found last could not be written down", &[("err", &e)]);
     }
+    control.send_last_copies();
 }
 
 /// Writes down what was found out about requests, and what firewalls decided.
@@ -312,6 +316,21 @@ fn trace(control: &Arc<Control>, log: Logger) -> Job {
     let control = control.clone();
     let work = async move |_: Ctx| control.run(Control::tend_traces).await;
     Job::new("traces", KEPT, work).logger(log)
+}
+
+/// How soon an entry of the audit trail is on its way to the other host.
+const COPIED: Duration = Duration::from_millis(200);
+
+/// Sends the audit trail to the other host.
+fn copy(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, link) = (control.clone(), Cell::new(CopyLink::default()));
+    let work = async move |_: Ctx| {
+        let mut held = link.take();
+        control.send_copies(&mut held).await;
+        link.set(held);
+        Ok(())
+    };
+    Job::new("audit-copy", COPIED, work).logger(log)
 }
 
 /// How often the files of traces are seen to.

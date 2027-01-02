@@ -34,6 +34,10 @@ const FRESH: Duration = Duration::from_secs(10);
 /// How long a connection may take to open, TLS included.
 const OPENING: Duration = Duration::from_secs(10);
 
+/// How often somebody who is only told something may say something before
+/// that is too much.
+const MOST_UNASKED: usize = 16;
+
 /// How many requests one connection carries before another is opened.
 const MANY: usize = 100;
 /// The most such connections to one backend, on each core.
@@ -279,7 +283,11 @@ pub struct Wire {
 }
 
 impl Wire {
-    async fn secured(tcp: TcpStream, tls: Option<(&ClientConfig, &str)>) -> io::Result<Self> {
+    /// A connection on which TLS is made first, when it is given.
+    ///
+    /// # Errors
+    /// When TLS cannot be.
+    pub(super) async fn secured(tcp: TcpStream, tls: Option<(&ClientConfig, &str)>) -> io::Result<Self> {
         // What is sent is sent in one piece.
         tcp.set_nodelay(true)?;
         let Some((config, name)) = tls else {
@@ -307,6 +315,21 @@ impl Wire {
     fn is_quiet(&self) -> bool {
         let peek = MsgFlags::MSG_PEEK | MsgFlags::MSG_DONTWAIT;
         recv(self.tcp.as_raw_fd(), &mut [0], peek) == Err(Errno::EAGAIN)
+    }
+
+    /// Whether the other end is still there. What it says is not for
+    /// anybody: TLS has things to say of its own.
+    pub(super) async fn is_open(&self) -> bool {
+        let peek = MsgFlags::MSG_PEEK | MsgFlags::MSG_DONTWAIT;
+        let mut said = Vec::new();
+        for _ in 0..MOST_UNASKED {
+            match recv(self.tcp.as_raw_fd(), &mut [0], peek) {
+                Err(Errno::EAGAIN) => return self.tls.as_ref().is_none_or(|tls| !tls.borrow().peer_closed()),
+                Ok(1..) if self.advance(&mut said).await.unwrap_or(false) => said.clear(),
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// Sends what TLS has to send.

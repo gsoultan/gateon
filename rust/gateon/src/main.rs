@@ -4,6 +4,7 @@
 //! Gateon: an API gateway and web application firewall.
 
 mod app;
+mod command;
 mod config;
 mod data;
 mod domain;
@@ -16,6 +17,10 @@ mod usecase;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    let told: Vec<String> = std::env::args_os().skip(1).map(|word| word.to_string_lossy().into_owned()).collect();
+    if !told.is_empty() {
+        return command::run(&told);
+    }
     match app::run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

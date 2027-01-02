@@ -260,6 +260,16 @@ impl Accounts {
         Ok(())
     }
 
+    /// Ends every session of everybody, and says how many accounts that is.
+    ///
+    /// # Errors
+    /// When the database cannot be written.
+    pub(super) fn end_all_sessions(&self) -> Result<u64> {
+        let ended = self.users.end_all_sessions()?;
+        self.bindings.forget_all();
+        Ok(ended)
+    }
+
     /// Opens the session of an account whose second factor was right.
     pub(super) fn open_session(&self, id: &str) -> Result<(String, v1::User)> {
         let user = self.users.by_id(id)?.ok_or_else(fail::credentials)?;

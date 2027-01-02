@@ -269,6 +269,15 @@ impl Users {
         let statement = sql!("UPDATE users SET session_epoch = session_epoch + 1 WHERE id = {}", id);
         on!(&self.db, db => statement.execute(db)).map(drop).map_err(failed)
     }
+
+    /// Ends every session of everybody, and says how many accounts that is.
+    ///
+    /// # Errors
+    /// When the database cannot be written.
+    pub fn end_all_sessions(&self) -> Result<u64> {
+        let statement = sql!("UPDATE users SET session_epoch = session_epoch + 1");
+        on!(&self.db, db => statement.execute(db)).map_err(failed)
+    }
 }
 
 #[cfg(test)]

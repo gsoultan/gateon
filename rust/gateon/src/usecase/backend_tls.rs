@@ -85,8 +85,16 @@ fn verifier(tls: &TlsClientConfig, files: &Files<'_>) -> Result<Option<Arc<dyn S
 /// # Errors
 /// Which of the files it names will not do.
 pub fn client(tls: Option<&TlsClientConfig>, files: &Files<'_>, protocol: &[u8]) -> Result<ClientConfig> {
+    config(tls, files)?.alpn(&[protocol]).map_err(Error::internal)
+}
+
+/// The same for who speaks a protocol that has no name.
+///
+/// # Errors
+/// As for [`client`].
+pub fn config(tls: Option<&TlsClientConfig>, files: &Files<'_>) -> Result<ClientConfig> {
     let usual = ClientConfig::system().map_err(Error::internal)?;
-    let config = match tls.filter(|tls| tls.enabled) {
+    Ok(match tls.filter(|tls| tls.enabled) {
         None => usual,
         Some(tls) => {
             let mut config = rustls::ClientConfig::clone(usual.rustls());
@@ -99,6 +107,5 @@ pub fn client(tls: Option<&TlsClientConfig>, files: &Files<'_>, protocol: &[u8])
             }
             ClientConfig::from_rustls(config)
         }
-    };
-    config.alpn(&[protocol]).map_err(Error::internal)
+    })
 }
