@@ -1,0 +1,207 @@
+// Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+// A copy of proto/wardeon/v1/response.proto from github.com/gsoultan/wardeon
+// (commit ae70515). Wardeon owns this file: change it there and copy it here,
+// never the other way. Gateon calls TakeActions only, as the responder that
+// blocks addresses at the gateway (ADR 0117).
+
+// Acting on hosts: blocking an address, stopping a process, locking an
+// account and cutting a host off (ADR 0024). An agent does only what its host
+// allows, and by default that is nothing.
+syntax = "proto3";
+
+package wardeon.v1;
+
+service ResponseService {
+  // Called by an agent with its key: what it can do, what is in force on its
+  // host, and what came of what it was asked. The hub answers once there is
+  // something to do, or with nothing within five minutes. The agent calls
+  // again at once.
+  rpc TakeActions(TakeActionsRequest) returns (TakeActionsResponse);
+  // What was asked for, the latest first.
+  rpc ListActions(ListActionsRequest) returns (ListActionsResponse);
+  // The hosts something can be done on, by name.
+  rpc ListResponders(ListRespondersRequest) returns (ListRespondersResponse);
+  // Asks for something on some hosts. What only an administrator may do
+  // waits for one if somebody else asks for it.
+  rpc StartAction(StartActionRequest) returns (StartActionResponse);
+  // Lets what waits go ahead, or not.
+  rpc DecideAction(DecideActionRequest) returns (DecideActionResponse);
+  // Undoes what is in force before its time is over, or takes back what was
+  // not done yet.
+  rpc EndAction(EndActionRequest) returns (EndActionResponse);
+}
+
+enum ActionKind {
+  ACTION_KIND_UNSPECIFIED = 0;
+  // Nothing comes from an address any more, and nothing goes there.
+  ACTION_KIND_BLOCK_ADDRESS = 1;
+  // It is ended, without being asked to.
+  ACTION_KIND_STOP_PROCESS = 2;
+  // Nobody can sign in to it, and who is signed in is put out.
+  ACTION_KIND_LOCK_ACCOUNT = 3;
+  // The host reaches the hub and nobody else.
+  ACTION_KIND_ISOLATE_HOST = 4;
+}
+
+enum ActionState {
+  ACTION_STATE_UNSPECIFIED = 0;
+  // An administrator has to agree.
+  ACTION_STATE_WAITING = 1;
+  // The host has not said yet that it is done.
+  ACTION_STATE_ASKED = 2;
+  // It is, until its time is over or somebody undoes it.
+  ACTION_STATE_IN_FORCE = 3;
+  // It is done and has no end.
+  ACTION_STATE_DONE = 4;
+  // It is to be undone, and the host has not said yet that it is.
+  ACTION_STATE_ENDING = 5;
+  // It was in force and is no more.
+  ACTION_STATE_ENDED = 6;
+  // The host did not do it. The problem says why.
+  ACTION_STATE_FAILED = 7;
+  // An administrator did not agree.
+  ACTION_STATE_DECLINED = 8;
+  // Somebody took it back, or nobody decided or no agent came for it in time.
+  ACTION_STATE_DROPPED = 9;
+}
+
+message Action {
+  uint64 id = 1;
+  ActionKind kind = 2;
+  string host = 3;
+  // The address, the name of the process or of the account. Empty for a host
+  // that is cut off.
+  string target = 4;
+  // Of a process: its number, and when it began.
+  uint32 pid = 5;
+  int64 started_unix_nanos = 6;
+  // How long it is to be in force. 0 for a process.
+  uint32 minutes = 7;
+  string reason = 8;
+  // The alert that somebody was looking at; 0 for none.
+  uint64 alert_id = 9;
+  // The accounts that asked for it, that agreed or did not, and that undid
+  // it or took it back. Empty for nobody.
+  string asked_by = 10;
+  string decided_by = 11;
+  string ended_by = 12;
+  int64 asked_unix_nanos = 13;
+  ActionState state = 14;
+  // When it came to be in that state.
+  int64 changed_unix_nanos = 15;
+  // When it ends, of one that is in force.
+  int64 until_unix_nanos = 16;
+  // Why it failed.
+  string problem = 17;
+  // The playbook that asked for it, by number and by the name it had then.
+  // Then nobody is in asked_by.
+  uint64 playbook_id = 18;
+  string playbook = 19;
+}
+
+message TakeActionsRequest {
+  // The agent's name.
+  string sender = 1;
+  // What its host allows and can do.
+  repeated ActionKind able = 2;
+  // All that is in force there.
+  repeated StandingAction standing = 3;
+  // What came of what it was asked to do. What was heard once may be told
+  // again.
+  repeated ActionOutcome outcomes = 4;
+}
+
+message StandingAction {
+  uint64 id = 1;
+  // How much longer.
+  uint64 seconds = 2;
+}
+
+message ActionOutcome {
+  uint64 id = 1;
+  // Empty if it was done.
+  string problem = 2;
+}
+
+message TakeActionsResponse {
+  repeated HostAction begin = 1;
+  // The numbers of those that are to be undone.
+  repeated uint64 end = 2;
+}
+
+// What an agent is to do.
+message HostAction {
+  uint64 id = 1;
+  ActionKind kind = 2;
+  string target = 3;
+  uint32 pid = 4;
+  int64 started_unix_nanos = 5;
+  uint64 seconds = 6;
+}
+
+message ListActionsRequest {
+  // At most this many; 0 for 50, and never more than 200.
+  uint32 limit = 1;
+  uint32 offset = 2;
+  // Only those of this host. Empty for all.
+  string host = 3;
+  // Only what waits, is under way or in force, and what was not done within
+  // the last day.
+  bool current = 4;
+}
+
+message ListActionsResponse {
+  repeated Action actions = 1;
+  // How many there are with that host and state.
+  uint32 total = 2;
+  // How many of all wait for an administrator.
+  uint32 waiting = 3;
+}
+
+message ListRespondersRequest {}
+
+message ListRespondersResponse {
+  repeated Responder responders = 1;
+}
+
+message Responder {
+  string host = 1;
+  repeated ActionKind able = 2;
+  // Whether its agent is there now.
+  bool online = 3;
+}
+
+message StartActionRequest {
+  // One is asked for on each.
+  repeated string hosts = 1;
+  ActionKind kind = 2;
+  string target = 3;
+  uint32 pid = 4;
+  int64 started_unix_nanos = 5;
+  uint32 minutes = 6;
+  string reason = 7;
+  uint64 alert_id = 8;
+}
+
+message StartActionResponse {
+  repeated Action actions = 1;
+}
+
+message DecideActionRequest {
+  uint64 id = 1;
+  bool agree = 2;
+}
+
+message DecideActionResponse {
+  Action action = 1;
+}
+
+message EndActionRequest {
+  uint64 id = 1;
+}
+
+message EndActionResponse {
+  Action action = 1;
+}

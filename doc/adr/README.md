@@ -126,6 +126,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0114](./0114-a-repeated-refusal-is-one-counted-row.md) | A repeated refusal is one counted row | Accepted |
 | [0115](./0115-an-app-is-published-in-one-step-and-its-zone-chooses-the-certificate.md) | An app is published in one step, and its zone chooses the certificate | Proposed |
 | [0116](./0116-security-events-go-to-a-wardeon-hub-in-batches-off-the-request-path.md) | Security events go to a Wardeon hub in batches, off the request path | Proposed |
+| [0117](./0117-a-wardeon-hub-may-block-addresses-at-the-gateway.md) | A Wardeon hub may block addresses at the gateway, if the gateway asks it | Proposed |
 
 ## Conventions
 

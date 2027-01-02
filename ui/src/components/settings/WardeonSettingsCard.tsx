@@ -4,7 +4,7 @@
 import { Alert, Badge, Card, Divider, Group, Loader, SimpleGrid, Stack, Switch, Text, TextInput, ThemeIcon, Title } from "@mantine/core";
 import { IconAlertCircle, IconBroadcast } from "@tabler/icons-react";
 import type { GlobalConfig, WardeonConfig } from "../../types/gateon";
-import { useSecurityPosture, type WardeonStatus } from "../../hooks/useSecurityPosture";
+import { useSecurityPosture, type WardeonBlockingStatus, type WardeonStatus } from "../../hooks/useSecurityPosture";
 import { useAdminOnlySetting } from "../../hooks/usePermissions";
 import { StoredSecretInput } from "./StoredSecretInput";
 import { AdminOnlyNote } from "./adminOnly/AdminOnlyNote";
@@ -69,8 +69,9 @@ export function WardeonSettingsCard({ config, onChange, disabled: formDisabled }
                 label="Token"
                 value={w.token}
                 onChange={(token) => update({ token })}
-                clearable
-                placeholder="Optional. Paste a token, or $env:WARDEON_TOKEN"
+                clearable={!w.mayBlock}
+                required={!!w.mayBlock}
+                placeholder={w.mayBlock ? "Paste a token, or $env:WARDEON_TOKEN" : "Optional. Paste a token, or $env:WARDEON_TOKEN"}
                 description="Sent as a bearer token. Stored on the gateway and never shown again."
                 disabled={disabled}
               />
@@ -84,6 +85,24 @@ export function WardeonSettingsCard({ config, onChange, disabled: formDisabled }
                 disabled={disabled}
               />
             </SimpleGrid>
+
+            <Group justify="space-between" wrap="nowrap" align="flex-start">
+              <Stack gap={2}>
+                <Text fw={500}>Let the hub block addresses</Text>
+                <Text size="xs" c="dimmed">
+                  Someone at the hub, or one of its playbooks, can then block an address on every entrypoint and route
+                  for up to 31 days. Each block is listed under Security, Blocks, IP Mitigations, where you can allow the
+                  address again. Proxies in front, backends and GATEON_MITIGATION_ALLOWLIST are never blocked. Needs the
+                  token: the key the hub gave for this sender name.
+                </Text>
+              </Stack>
+              <Switch
+                checked={!!w.mayBlock}
+                onChange={(e) => update({ mayBlock: e.currentTarget.checked })}
+                aria-label="Let the hub block addresses"
+                disabled={disabled}
+              />
+            </Group>
             <WardeonExportStatus />
           </>
         )}
@@ -147,6 +166,29 @@ export function WardeonStatusSummary({ st }: { st: WardeonStatus }) {
           {st.lastError}
         </Alert>
       )}
+      {st.blocking?.enabled && <WardeonBlockingSummary st={st.blocking} />}
     </Stack>
+  );
+}
+
+/** How the hub blocks addresses here (ADR 0117). */
+function WardeonBlockingSummary({ st }: { st: WardeonBlockingStatus }) {
+  const failing = !!st.lastErrorAt && (!st.lastAnswerAt || Date.parse(st.lastErrorAt) > Date.parse(st.lastAnswerAt));
+  return (
+    <>
+      <Group gap="xs">
+        <Badge color={failing ? "red" : "grape"} variant="light">
+          {failing ? "Failing" : "May block"}
+        </Badge>
+        <Text size="sm">
+          {st.standing} blocked now · {st.blocked} since start · {st.refused} not done
+        </Text>
+      </Group>
+      {failing && st.lastError && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} title="The hub cannot block addresses here now">
+          {st.lastError}
+        </Alert>
+      )}
+    </>
   );
 }

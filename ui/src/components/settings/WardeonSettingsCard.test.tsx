@@ -62,4 +62,40 @@ describe("Wardeon settings", () => {
     expect(healthy).toContain("Sending");
     expect(healthy).not.toContain("The last send failed");
   });
+
+  test("it says whether the hub can block addresses here", () => {
+    const st: WardeonStatus = {
+      enabled: true,
+      queueSize: 2048,
+      queued: 0,
+      stats: { enqueued: 0, shipped: 0, dropped: 0, rejected: 0, failures: 0 },
+    };
+    const blocking = { enabled: true, standing: 3, blocked: 5, refused: 1, lastAnswerAt: "2027-01-01T12:00:00Z" };
+    const summary = (b: WardeonStatus["blocking"]) =>
+      as("admin", <WardeonStatusSummary st={{ ...st, blocking: b }} />).replaceAll("<!-- -->", "");
+    expect(summary(undefined)).not.toContain("May block");
+    expect(summary({ ...blocking, enabled: false })).not.toContain("May block");
+    const well = summary(blocking);
+    expect(well).toContain("May block");
+    expect(well).toContain("3 blocked now · 5 since start · 1 not done");
+    const ill = summary({ ...blocking, lastError: "<b>The hub refused the token.</b>", lastErrorAt: "2027-01-01T12:00:01Z" });
+    expect(ill).toContain("Failing");
+    expect(ill).toContain("The hub refused the token.");
+    expect(ill).not.toContain("<b>");
+  });
+
+  test("the hub's permission to block is off until someone turns it on", () => {
+    const box = (c: GlobalConfig) =>
+      as("admin", <WardeonSettingsCard config={c} onChange={noop} />).match(/<input[^>]*aria-label="Let the hub block addresses"[^>]*>/)?.[0];
+    expect(box(on)).toBeDefined();
+    expect(box(on)).toContain(`data-checked="false"`);
+    expect(box({ wardeon: { ...on.wardeon, mayBlock: true } })).toContain(`data-checked="true"`);
+  });
+
+  test("the token is no option once the hub may block, as the gateway refuses to save without", () => {
+    const html = (mayBlock: boolean) =>
+      as("admin", <WardeonSettingsCard config={{ wardeon: { ...on.wardeon, token: "", mayBlock } }} onChange={noop} />);
+    expect(html(false)).toContain("Optional. Paste a token");
+    expect(html(true)).not.toContain("Optional. Paste a token");
+  });
 });

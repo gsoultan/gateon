@@ -643,6 +643,8 @@ export type WardeonConfig = {
   url?: string;
   token?: string;
   sender?: string;
+  /** Lets the hub block addresses here (ADR 0117). Needs the token. */
+  mayBlock?: boolean;
 };
 
 /**
