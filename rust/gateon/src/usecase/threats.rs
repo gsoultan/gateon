@@ -21,6 +21,7 @@ use kinetio_http::json::to_string;
 
 use super::accounts::now;
 use super::control::Control;
+use super::feeds::is_believed;
 use crate::data::places::Places;
 pub use crate::data::threats::Threat;
 use crate::data::threats::{Asked, Threats, Totals};
@@ -323,7 +324,9 @@ impl Control {
     /// Whether the client of a finding is turned away by now.
     fn is_out(&self, of: &Threat) -> bool {
         let print = || <[u8; 23]>::try_from(of.print.as_bytes()).ok();
-        of.client.parse().is_ok_and(|ip| self.is_barred(ip, print) || self.is_banned(ip))
+        of.client.parse().is_ok_and(|ip| {
+            self.is_barred(ip, print) || self.is_banned(ip) || (is_believed(&self.config()) && self.is_listed(ip))
+        })
     }
 
     /// The findings that are asked for.

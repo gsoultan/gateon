@@ -19,6 +19,7 @@ use kinetio_http::tls::ClientConfig;
 
 use super::backend_tls;
 use super::control::Control;
+use super::feeds::is_believed;
 use super::files::Files;
 use super::health::Check;
 use super::link::{Around, Atlas, Engine, Ground, Link};
@@ -209,6 +210,8 @@ pub struct Plan {
     links: HashMap<(String, String), Arc<Link>>,
     /// Which countries may reach this gateway at all, by which database.
     pub fence: Option<(Countries, Option<Arc<Atlas>>)>,
+    /// Whether who is on a list of malicious addresses is turned away.
+    pub turns_listed_away: bool,
     /// The databases that are read, each with what its file was like.
     atlases: HashMap<PathBuf, (Stamp, Arc<Atlas>)>,
     /// What only somebody comes upon who looks for a way in, on any route.
@@ -273,6 +276,7 @@ impl Plan {
     }
 
     fn fence(&mut self, control: &Control, config: &GlobalConfig, before: &Self) {
+        self.turns_listed_away = is_believed(config);
         let Some(list) = Countries::of(config.geoip.as_ref()) else { return };
         let atlas = control.geoip(config.geoip.as_ref()).and_then(|(path, _)| self.atlas(path, before));
         if atlas.is_none() {

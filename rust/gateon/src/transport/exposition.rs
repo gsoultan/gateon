@@ -12,7 +12,7 @@ use std::fmt::{Display, Write};
 use super::flow::{self, country, rule};
 use crate::domain::tally::{Fate, Read, Tally, WITHIN};
 use crate::domain::threat::Outcome;
-use crate::usecase::{Control, Mark, Measures, Memory, VERSION};
+use crate::usecase::{Control, FeedNumbers, Mark, Measures, Memory, VERSION};
 
 /// A label and what it says.
 type Said<'a> = (&'a str, &'a str);
@@ -238,6 +238,16 @@ fn machine(page: &mut Page, control: &Control, of: &Measures) {
     page.line("", &[], of.changes);
 }
 
+/// The lists of malicious addresses.
+fn feeds(page: &mut Page, of: FeedNumbers) {
+    page.metric("ip_feed_entries", "gauge", "Entries of the IP reputation feeds that are in force.");
+    page.line("", &[], of.entries);
+    page.metric("ip_feed_bytes", "gauge", "Memory they take.");
+    page.line("", &[], of.bytes);
+    page.metric("ip_feed_entries_refused_total", "counter", "Entries that were not put in force, by reason.");
+    of.left.iter().for_each(|(reason, count)| page.line("", &[("reason", reason)], count));
+}
+
 /// All of them.
 pub fn text(control: &Control) -> String {
     let of = control.measures();
@@ -249,6 +259,7 @@ pub fn text(control: &Control) -> String {
     middlewares(&mut page, &rows);
     findings(&mut page, &of.marks);
     backends(&mut page, &of);
+    feeds(&mut page, control.feed_numbers());
     page.out
 }
 

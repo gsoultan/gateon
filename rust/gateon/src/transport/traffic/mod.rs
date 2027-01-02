@@ -56,6 +56,8 @@ mod diary_tests;
 mod draft;
 mod ears;
 mod encoders;
+#[cfg(test)]
+mod feed_tests;
 mod filter;
 #[cfg(test)]
 mod fix_tests;
@@ -208,6 +210,9 @@ impl Traffic {
         if self.control.is_barred(client, print) {
             return Some(Fence::Blocked);
         }
+        if plan.turns_listed_away && self.control.is_listed(client) {
+            return Some(Fence::Listed);
+        }
         let (list, atlas) = plan.fence.as_ref()?;
         (!guards::admits(list, atlas.as_deref(), client)).then_some(Fence::Abroad)
     }
@@ -218,6 +223,7 @@ impl Traffic {
         match why {
             Fence::Trapped => out("It is turned away for a while, for it walked into a trap."),
             Fence::Blocked => out("It is turned away by a block."),
+            Fence::Listed => out("It is turned away, for its address is on an IP reputation feed."),
             Fence::Abroad => {
                 let plan = self.plan();
                 guards::abroad(plan.fence.as_ref().and_then(|(_, atlas)| atlas.as_deref()), client)
@@ -244,6 +250,8 @@ enum Fence {
     Trapped,
     /// Somebody blocked them.
     Blocked,
+    /// A list of malicious addresses names them.
+    Listed,
     /// Nobody may come from where they are.
     Abroad,
 }

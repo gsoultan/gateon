@@ -59,6 +59,7 @@ pub fn run() -> Result<()> {
                 .server(reach(&control, log.clone()))
                 .server(locate(&control, log.clone()))
                 .server(guard(&control, log.clone()))
+                .server(list(&control, log.clone()))
                 .server(shift(&control, log.clone()))
                 .server(bar(&control, log.clone()))
                 .server(count(&control, log.clone()))
@@ -192,6 +193,22 @@ fn locate(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("fetch", FETCH, work).logger(log)
+}
+
+/// How soon a feed that somebody has added is fetched.
+const LISTED: Duration = Duration::from_secs(2);
+
+/// Fetches the lists of malicious addresses. One that takes long keeps nobody
+/// else waiting.
+fn list(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, told) = (control.clone(), log.clone());
+    let work = async move |_: Ctx| {
+        let Some((entries, left)) = control.renew_feeds().await else { return Ok(()) };
+        told.info("the IP reputation feeds are in force", &[("entries", &entries)]);
+        left.iter().for_each(|why| told.warn("not all of an IP reputation feed is in force", &[("why", why)]));
+        Ok(())
+    };
+    Job::new("ip-feeds", LISTED, work).logger(log)
 }
 
 /// How soon what somebody asks of `ClamAV` is begun.

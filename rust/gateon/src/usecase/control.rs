@@ -100,6 +100,8 @@ pub struct Control {
     pub(super) walls: std::sync::atomic::AtomicUsize,
     /// What is known of the crawlers of AI vendors.
     pub(super) crawlers: super::crawlers::Crawlers,
+    /// Who is on the lists of malicious addresses.
+    pub(super) feeds: super::feeds::Feeds,
     /// Whether a large file is being received: one at a time, or they could
     /// fill the disk.
     pub receiving: AtomicBool,
@@ -171,6 +173,7 @@ impl Control {
             conduct: <_>::default(),
             walls: <_>::default(),
             crawlers: super::crawlers::Crawlers::default(),
+            feeds: super::feeds::Feeds::default(),
             receiving: AtomicBool::new(false),
         };
         control.begin()?;

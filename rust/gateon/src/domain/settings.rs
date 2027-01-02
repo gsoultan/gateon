@@ -84,7 +84,7 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
     let feeds = |c: &GlobalConfig| advanced(c).ip_reputation.map(|r| r.feed_urls).unwrap_or_default();
     let known = feeds(stored);
     for feed in feeds(proposed).iter().filter(|f| !known.contains(f)) {
-        fetched("an IP reputation feed", feed, Near::Loopback)?;
+        is_feed(feed)?;
     }
     agents(stored, proposed)
 }
@@ -134,6 +134,15 @@ fn base(what: &str, url: &str, near: Near) -> Result<()> {
         return Err(invalid(format!("{what} {url:?} is too long, or has a query or a space in it")));
     }
     fetched(what, url, near)
+}
+
+/// Checks where a list of addresses is fetched from. Whoever can change it on
+/// the way decides who is turned away.
+///
+/// # Errors
+/// Why it is not fetched from there.
+pub fn is_feed(url: &str) -> Result<()> {
+    fetched("an IP reputation feed", url, Near::Loopback)
 }
 
 /// Whether releases can be had from there.

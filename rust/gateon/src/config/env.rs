@@ -143,6 +143,36 @@ pub struct TrafficEnv {
     /// How many requests one backend works on at once, 0 for any number, and
     /// how long another waits for its turn.
     pub at_backends: (Option<u32>, Duration),
+    /// How much the lists of malicious addresses may have.
+    pub feeds: FeedsEnv,
+}
+
+/// How much the lists of malicious addresses may have together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FeedsEnv {
+    /// How many entries.
+    pub entries: Option<usize>,
+    /// How many megabytes.
+    pub megabytes: Option<usize>,
+    /// How much of the Internet, as the length of the one prefix that would
+    /// be as much; and of version 6.
+    pub v4: Option<u32>,
+    /// As above.
+    pub v6: Option<u32>,
+}
+
+impl FeedsEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let of = |name: &str, most: usize| text(name)?.map(|said| number(name, &said, most)).transpose();
+        let bits =
+            |name: &str, most: usize| -> Result<Option<u32>> { Ok(of(name, most)?.and_then(|bits| u32::try_from(bits).ok())) };
+        Ok(Self {
+            entries: of("GATEON_IP_FEED_MAX_ENTRIES", 1 << 30)?,
+            megabytes: of("GATEON_IP_FEED_MAX_MB", 1 << 16)?,
+            v4: bits("GATEON_IP_FEED_COVERAGE_V4", 32)?,
+            v6: bits("GATEON_IP_FEED_COVERAGE_V6", 64)?,
+        })
+    }
 }
 
 impl TrafficEnv {
@@ -163,6 +193,7 @@ impl TrafficEnv {
             uploads: (most("GATEON_FILE_SCAN_MAX_CONCURRENT")?, most("GATEON_FILE_SCAN_MAX_MB")?),
             schemas: (bytes("GATEON_SCHEMA_VALIDATION_MAX_BODY_BYTES")?, most("GATEON_SCHEMA_VALIDATION_MAX_LARGE_BODIES")?),
             plugins: most("GATEON_WASM_MAX_LONG_RUNS")?,
+            feeds: FeedsEnv::from(text)?,
             at_backends: (
                 text(AT_BACKENDS)?.map(|most| zero_or_more(AT_BACKENDS, &most)).transpose()?,
                 time(BACKEND_PATIENCE, text(BACKEND_PATIENCE)?, Duration::from_secs(2))?,
@@ -449,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn a_backend_has_as_many_requests_as_the_environment_says() -> Result<()> {
+    fn backends_and_feeds_have_as_much_as_the_environment_says() -> Result<()> {
         let second = Duration::from_secs(1);
         for (set, expected) in [
             (&[][..], (None, second * 2)),
@@ -458,6 +489,15 @@ mod tests {
         ] {
             assert_eq!(env(set, &[])?.traffic.at_backends, expected);
         }
+        let set = [
+            ("GATEON_IP_FEED_MAX_ENTRIES", "70"),
+            ("GATEON_IP_FEED_MAX_MB", "3"),
+            ("GATEON_IP_FEED_COVERAGE_V4", "5"),
+            ("GATEON_IP_FEED_COVERAGE_V6", "64"),
+        ];
+        let feeds = FeedsEnv { entries: Some(70), megabytes: Some(3), v4: Some(5), v6: Some(64) };
+        assert_eq!((env(&set, &[])?.traffic.feeds, env(&[], &[])?.traffic.feeds), (feeds, FeedsEnv::default()));
+        assert!(env(&[("GATEON_IP_FEED_COVERAGE_V4", "33")], &[]).is_err());
         for (name, value) in [(AT_BACKENDS, "-1"), (BACKEND_PATIENCE, "0"), (BACKEND_PATIENCE, "soon")] {
             assert!(env(&[(name, value)], &[]).is_err_and(|e| e.message.contains(name)), "{name}");
         }

@@ -148,6 +148,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0136](./0136-the-rust-gateway-counts-each-request-once.md) | The Rust gateway counts each request once, where it ends | Accepted |
 | [0137](./0137-the-rust-gateway-keeps-the-busiest-and-adds-up-the-rest.md) | The Rust gateway keeps the busiest paths, hosts and clients, and adds up the rest | Accepted |
 | [0138](./0138-a-rust-backend-has-a-limit-of-requests-and-is-told-who-the-client-is.md) | In Rust, a backend has a limit of requests at once, and may be told who the client is | Accepted |
+| [0139](./0139-a-rust-gateway-keeps-the-last-good-copy-of-every-ip-list.md) | In Rust, the gateway keeps the last good copy of every IP list | Accepted |
 
 ## Conventions
 

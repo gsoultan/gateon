@@ -21,6 +21,7 @@ pub mod discovery;
 pub mod entrypoint;
 pub mod expression;
 pub mod fail;
+pub mod feed;
 pub mod fields;
 pub mod fingerprint;
 pub mod form;

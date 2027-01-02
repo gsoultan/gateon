@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use super::control::Control;
 use super::holding::Share;
+use crate::domain::feed;
 
 const MEGABYTE: u64 = 1024 * 1024;
 
@@ -79,6 +80,24 @@ impl Control {
         };
         let (set, patience) = self.env().traffic.at_backends;
         (Some(set.unwrap_or(usual)).filter(|most| *most > 0), patience)
+    }
+
+    /// How much the lists of malicious addresses may have together: of the
+    /// Internet a sixteenth, and of version 6 what a registry gives one
+    /// network.
+    pub fn room_for_feeds(&self) -> feed::Room {
+        let (entries, megabytes) = match self.tier().as_str() {
+            "minimal" => (250_000, 8),
+            "enterprise" => (4_000_000, 128),
+            _ => (1_000_000, 32),
+        };
+        let set = self.env().traffic.feeds;
+        feed::Room {
+            entries: set.entries.map_or(entries, |most| most as u64),
+            bytes: set.megabytes.map_or(megabytes, |most| most as u64) * MEGABYTE,
+            v4: 1 << (32 - set.v4.unwrap_or(4)),
+            v6: 1 << (64 - set.v6.unwrap_or(32)),
+        }
     }
 
     /// What a request has of the memory for bodies: nothing yet.
