@@ -180,14 +180,15 @@ impl Memory {
                 let book = around.ground.shelf.book(around.route, Some(own), around.ground.waf);
                 let env = around.ground.env;
                 let lesson = around.ground.lessons.lesson(around.route, Some(own), (env.is_learning, env.sample.0));
-                Self::Wall(Box::new(Wall::new(how, around.route.is_empty(), (book, lesson), around.ground)?))
+                let advice = own.advice.0.unwrap_or(false).then(|| own.advice.1.unwrap_or(0));
+                Self::Wall(Box::new(Wall::new(how, around.route.is_empty(), (book, lesson, advice), around.ground)?))
             }
             Work::Recognition(of) => {
                 let book = around.ground.shelf.book(around.route, None, around.ground.waf);
                 Self::Wall(Box::new(Wall::new(
                     Settings::watching(*of, around.ground),
                     false,
-                    (book, <_>::default()),
+                    (book, <_>::default(), None),
                     around.ground,
                 )?))
             }

@@ -149,6 +149,11 @@ pub fn is_feed(url: &str) -> Result<()> {
     fetched("an IP reputation feed", url, Near::Loopback)
 }
 
+/// Whether what clients ask, and a token, may be sent there.
+pub fn is_worker(url: &str) -> bool {
+    base("the advisory worker", url, Near::Loopback).is_ok()
+}
+
 /// Whether releases can be had from there.
 pub fn is_source(url: &str) -> bool {
     base("update.source_url", url, Near::Loopback).is_ok()

@@ -110,3 +110,29 @@ fn what_was_learned_is_read_by_who_may_and_forgotten_when_told() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn who_switches_second_opinions_on_sees_whether_anybody_gives_them() -> Result<()> {
+    for (url, expected) in [
+        (None, r#"{"configured":false,"queueCapacity":0,"#),
+        (
+            Some("https://worker.example"),
+            r#"{"configured":true,"worker":"https://worker.example","mode":"record","queueCapacity":256,"#,
+        ),
+    ] {
+        let dir = scratch::Dir::new()?;
+        let caller = set_up(&dir)?;
+        let home = move_in(&dir);
+        let change = |env: &mut crate::config::Env| {
+            home(env);
+            env.waf.advisor.url = url.map(str::to_owned);
+            env.profile = Some("standard".to_owned());
+        };
+        gated_with(change, |addr, _| {
+            let (status, text) = ask(addr, "GET /v1/waf/advisory", &[("authorization", &caller)], "")?;
+            assert!(status == 200 && text.contains(expected), "{text}");
+            Ok(())
+        })?;
+    }
+    Ok(())
+}

@@ -53,25 +53,7 @@ pub fn run() -> Result<()> {
     let served = beerus::serve(workers, |core| {
         let log = control.logger();
         let app = App::new("gateon").logger(log.clone());
-        let app = if core == 0 {
-            app.server(tend(&control, log.clone()))
-                .server(renew(&control, log.clone()))
-                .server(reach(&control, log.clone()))
-                .server(locate(&control, log.clone()))
-                .server(guard(&control, log.clone()))
-                .server(list(&control, log.clone()))
-                .server(ask(&control, log.clone()))
-                .server(shift(&control, log.clone()))
-                .server(bar(&control, log.clone()))
-                .server(count(&control, log.clone()))
-                .server(keep(&control, log.clone()))
-                .server(find(&control, log.clone()))
-                .server(trace(&control, log.clone()))
-                .server(file(&control, log.clone()))
-                .server(look(&control, &log))
-        } else {
-            app
-        };
+        let app = if core == 0 { tended(app, &control, &log) } else { app };
         match listeners(&control, &management, &doors, &log) {
             Ok((server, sweeper, doors)) => doors.into_iter().fold(app.server(server).server(sweeper), App::server),
             Err(e) => app.server(Failed(e)),
@@ -79,6 +61,12 @@ pub fn run() -> Result<()> {
     });
     finish(&control, &log);
     served
+}
+
+/// Gives the core all that has to be done now and then.
+fn tended(app: App, control: &Arc<Control>, log: &Logger) -> App {
+    let all = [tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file];
+    all.into_iter().fold(app, |app, job| app.server(job(control, log.clone()))).server(look(control, log))
 }
 
 /// Tried once before the cores start, for one clear message instead of one
@@ -304,6 +292,19 @@ fn shift(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("canary", Duration::from_secs(1), work).logger(log)
+}
+
+/// How long the advisory worker waits for more to be asked about.
+const GATHERED: Duration = Duration::from_secs(2);
+
+/// Asks the advisory worker about requests that were let through.
+fn consult(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| {
+        control.ask_worker().await;
+        Ok(())
+    };
+    Job::new("advisory", GATHERED, work).logger(log)
 }
 
 /// Writes down the traces of requests.

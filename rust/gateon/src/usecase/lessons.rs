@@ -201,7 +201,7 @@ impl Lessons {
 ///
 /// Who sent it is not in it, and no credential is: a header that has one is
 /// left out, and of a parameter the name stays, which an exception is for.
-fn written<'h>(of: &Taken<'_>, headers: impl Iterator<Item = (&'h str, &'h [u8])>) -> Option<String> {
+pub(super) fn written<'h>(of: &Taken<'_>, headers: impl Iterator<Item = (&'h str, &'h [u8])>) -> Option<String> {
     let path = of.path.0;
     if path.len() > LONGEST || of.query.len() > LONGEST || redact::text(path) != path {
         return None;

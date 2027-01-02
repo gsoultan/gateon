@@ -130,6 +130,9 @@ pub struct Wall {
     pub book: Book,
     /// What the gateway learns from what it lets through.
     pub lesson: Lesson,
+    /// Whether somebody else is asked about what it lets through: about what
+    /// it noticed something in, and about one of so many of the others.
+    pub advice: Option<u32>,
     waf: Arc<Waf>,
 }
 
@@ -393,14 +396,20 @@ impl Wall {
     ///
     /// # Errors
     /// When the engine cannot be built.
-    pub fn new(how: Settings, is_first: bool, (book, lesson): (Book, Lesson), ground: &Ground<'_>) -> Result<Self> {
+    pub fn new(
+        how: Settings,
+        is_first: bool,
+        (book, lesson, advice): (Book, Lesson, Option<u32>),
+        ground: &Ground<'_>,
+    ) -> Result<Self> {
         let waf = ground.engine(&how.engine)?;
-        let is_passed = !is_first && !book.is_own && ground.first.get() == Some(&how);
+        // The one before asks nobody.
+        let is_passed = !is_first && !book.is_own && advice.is_none() && ground.first.get() == Some(&how);
         if is_first {
             // There is one.
             let _ = ground.first.set(how.clone());
         }
-        Ok(Self { how, is_passed, book, lesson, waf })
+        Ok(Self { how, is_passed, book, lesson, advice, waf })
     }
 
     /// Looks at all of a request but its body.

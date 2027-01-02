@@ -8,6 +8,7 @@
 
 mod accounts;
 mod acme;
+mod advisor;
 mod antivirus;
 mod asked;
 mod assistant;
@@ -57,6 +58,7 @@ mod quota;
 mod relay;
 mod route_certificate;
 mod rules;
+mod searches;
 mod secure;
 mod settings;
 mod setup;
@@ -78,6 +80,7 @@ mod unlisted;
 mod updates;
 mod zone;
 
+pub use advisor::{Advised, Noticed};
 pub use asked::Asked;
 pub use certificates::Stored;
 pub use control::Control;

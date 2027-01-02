@@ -102,6 +102,9 @@ pub struct Control {
     pub(super) crawlers: super::crawlers::Crawlers,
     /// Who is on the lists of malicious addresses.
     pub(super) feeds: super::feeds::Feeds,
+    /// What is made of requests that the firewall let through: who tried
+    /// until it did, and what somebody else says of them.
+    pub(super) hindsight: (super::searches::Searches, super::advisor::Advisor),
     /// The traces on their way to the disk.
     pub(super) tracing: super::tracing::Tracing,
     /// Of whom others are asked.
@@ -134,7 +137,7 @@ impl Control {
     /// When the configuration cannot be used.
     pub fn open(env: Env) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&env.data_dir)?;
-        let mut control = Self {
+        Self {
             budget: Budget::new(env.sign_ins_per_minute),
             globals: Globals::load(&env.files.global, env.encryption_key.as_deref())?,
             env,
@@ -179,10 +182,15 @@ impl Control {
             feeds: super::feeds::Feeds::default(),
             opinions: super::opinions::Opinions::default(),
             tracing: <_>::default(),
+            hindsight: <_>::default(),
             receiving: AtomicBool::new(false),
-        };
-        control.begin()?;
-        Ok(Arc::new(control))
+        }
+        .begun()
+    }
+
+    fn begun(mut self) -> Result<Arc<Self>> {
+        self.begin()?;
+        Ok(Arc::new(self))
     }
 
     /// Reads what is configured.

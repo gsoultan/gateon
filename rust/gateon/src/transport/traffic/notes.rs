@@ -10,10 +10,11 @@ use std::net::IpAddr;
 use beerus::Level;
 use kinetio_http::Request;
 
+use super::chain::Passage;
 use super::{Traffic, draft};
 use crate::domain::audit;
 use crate::domain::threat::{Finding, Outcome, Severity, Sighting};
-use crate::usecase::{About, Noted};
+use crate::usecase::{About, Noted, Taken};
 
 /// The most that is copied of the headers, in bytes.
 const HEADERS: usize = 4 * 1024;
@@ -91,6 +92,23 @@ pub fn refused(kind: &'static str, category: &'static str, severity: Severity, d
     }
 }
 
+/// What is said of a request that got through after so many that did not.
+fn found_a_way(tries: usize) -> Finding {
+    Finding {
+        outcome: Outcome::Detected,
+        score: 50.0,
+        advice: "Read the request. If it is an attack, add a rule that refuses it. If it is somebody who tried again after the \
+                 firewall refused them wrongly, make an exception for the path and field."
+            .into(),
+        ..refused(
+            "waf_evasion_suspected",
+            "evasion",
+            Severity::High,
+            format!("The firewall refused {tries} different attacks of this client here, and then let this request through."),
+        )
+    }
+}
+
 /// How much something that is so bad counts for, out of 100.
 pub const fn points(severity: Severity) -> f64 {
     match severity {
@@ -122,20 +140,49 @@ impl Traffic {
             if client.is_none() {
                 finding.details.push_str(&format!(" It was in the answer to {ip}."));
             }
-            let agent = super::first(req, "user-agent").unwrap_or_default();
-            Sighting {
-                finding,
-                client,
-                print,
-                route: route.to_owned(),
-                method: req.method().as_str().to_owned(),
-                uri: req.target().to_owned(),
-                agent: agent.to_owned(),
-                headers: headers(req),
-                reputation: 100.0 - self.control.threat(ip),
-                at: audit::now(),
-            }
+            Sighting { finding, client, print, ..self.sighting(req, (ip, route)) }
         });
+    }
+
+    /// What is to be known of a request that something was found in.
+    fn sighting(&self, req: &Request<'_>, (ip, route): (IpAddr, &str)) -> Sighting {
+        Sighting {
+            finding: Finding::default(),
+            client: Some(ip),
+            print: String::new(),
+            route: route.to_owned(),
+            method: req.method().as_str().to_owned(),
+            uri: req.target().to_owned(),
+            agent: super::first(req, "user-agent").unwrap_or_default().to_owned(),
+            headers: headers(req),
+            reputation: 100.0 - self.control.threat(ip),
+            at: audit::now(),
+        }
+    }
+
+    /// Looks at a request that is over once more: whether it got through
+    /// after others like it did not, and whether the worker is to be asked.
+    pub(super) fn look_back(&self, passage: &Passage<'_>, route: &str, is_tls: bool) {
+        let (req, draft) = (passage.req, &passage.draft);
+        let (client, went) = (draft.client, (route, draft.method(), &*draft.path.routed));
+        if let Some(tried) = passage.tried {
+            return self.control.refused(client, went, tried);
+        }
+        if !passage.tab.is_forwarded.get() {
+            return;
+        }
+        if let Some(tries) = self.control.got_through(client, went) {
+            self.witness(found_a_way(tries), req, is_tls, (client, route));
+        }
+        if let Some(noticed) = &passage.noticed {
+            let (path, query) = ((req.path(), went.2), req.query().unwrap_or_default());
+            let taken = Taken { route, method: went.1, path, query };
+            let headers = req.headers().iter().map(|header| (header.name, header.value));
+            self.control.consult(noticed, &taken, headers, || Sighting {
+                print: draft::print(req, &self.control, is_tls).unwrap_or_default(),
+                ..self.sighting(req, (client, route))
+            });
+        }
     }
 }
 

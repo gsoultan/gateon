@@ -69,6 +69,8 @@ mod keep;
 #[cfg(test)]
 mod ledger_tests;
 mod login;
+#[cfg(test)]
+mod look_back_tests;
 mod notes;
 #[cfg(test)]
 mod opinion_tests;
@@ -631,6 +633,7 @@ impl<S: Service> Entrance<S> {
             self.traffic.witness(odd, passage.req, self.door.is_tls, (passage.draft.client, route));
         }
         self.learn(passage, route, status);
+        self.traffic.look_back(passage, route, self.door.is_tls);
     }
 
     /// Learns from a request that the backend itself answered, and did not

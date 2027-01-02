@@ -19,7 +19,7 @@ const HOPS: [&str; 9] = [
 /// The headers the gateway answers for. Whatever a client sends under these
 /// names is replaced, and so is every spelling a backend may take for them:
 /// PHP, WSGI and nginx read `X_Real_IP` as `X-Real-IP`.
-const VOUCHED: [&str; 11] = [
+const VOUCHED: [&str; 13] = [
     "x-real-ip",
     "x-forwarded-for",
     "x-forwarded-host",
@@ -31,6 +31,8 @@ const VOUCHED: [&str; 11] = [
     "x-gateon-anomaly-score",
     "x-gateon-threat-type",
     "x-gateon-waf-matched",
+    "x-gateon-ip-reputation-score",
+    "x-gateon-ip-reputation-block",
 ];
 
 /// Whether a header is about the connection it came over. `named` is the

@@ -9,12 +9,12 @@ use beerus::httpx::HttpInput;
 use beerus::{Code, Error, Result};
 use gateon_proto::v1;
 use gateon_waf::switches::Switches;
-use kinetio_http::json::{ToJson, to_vec};
+use kinetio_http::json::{Number, ToJson, Value, to_vec};
 
 use super::accounts::id;
 use super::api::{Access, Api, At, json, nothing, number, text};
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{LEARNED, Learned, Wanted};
+use crate::usecase::{Advised, LEARNED, Learned, Wanted};
 
 /// What is said of a route that nothing is learned from.
 const UNKNOWN: &str = "no route of that name is learning its schema";
@@ -157,20 +157,27 @@ impl From<Learned> for OfTraffic {
     }
 }
 
-#[derive(Default, ToJson)]
-struct Advisory {
-    configured: bool,
-    #[json(rename = "queueCapacity")]
-    capacity: u64,
-    queued: u64,
-    offered: u64,
-    dropped: u64,
-    sent: u64,
-    failed: u64,
-    flagged: u64,
-    unmatched: u64,
-    #[json(rename = "lastContact")]
-    last_contact: i64,
+/// How it goes with the advisory worker. What there is nothing of is left
+/// out.
+fn advisory(of: Advised) -> Value {
+    let number = |n: u64| Value::Number(Number::Int(i64::try_from(n).unwrap_or(i64::MAX)));
+    let mut all = vec![("configured", Value::Bool(of.worker.is_some()))];
+    let (worker, mode) = of.worker.unwrap_or_default();
+    let texts = [("worker", worker), ("mode", mode.to_owned()), ("lastError", of.contact.1)];
+    all.extend(texts.into_iter().filter(|(_, text)| !text.is_empty()).map(|(name, text)| (name, Value::String(text))));
+    let numbers = [
+        ("queueCapacity", of.waiting.0 as u64),
+        ("queued", of.waiting.1 as u64),
+        ("offered", of.offered.0),
+        ("dropped", of.offered.1),
+        ("sent", of.sent.0),
+        ("failed", of.sent.1),
+        ("flagged", of.flagged.0),
+        ("unmatched", of.flagged.1),
+        ("lastContact", of.contact.0.unsigned_abs()),
+    ];
+    all.extend(numbers.into_iter().map(|(name, n)| (name, number(n))));
+    Value::Object(all.into_iter().map(|(name, value)| (name.to_owned(), value)).collect())
 }
 
 /// What was learned from the requests that the firewall let through.
@@ -182,7 +189,7 @@ fn learned(api: &mut Api) {
         .run_json(async |at: At, (): ()| at.run(|c| Ok(c.lessons().sample())).await);
     api.op("GetWafAdvisory", read)
         .rest("GET /v1/waf/advisory", nothing)
-        .run_json(async |_: At, (): ()| Ok(to_vec(&Advisory::default())));
+        .run_json(async |at: At, (): ()| at.run(|c| Ok(to_vec(&advisory(c.advice())))).await);
     api.op("ListWafSchemaDrafts", read).rest("GET /v1/waf/schema-drafts", nothing).run_json(async |at: At, (): ()| {
         let (drafts, rejected) = at.run(|c| Ok(c.lessons().drafts())).await?;
         Ok(to_vec(&Drafts { drafts: drafts.into_iter().map(Into::into).collect(), rejected, most: LEARNED as u64 }))

@@ -293,6 +293,31 @@ pub struct WafEnv {
     pub is_learning: bool,
     /// One of how many requests is kept to tune it with, and how many at once.
     pub sample: (Option<u32>, Option<usize>),
+    /// How many clients are followed who look for a way through it, and how
+    /// many tries make them one.
+    pub searches: (Option<usize>, Option<usize>),
+    /// Who is asked about what it lets through.
+    pub advisor: AdvisorEnv,
+}
+
+/// The worker that is asked for a second opinion.
+#[derive(Clone, Default)]
+pub struct AdvisorEnv {
+    /// Where it is.
+    pub url: Option<String>,
+    /// What it knows the gateway by.
+    pub token: Option<String>,
+    /// What its opinion does.
+    pub mode: Option<String>,
+    /// How many requests wait for it at the most.
+    pub most: Option<usize>,
+}
+
+// The token is a secret, and so may be a part of the address.
+impl std::fmt::Debug for AdvisorEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdvisorEnv").field("mode", &self.mode).field("most", &self.most).finish_non_exhaustive()
+    }
 }
 
 impl WafEnv {
@@ -300,6 +325,7 @@ impl WafEnv {
         let (rate, kept) = ("GATEON_WAF_CORPUS_SAMPLE_RATE", "GATEON_WAF_CORPUS_ENTRIES");
         let largest = "GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT";
         let at_once = "GATEON_WAF_MAX_LARGE_BODY_INSPECTIONS";
+        let (clients, tries, samples) = ("GATEON_WAF_BYPASS_SOURCES", "GATEON_WAF_BYPASS_REFUSALS", "GATEON_WAF_ADVISORY_QUEUE");
         Ok(Self {
             has_git: text("GATEON_WAF_GIT_SMART_HTTP")?.is_some_and(|text| is_yes(&text)),
             leak: text("GATEON_WAF_DLP_ACTION")?,
@@ -314,6 +340,16 @@ impl WafEnv {
                 text(rate)?.map(|text| one_in(rate, &text)).transpose()?.flatten(),
                 text(kept)?.map(|most| number(kept, &most, 1 << 16)).transpose()?,
             ),
+            searches: (
+                text(clients)?.map(|most| zero_or_more(clients, &most)).transpose()?.map(|most| most.min(1 << 16) as usize),
+                text(tries)?.map(|most| number(tries, &most, 32)).transpose()?.map(|tries| tries.max(2)),
+            ),
+            advisor: AdvisorEnv {
+                url: text("GATEON_WAF_ADVISORY_URL")?,
+                token: text("GATEON_WAF_ADVISORY_TOKEN")?,
+                mode: text("GATEON_WAF_ADVISORY_MODE")?.map(|mode| mode.to_ascii_lowercase()),
+                most: text(samples)?.map(|most| count(samples, &most)).transpose()?.map(|most| most.min(4096)),
+            },
             log: text("GATEON_WAF_AUDIT_LOG_MAX_MB")?.map(|most| megabytes(&most)).transpose()?,
         })
     }
@@ -639,6 +675,23 @@ mod tests {
     }
 
     #[test]
+    fn what_is_done_about_those_let_through_is_as_the_environment_says() -> Result<()> {
+        let said = [
+            ("GATEON_WAF_BYPASS_SOURCES", "0"),
+            ("GATEON_WAF_BYPASS_REFUSALS", "1"),
+            ("GATEON_WAF_ADVISORY_URL", "https://worker.example"),
+            ("GATEON_WAF_ADVISORY_TOKEN", "s3cr3t"),
+            ("GATEON_WAF_ADVISORY_MODE", "Reputation"),
+            ("GATEON_WAF_ADVISORY_QUEUE", "9000"),
+        ];
+        let (on, off) = (env(&said, &[])?.waf, env(&[], &[])?.waf);
+        assert_eq!((on.searches, off.searches), ((Some(0), Some(2)), (None, None)));
+        assert_eq!((on.advisor.mode.as_deref(), on.advisor.most, off.advisor.url), (Some("reputation"), Some(4096), None));
+        assert!(!format!("{on:?}").contains("s3cr3t") && on.advisor.token.as_deref() == Some("s3cr3t"));
+        Ok(())
+    }
+
+    #[test]
     fn what_is_set_and_not_understood_is_refused() {
         for (name, value) in [
             ("PORT", "http"),
@@ -655,6 +708,8 @@ mod tests {
             ("GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT", "64KB"),
             ("GATEON_WAF_CORPUS_SAMPLE_RATE", "1%"),
             ("GATEON_WAF_CORPUS_ENTRIES", "65537"),
+            ("GATEON_WAF_BYPASS_REFUSALS", "33"),
+            ("GATEON_WAF_ADVISORY_QUEUE", "0"),
         ] {
             let refusal = env(&[(name, value)], &[]).err().map(|e| e.message).unwrap_or_default();
             assert!(refusal.contains(name), "{name}={value}: {refusal}");

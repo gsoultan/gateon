@@ -10,10 +10,12 @@ use gateon_waf::gwaf::{Decision, Reason, TargetKind, Transaction};
 use kinetio_http::{StatusCode, Version};
 
 use super::chain::Passage;
+use super::draft;
 use super::notes::{points, refused};
 use super::reply::Said;
 use super::screen::Eye;
 use crate::domain::cause::Cause;
+use crate::domain::fingerprint::apart;
 use crate::domain::policy::Change;
 use crate::domain::suspicion::{MEASURED, SAMPLE, broken, hidden, is_forged, is_no_browser, is_noise};
 use crate::domain::threat::{Finding, Outcome, Place, Severity};
@@ -181,6 +183,9 @@ impl<'a> Passage<'a> {
         if !wall.lesson.is_none() {
             self.lesson = Some(&wall.lesson);
         }
+        if let Some(rate) = wall.advice {
+            self.noticed.get_or_insert_default().rate = rate;
+        }
         if wall.is_passed {
             return Ok(());
         }
@@ -207,6 +212,9 @@ impl<'a> Passage<'a> {
         self.decided(wall, &seen, &decision)?;
         if !how.is_narrow() {
             self.draft.set("X-Gateon-Reputation", Change::Set(format!("{reputation:.0}")));
+            if let Some(print) = draft::print(self.req, control, self.draft.is_tls) {
+                self.draft.set("X-Gateon-Fingerprint", Change::Set(apart(&print).1.to_owned()));
+            }
         }
         if how.socket.is_some() && self.draft.is_upgrade {
             // What is packed could not be read.
@@ -372,10 +380,16 @@ impl<'a> Passage<'a> {
             self.told.push(("the firewall would have refused a request", finding(decision)));
         }
         if !decision.is_blocked() {
+            if let Some(noticed) = &mut self.noticed {
+                seen.matches().for_each(|one| noticed.add(one.rule.derived_from.unwrap_or(one.rule.id).0));
+                noticed.is_outside |= matches!(decision.reason(), Reason::Schema);
+            }
             return Ok(());
         }
         self.told.push(("the firewall refused a request", finding(decision)));
         if is_held_against(decision) {
+            let found = decision.finding().map(|found| (found.rule().id.0, found.matched()));
+            self.tried = Some(self.traffic.control.tried((found, self.req.target())));
             self.traffic.control.fault(self.draft.client, ATTACK);
         }
         debug_assert!(!wall.how.is_watching());
