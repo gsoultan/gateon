@@ -15,7 +15,8 @@ use gateon_proto::v1;
 use kinetio_http::json::Parser;
 use kinetio_http::protobuf::Message;
 
-use super::sealed::{self, References, Vault};
+use super::given::{self, Given};
+use super::sealed::{self, References, Var, Vault};
 use crate::domain::fail::invalid;
 use crate::domain::secret;
 
@@ -24,6 +25,7 @@ use crate::domain::secret;
 pub struct Globals {
     path: PathBuf,
     vault: Vault,
+    given: Given,
     state: RwLock<State>,
     changes: AtomicU64,
 }
@@ -47,6 +49,10 @@ impl Globals {
     /// gateway does not start then: on defaults, it would be one without its
     /// rules.
     pub fn load(path: &Path, encryption_key: Option<&str>) -> Result<Self> {
+        Self::load_in(&var, path, encryption_key)
+    }
+
+    fn load_in(var: Var<'_>, path: &Path, encryption_key: Option<&str>) -> Result<Self> {
         let vault = Vault::new(encryption_key)?;
         let mut config = defaults()?;
         let refused = |why: String| invalid(format!("{}: {why}", path.display()));
@@ -59,15 +65,16 @@ impl Globals {
             Err(e) if e.kind() == ErrorKind::NotFound => false,
             Err(e) => return Err(refused(e.to_string())),
         };
-        let references = vault.open(&mut config, &var).map_err(|e| refused(e.message))?;
+        let references = vault.open(&mut config, var).map_err(|e| refused(e.message))?;
         if let Some(pow) = config.security_advanced.as_mut().and_then(|s| s.pow.as_mut())
             && (pow.secret.trim().is_empty() || pow.secret.trim().eq_ignore_ascii_case("changeme"))
         {
             // Everyone knows the one it was shipped with.
             pow.secret = HEXLOWER.encode(&secret::random::<32>()?);
         }
+        let given = given::fill(&mut config, var);
         let state = RwLock::new(State { config: Arc::new(config), references, is_saved });
-        Ok(Self { path: path.to_owned(), vault, state, changes: AtomicU64::new(0) })
+        Ok(Self { path: path.to_owned(), vault, given, state, changes: AtomicU64::new(0) })
     }
 
     fn read(&self) -> State {
@@ -105,6 +112,7 @@ impl Globals {
 
     fn write(&self, state: &mut State, config: v1::GlobalConfig, references: References) -> Result<()> {
         let mut written = config.clone();
+        self.given.take_out(&mut written);
         self.vault.close(&mut written, &references)?;
         let text = gateon_proto::json::encode_file(&written).map_err(Error::internal)?;
         write_whole(&self.path, &text)?;
@@ -263,6 +271,24 @@ mod tests {
     use crate::scratch;
 
     const KEY: Option<&str> = Some("an encryption key of some length");
+
+    #[test]
+    fn what_the_environment_says_is_in_force_and_not_written() -> Result<()> {
+        let dir = scratch::Dir::new()?;
+        let path = dir.path().join("global.json");
+        let email = |globals: &Globals| globals.get().tls.clone().unwrap_or_default().email;
+        for said in ["a@a.example", "b@b.example"] {
+            let var = |name: &str| (name == "GATEON_TLS_EMAIL").then(|| said.to_owned());
+            let globals = Globals::load_in(&var, &path, None)?;
+            assert_eq!(email(&globals), said);
+            globals.update(|config| {
+                config.log.get_or_insert_default().level = "debug".into();
+                Ok(())
+            })?;
+            assert_eq!((email(&globals).as_str(), email(&Globals::load_in(&|_| None, &path, None)?).as_str()), (said, ""));
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_file_is_read_over_the_defaults_and_written_back() -> Result<()> {

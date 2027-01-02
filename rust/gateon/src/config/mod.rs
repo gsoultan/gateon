@@ -4,6 +4,7 @@
 //! What the operator configures: the environment and `global.json`.
 
 mod env;
+mod given;
 mod global;
 mod management;
 mod sealed;
