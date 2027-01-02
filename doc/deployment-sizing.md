@@ -106,6 +106,7 @@ requests in flight against a 2s backend.
 | `GATEON_WAF_AUDIT_LOG_MAX_MB` | 32 / 128 / 512 by profile | The most one WAF audit log under `<data-dir>/audit/waf/` and its rotated copy `name.1` may hold together; `0` lifts it. There is one log for the gateway-wide WAF and one for each route with its own WAF. See ADR 0112. |
 | `GATEON_THREAT_FOLD_WINDOW_SECONDS` | 300 / 60 / 60 by profile | How long a refusal repeated for the same reason (a shunned address, a rate limit, a geofence) is counted on the row of its first occurrence instead of adding a threat row and an audit row per request. `0` keeps a row per request. `GATEON_THREAT_FOLD_MAX_OPEN` (1024 / 4096 / 16384) bounds the rows open at once. See ADR 0114. |
 | `GATEON_ACCESS_LOG_MAX_PER_SECOND` | 50 / 100 / 200 by profile | The most access-log lines written in one second across the gateway; `0` lifts it. Keeps the access log under journald's default rate limit (10000 lines in 30 s), past which journald drops the service's ERRORs and security events too. A WARN once a minute says how many were left out. |
+| `GATEON_ACCESS_LOG_SAMPLE_RATE` | 1 | One request in so many is written in the access log; `0` writes none. |
 | `GOMAXPROCS` | from cgroup | Go 1.25+ derives this from cgroup CPU bandwidth, so a container with a CPU limit is usually already correct. Set it explicitly if not. |
 | `GOGC` | `100` | Standard Go GC tuning. Lower trades CPU for memory. |
 

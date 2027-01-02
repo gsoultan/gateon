@@ -101,6 +101,9 @@ impl Files {
     }
 }
 
+/// Of how many requests one is written down.
+const LINES_ONE_IN: &str = "GATEON_ACCESS_LOG_SAMPLE_RATE";
+
 /// The environment's limits on the traffic.
 #[derive(Clone, Copy, Debug)]
 pub struct TrafficEnv {
@@ -115,6 +118,9 @@ pub struct TrafficEnv {
     pub most_of_one: Option<usize>,
     /// How many lines of the access log are written in a second; 0 is all.
     pub most_lines: Option<u32>,
+    /// Of how many requests one is written in the access log; none for none
+    /// at all.
+    pub one_line_in: Option<u32>,
     /// How many answers may be compressed with Brotli at once.
     pub most_brotli: Option<usize>,
     /// How many steps an expression of a `policy` may take for one request.
@@ -142,6 +148,7 @@ impl TrafficEnv {
             quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
             most_lines: text("GATEON_ACCESS_LOG_MAX_PER_SECOND")?.map(|most| lines(&most)).transpose()?,
+            one_line_in: text(LINES_ONE_IN)?.map_or(Ok(Some(1)), |rate| one_in(LINES_ONE_IN, &rate))?,
             most_brotli: most("GATEON_COMPRESS_MAX_BROTLI_ENCODERS")?,
             steps: bytes("GATEON_POLICY_CEL_COST_LIMIT")?.map_or(STEPS, |steps| steps as u64),
             most_ranges: bytes("GATEON_AI_AGENT_MAX_PREFIXES")?,
@@ -191,7 +198,7 @@ impl WafEnv {
             ),
             is_learning: text("GATEON_WAF_SCHEMA_LEARNING")?.is_some_and(|text| is_yes(&text)),
             sample: (
-                text(rate)?.map(|rate| one_in(&rate)).transpose()?.flatten(),
+                text(rate)?.map(|text| one_in(rate, &text)).transpose()?.flatten(),
                 text(kept)?.map(|most| number(kept, &most, 1 << 16)).transpose()?,
             ),
             log: text("GATEON_WAF_AUDIT_LOG_MAX_MB")?.map(|most| megabytes(&most)).transpose()?,
@@ -363,8 +370,8 @@ fn count(name: &str, text: &str) -> Result<usize> {
     number(name, text, 65_535)
 }
 
-fn one_in(text: &str) -> Result<Option<u32>> {
-    let refused = |_| invalid(format!("GATEON_WAF_CORPUS_SAMPLE_RATE is {text:?}, which is not a number; 0 is for none"));
+fn one_in(name: &str, text: &str) -> Result<Option<u32>> {
+    let refused = |_| invalid(format!("{name} is {text:?}, which is not a number; 0 is for none"));
     text.parse().map(|rate| Some(rate).filter(|rate| *rate > 0)).map_err(refused)
 }
 
@@ -413,6 +420,16 @@ mod tests {
             let env = env(&[], &["/var/lib/gateon", "/etc/gateon"])?;
             assert_eq!((env.data_dir, env.files.global), ("/var/lib/gateon".into(), "/etc/gateon/global.json".into()));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn one_in_so_many_requests_is_written_down_as_the_environment_says() -> Result<()> {
+        for (said, wanted) in [(None, Some(1)), (Some("20"), Some(20)), (Some("0"), None)] {
+            let set: Vec<_> = said.map(|rate| (LINES_ONE_IN, rate)).into_iter().collect();
+            assert_eq!(env(&set, &[])?.traffic.one_line_in, wanted, "{said:?}");
+        }
+        assert!(env(&[(LINES_ONE_IN, "often")], &[]).is_err_and(|e| e.message.contains(LINES_ONE_IN)));
         Ok(())
     }
 

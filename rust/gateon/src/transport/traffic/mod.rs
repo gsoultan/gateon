@@ -17,6 +17,7 @@ use kinetio_http::{HeaderList, Method, Request, Response, Service, StatusCode};
 
 use self::chain::Passage;
 use self::crowd::Crowd;
+use self::diary::Diary;
 use self::draft::Draft;
 use self::ears::Ears;
 use self::encoders::{Encoders, Reads};
@@ -47,6 +48,9 @@ mod body_tests;
 mod chain;
 mod challenge;
 mod crowd;
+mod diary;
+#[cfg(test)]
+mod diary_tests;
 mod draft;
 mod ears;
 mod encoders;
@@ -113,6 +117,8 @@ pub struct Traffic {
     encoders: Encoders,
     /// Whom and what this core has served.
     crowd: Crowd,
+    /// How many requests there were since one was written down.
+    unwritten: Cell<u32>,
     /// How many are kept busy with nonsense.
     teased: Rc<Cell<usize>>,
 }
@@ -130,7 +136,16 @@ impl Traffic {
         });
         let encoders = Encoders::new(most.div_ceil(env.workers.max(1)));
         let start = secret::random::<8>().map_or_else(|_| u64::from(std::process::id()), u64::from_ne_bytes);
-        Self { control, forwarder, plan, names: Cell::new(start), encoders, crowd: Crowd::default(), teased: Rc::default() }
+        Self {
+            control,
+            forwarder,
+            plan,
+            names: Cell::new(start),
+            encoders,
+            crowd: Crowd::default(),
+            unwritten: Cell::new(0),
+            teased: Rc::default(),
+        }
     }
 
     /// What it serves for.
@@ -142,6 +157,15 @@ impl Traffic {
     pub fn sweep(&self) {
         self.forwarder.sweep();
         self.control.hear(self.crowd.hand_over());
+    }
+
+    /// Whether a request is one of those that are written down: one in so
+    /// many, as the environment has it.
+    fn is_sampled(&self) -> bool {
+        let Some(rate) = self.control.env().traffic.one_line_in else { return false };
+        let count = self.unwritten.get() + 1;
+        self.unwritten.set(if count >= rate { 0 } else { count });
+        count >= rate
     }
 
     /// A name no other request has. It is no secret, and nothing is asked of
@@ -431,6 +455,7 @@ impl<S: Service> Entrance<S> {
         let entry = plan.entry(&self.door.id);
         let counted = Counted::new(req, entry, &self.traffic.crowd);
         let (tab, id) = (&counted.tab, Id::of(req, || self.traffic.name()));
+        let diary = Diary::new(&self.traffic, (req, id), tab, entry);
         let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, tab, after);
         let path = match self.arrive(req, &plan) {
             Ok(path) => path,
@@ -441,6 +466,7 @@ impl<S: Service> Entrance<S> {
         };
         let way = self.choose(&plan, req, &path);
         way.into_iter().for_each(|way| {
+            diary.take(way);
             counted.take(&way.tally, self.traffic.crowd.place(req.header("host").unwrap_or_default(), &path.routed))
         });
         let is_secure = self.is_secure(req);
@@ -561,18 +587,6 @@ impl<S: Service> Entrance<S> {
             self.traffic.witness(odd, passage.req, self.door.is_tls, (passage.draft.client, route));
         }
         self.learn(passage, route, status);
-        let Some(name) = passage.log else { return };
-        let (draft, took) = (&passage.draft, passage.tab.came.elapsed().as_micros() as f64 / 1000.0);
-        let about: [(&str, &dyn std::fmt::Display); 7] = [
-            ("route", &name.unwrap_or(&self.door.id)),
-            ("method", &draft.method()),
-            ("path", &passage.req.path()),
-            ("status", &status),
-            ("ms", &took),
-            ("client", &draft.client),
-            ("request_id", &draft.id),
-        ];
-        self.traffic.control.log_of_request(Level::Info, "request", &about);
     }
 
     /// Learns from a request that the backend itself answered, and did not

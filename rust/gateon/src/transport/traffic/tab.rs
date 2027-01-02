@@ -86,9 +86,15 @@ impl Tab {
         self.packed.set((before.saturating_add(from as u64), after.saturating_add(to as u64)));
     }
 
-    fn done(&self, method: usize, protocol: usize) -> Done {
+    /// What it is said to have been answered.
+    pub fn told(&self) -> u16 {
         let is_gone = self.status.get() == 0 || (self.cause.get() == Some(Cause::Left) && self.status.get() == NO_BODY);
-        let status = if is_gone { GONE } else { self.status.get() };
+        if is_gone { GONE } else { self.status.get() }
+    }
+
+    fn done(&self, method: usize, protocol: usize) -> Done {
+        let status = self.told();
+        let is_gone = status == GONE;
         let cause = self.cause.get().or_else(|| is_gone.then_some(Cause::Left));
         let fate = match status {
             _ if self.is_forwarded.get() => Fate::Forwarded,

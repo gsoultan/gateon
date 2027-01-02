@@ -156,6 +156,8 @@ pub struct Served {
     pub stream: Option<Arc<Way>>,
     /// How long a backend may take to begin its answer.
     pub answering: Duration,
+    /// Whether all that comes to it is written in the access log.
+    pub is_logged: bool,
 }
 
 impl Served {
@@ -386,7 +388,10 @@ impl Plan {
             let answering = wait(entrypoint.write_timeout_ms).map_or(USUAL, Duration::from_millis);
             let name = if entrypoint.name.is_empty() { id.clone() } else { entrypoint.name.clone() };
             let (all, astray) = before.entry(id).map(|known| (known.all.clone(), known.astray.clone())).unwrap_or_default();
-            self.entries.insert(id.clone(), Served { name, all, astray, ways, stream, answering });
+            self.entries.insert(
+                id.clone(),
+                Served { name, all, astray, ways, stream, answering, is_logged: entrypoint.access_log_enabled },
+            );
         }
     }
 

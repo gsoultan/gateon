@@ -76,8 +76,6 @@ pub struct Passage<'a> {
     pub is_answered: bool,
     /// What its page gets that nobody sees.
     pub lure: String,
-    /// Whether it is written down, and under which name.
-    pub log: Option<Option<&'a str>>,
 }
 
 fn seconds(wait: Duration) -> String {
@@ -120,7 +118,6 @@ impl<'a> Passage<'a> {
             lesson: None,
             is_answered: false,
             lure: String::new(),
-            log: None,
         }
     }
 
@@ -159,9 +156,9 @@ impl<'a> Passage<'a> {
     /// What the request is answered when it does not get through.
     async fn pass(&mut self, link: &'a Link) -> Result<(), Said> {
         match &link.policy.work {
-            Work::Log(name) => self.log = Some(name.as_deref()),
-            // Every route is measured.
-            Work::Measure(_) | Work::RequestId => {}
+            // Every route is measured, and what is written down is written at
+            // the end.
+            Work::Log(_) | Work::Measure(_) | Work::RequestId => {}
             Work::Path(reroute) => {
                 if reroute.is_told() {
                     // The path is one of a request, and has nothing in it
