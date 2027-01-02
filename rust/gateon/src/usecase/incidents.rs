@@ -262,6 +262,7 @@ impl Control {
             outbox.add(&Event::of(&incident));
         }
         self.tell_hub_incident(&incident);
+        self.answer(&incident);
         self.found.incidents.tell(incident);
     }
 

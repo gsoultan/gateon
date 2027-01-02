@@ -21,6 +21,7 @@ pub mod cron;
 pub mod discovery;
 pub mod entrypoint;
 pub mod event;
+pub mod evidence;
 pub mod expression;
 pub mod fail;
 pub mod feed;

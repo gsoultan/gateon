@@ -137,6 +137,10 @@ fn found(api: &mut Api) {
             let threat = at.run(move |c| c.finding(&asked.id)).await?;
             Ok(v1::GetSecurityThreatResponse { threat: Some(threat) })
         });
+    api.op("ListSecurityThreatArchives", READ)
+        .run(async |at: At, asked: v1::ListSecurityThreatArchivesRequest| at.run(move |c| c.threat_archives(&asked)).await);
+    api.op("GetSecurityThreatArchive", READ)
+        .run(async |at: At, asked: v1::GetSecurityThreatArchiveRequest| at.run(move |c| c.archived_threats(&asked)).await);
     watch::bind(
         api,
         "GET /v1/diag/security-threats/watch",

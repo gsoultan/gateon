@@ -269,6 +269,8 @@ pub fn text(control: &Control) -> String {
     refusals(&mut page, &rows);
     middlewares(&mut page, &rows);
     findings(&mut page, &of.marks);
+    page.metric("client_internal_headers_stripped_total", "counter", "Headers taken from requests that no client may send.");
+    of.taken.iter().filter(|(_, count)| *count > 0).for_each(|(name, count)| page.line("", &[("header", name)], count));
     backends(&mut page, &of);
     feeds(&mut page, control.feed_numbers());
     if let Some(of) = control.copy_numbers() {

@@ -152,13 +152,12 @@ impl Control {
             said.map(|n| n as u64).or_else(|| u64::try_from(stored).ok().filter(|n| *n > 0)).unwrap_or(usual)
         };
         let days_of = |n: u64| i64::try_from(n).unwrap_or(i64::MAX).min(100_000);
-        let of_all = env.is_archived.1.unwrap_or(log.archive_on_retention);
         Keep {
             dir: env.dir.clone().unwrap_or_else(|| self.env.data_dir.join("traces")),
             most: set(env.megabytes, 0, most) << 20,
             days: if log.access_log_retention_days > 0 { log.access_log_retention_days.into() } else { USUAL_DAYS },
             node: node(env.node.as_deref().unwrap_or(&host::name())),
-            is_archived: env.is_archived.0.unwrap_or(log.trace_archive_enabled || of_all),
+            is_archived: env.is_archived.0.unwrap_or(log.trace_archive_enabled || self.archives_all()),
             archive: env.archive.clone().unwrap_or_else(|| self.env.data_dir.join("trace_archive")),
             archive_days: days_of(set(env.archive_keeps.0, log.trace_archive_retention_days, days.unsigned_abs())),
             archive_most: set(env.archive_keeps.1, log.trace_archive_max_size_mb, archive_most) << 20,

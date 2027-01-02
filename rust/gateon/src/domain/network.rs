@@ -23,6 +23,18 @@ pub fn client(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// Whether only somebody in the same network can have it, or behind the same
+/// provider.
+pub fn is_inside(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            let is_of_a_provider = ip.to_bits() & 0xffc0_0000 == 0x6440_0000;
+            ip.is_private() || ip.is_loopback() || ip.is_link_local() || is_of_a_provider
+        }
+        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_loopback(),
+    }
+}
+
 fn half(ip: Ipv6Addr) -> Ipv6Addr {
     Ipv6Addr::from(u128::from(ip) & !u128::from(u64::MAX))
 }

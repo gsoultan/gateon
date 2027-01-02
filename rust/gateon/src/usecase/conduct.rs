@@ -55,6 +55,8 @@ pub enum Fault {
     Opinion,
     /// The advisory worker found an attack.
     Advice,
+    /// What was found about it belongs together.
+    Incident,
 }
 
 impl Fault {
@@ -68,6 +70,7 @@ impl Fault {
             Self::Trap => "trap",
             Self::Opinion => "reported by others",
             Self::Advice => "advisory finding",
+            Self::Incident => "incident",
         }
     }
 }
@@ -244,6 +247,15 @@ impl Control {
         if self.why_never_blocked(ip).is_none() {
             self.conduct.fault_at(Who::address(ip), (fault, points), self.conduct.now());
         }
+    }
+
+    /// The same for what is worth so many points and no more, however much
+    /// somebody did before: that was counted already.
+    pub(super) fn burden(&self, ip: IpAddr, fault: Fault, points: f64) {
+        self.conduct.change(Who::address(ip), self.conduct.now(), |record| {
+            record.remember(fault);
+            record.threat = (record.threat + points).min(100.0);
+        });
     }
 
     /// The clients that are trusted the least: `most` of them, or as many as

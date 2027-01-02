@@ -5,8 +5,11 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 
+use super::control::Control;
+use crate::domain::forward::Internal;
 use crate::domain::threat::{Finding, Outcome, Severity};
 
 /// How many are told apart. Routes, rules and countries are few; only a
@@ -35,7 +38,12 @@ pub struct Mark {
 
 /// How often each was found.
 #[derive(Debug, Default)]
-pub(super) struct Marks(Mutex<BTreeMap<Mark, u64>>);
+pub(super) struct Marks {
+    all: Mutex<BTreeMap<Mark, u64>>,
+    /// How often each header was taken from a request that no client may send,
+    /// in the order of [`Internal::names`].
+    taken: [AtomicU64; 8],
+}
 
 impl Marks {
     /// One more.
@@ -49,16 +57,38 @@ impl Marks {
             rule: finding.rules.first().copied(),
             country: finding.country,
         };
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         if all.len() < MOST || all.contains_key(&mark) {
             *all.entry(mark).or_default() += 1;
         }
     }
 
+    /// A header was taken from a request: the one at this place.
+    fn take(&self, at: usize) {
+        if let Some(count) = self.taken.get(at) {
+            count.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// How often each was taken.
+    pub(super) fn taken(&self) -> Vec<(&'static str, u64)> {
+        Internal::names().zip(self.taken.iter().map(|count| count.load(Relaxed))).collect()
+    }
+
     /// All of them.
     pub(super) fn all(&self) -> Vec<(Mark, u64)> {
-        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         all.iter().map(|(mark, count)| (mark.clone(), *count)).collect()
+    }
+}
+
+impl Control {
+    /// The name of a header that is taken from a request, if it is one that
+    /// no client may send. It is counted.
+    pub fn withholds(&self, name: &str) -> Option<&'static str> {
+        let (at, name) = self.env.traffic.internal.forbids(name)?;
+        self.marks.take(at);
+        Some(name)
     }
 }
 

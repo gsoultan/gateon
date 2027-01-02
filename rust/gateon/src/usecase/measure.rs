@@ -82,6 +82,8 @@ pub struct Measures {
     pub plan: Arc<Plan>,
     /// What was found in requests, and how often.
     pub marks: Vec<(Mark, u64)>,
+    /// How often each header was taken from a request that no client may send.
+    pub taken: Vec<(&'static str, u64)>,
     /// How often the configuration has changed.
     pub changes: u64,
 }
@@ -149,6 +151,7 @@ impl Control {
             aims: self.aims(),
             expiries: self.expiries(),
             marks: self.marks.all(),
+            taken: self.marks.taken(),
             changes: plan.changes,
             plan,
         }

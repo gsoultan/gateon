@@ -41,9 +41,9 @@ pub mod upstream;
 mod users;
 pub mod zookeeper;
 
-pub use archive::Archive;
+pub use archive::{Archive, Filed};
 pub use audit::{Before, Line, Lines, Start};
-pub use blocks::{Block, Blocks, Kind, NEVER};
+pub use blocks::{Block, Blocks, Kind, NEVER, Terms};
 pub use db::{Care, Db};
 pub use exceptions::{Exceptions, MOST_EXCEPTIONS, WafException};
 pub use objects::Records;

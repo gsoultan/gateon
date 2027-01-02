@@ -11,6 +11,7 @@ use beerus::Result;
 
 use super::tests::{ask, gated_with, move_in, set_up, to_its_end};
 use crate::config::{Collector, Env, EventEnv};
+use crate::data::Archive;
 use crate::domain::threat::Outcome;
 use crate::scratch;
 use crate::usecase::first_run_tests::signed_in;
@@ -72,6 +73,7 @@ fn the_first_page_counts_what_was_found() -> Result<()> {
         control.tend_threats()?;
         let (status, told) = ask(addr, "GET /v1/diag/metrics", &[("authorization", caller.as_str())], "")?;
         let security = told.split(r#""security":"#).nth(1).unwrap_or_default();
+        assert!(security.contains(r#""globalThreatScore":210"#), "{told}");
         assert!(status == 200 && security.contains("11.0.0.1") && security.contains("waf_blocked"), "{told}");
         assert!(security.contains(r#""value":3"#) && security.contains(r#""value":2"#), "{security}");
         Ok(())
@@ -171,6 +173,29 @@ fn incidents_and_who_is_trusted_the_least_are_listed() -> Result<()> {
         let siem = told.split(r#""siem":"#).nth(1).unwrap_or_default();
         let shown = r#"{"enabled":true,"endpoint":"https://siem.example/in","format":"json","transport":"http","queueSize":64,"#;
         assert!(siem.starts_with(shown) && siem.contains(r#""enqueued":2"#) && !told.contains("s3cr3t"), "{told}");
+        Ok(())
+    })
+}
+
+#[test]
+fn what_was_archived_is_listed_and_opened() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let caller = set_up(&dir)?;
+    gated_with(move_in(&dir), |addr, _| {
+        let archive = Archive::of_lines(dir.path().join("security").join("archives"));
+        let line = br#"{"id":"a","type":"waf_blocked","source":"11.0.0.1","occurrences":3}"#;
+        let name = archive.write("threats_20261011T000000Z_20261011T013000Z", line)?;
+        let signed = [("authorization", caller.as_str()), ("content-type", "application/json")];
+        let list = "POST /gateon.v1.ApiService/ListSecurityThreatArchives";
+        let (status, listed) = ask(addr, list, &signed, "{}")?;
+        assert!(status == 200 && listed.contains(&name) && listed.contains(r#""firstAt":"2026-10-11T00:00:00Z""#), "{listed}");
+        let open = "POST /gateon.v1.ApiService/GetSecurityThreatArchive";
+        let (status, opened) = ask(addr, open, &signed, &format!(r#"{{"filename":"{name}","search":"11.0"}}"#))?;
+        assert!(status == 200 && opened.contains(r#""source":"11.0.0.1""#) && opened.contains(r#""totalCount":1"#), "{opened}");
+        assert_eq!(ask(addr, open, &signed, r#"{"filename":"../global.json"}"#)?.0, 400);
+        for path in [list, open] {
+            assert_eq!(ask(addr, path, &[signed[1]], "{}")?.0, 401);
+        }
         Ok(())
     })
 }

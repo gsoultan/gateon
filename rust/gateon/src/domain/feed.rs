@@ -7,7 +7,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 
-use super::network::Network;
+use super::network::{Network, is_inside};
 
 /// What one network of a list may leave open: a /8, or a /32 of version 6.
 /// More than that is no word about anybody, and would be an outage.
@@ -183,12 +183,11 @@ impl Index {
     /// Internet are on none: some lists have them for routers, which are to
     /// take none from outside, and here it would be whoever is next door.
     pub fn contains(&self, ip: IpAddr) -> bool {
-        match ip.to_canonical() {
-            IpAddr::V4(ip) => has(self.near(ip), ip.to_bits()) && !is_next_door(ip),
-            IpAddr::V6(ip) => {
-                has(&self.all.v6, ip.to_bits()) && !(ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_loopback())
-            }
-        }
+        let is_listed = match ip.to_canonical() {
+            IpAddr::V4(ip) => has(self.near(ip), ip.to_bits()),
+            IpAddr::V6(ip) => has(&self.all.v6, ip.to_bits()),
+        };
+        is_listed && !is_inside(ip)
     }
 
     /// The runs an address can be in.
@@ -219,13 +218,6 @@ fn halves(runs: &[(u32, u32)]) -> Vec<u32> {
     }
     halves.push(u32::try_from(runs.len()).unwrap_or(u32::MAX));
     halves
-}
-
-/// Whether only somebody in the same network can have it, or behind the same
-/// provider.
-fn is_next_door(ip: Ipv4Addr) -> bool {
-    let is_of_a_provider = ip.to_bits() & 0xffc0_0000 == 0x6440_0000;
-    ip.is_private() || ip.is_loopback() || ip.is_link_local() || is_of_a_provider
 }
 
 #[cfg(test)]

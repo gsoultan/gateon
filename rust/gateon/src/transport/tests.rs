@@ -145,6 +145,61 @@ fn a_refusal_speaks_the_protocol_of_the_request() -> Result<()> {
 }
 
 #[test]
+fn the_pages_of_a_site_that_is_named_may_use_the_api() -> Result<()> {
+    let config = r#"{"management": {"cors": {"allowed_origins": ["https://ops.example"], "allowed_methods": ["GET", "POST"],
+        "exposed_headers": ["X-Request-Id", "grpc-status"], "max_age": 60}}}"#;
+    let change = |env: &mut Env| {
+        let _ = std::fs::write(&env.files.global, config);
+        env.management.has_credentials = true;
+    };
+    gated(change, |addr| {
+        let (site, other) = (("origin", "https://ops.example"), ("origin", "https://evil.example"));
+        let wants = |method| ("access-control-request-method", method);
+        let names = ("access-control-request-headers", "authorization,content-type");
+        let (status, text) = ask(addr, "OPTIONS /v1/me", &[site, wants("POST"), names], "")?;
+        assert_eq!(status, 204, "{text}");
+        for told in [
+            "access-control-allow-origin: https://ops.example",
+            "access-control-allow-methods: post",
+            "access-control-allow-headers: authorization,content-type",
+            "access-control-allow-credentials: true",
+            "access-control-max-age: 60",
+        ] {
+            assert!(text.to_lowercase().contains(told), "{told}: {text}");
+        }
+        for asked in [&[other, wants("POST")][..], &[site, wants("DELETE")]] {
+            let (status, text) = ask(addr, "OPTIONS /v1/me", asked, "")?;
+            assert!(status == 405 && !text.to_lowercase().contains("access-control-"), "{asked:?}: {text}");
+        }
+        assert_eq!(ask(addr, "OPTIONS /v1/me", &[site], "")?.0, 405);
+        // The page may read that it has to sign in, and why.
+        for (line, body) in [("GET /v1/me", ""), ("POST /v1/login", "{}")] {
+            let text = ask(addr, line, &[site, JSON], body)?.1.to_lowercase();
+            assert!(text.contains("access-control-allow-origin: https://ops.example\r\n"), "{text}");
+            assert!(text.contains("access-control-expose-headers: grpc-status, grpc-message, grpc-encoding, x-request-id\r\n"));
+            assert!(text.contains("\r\nvary: origin\r\n"), "{text}");
+            let text = ask(addr, line, &[other, JSON], body)?.1.to_lowercase();
+            assert!(!text.contains("access-control-") && text.contains("\r\nvary: origin\r\n"), "{text}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_browser_is_told_nothing_where_it_may_not_connect_from() -> Result<()> {
+    let change = |env: &mut Env| {
+        env.management.origins = Some("https://ops.example".into());
+        env.management.allowed_ips = Some("192.0.2.1".into());
+    };
+    gated(change, |addr| {
+        let asked = [("origin", "https://ops.example"), ("access-control-request-method", "GET")];
+        let (status, text) = ask(addr, "OPTIONS /v1/me", &asked, "")?;
+        assert!(status == 403 && !text.to_lowercase().contains("access-control-"), "{text}");
+        Ok(())
+    })
+}
+
+#[test]
 fn every_answer_tells_a_browser_what_not_to_do() -> Result<()> {
     let secure = ("x-forwarded-proto", "https");
     let check = |addr: SocketAddr, is_secure: bool| -> Result<()> {

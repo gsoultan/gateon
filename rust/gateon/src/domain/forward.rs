@@ -35,6 +35,55 @@ const VOUCHED: [&str; 13] = [
     "x-gateon-ip-reputation-block",
 ];
 
+/// The headers that only what stands before a program sends it: each has the
+/// program answer another path, or run another method, than the one that was
+/// asked for, or leave out its own checks. This gateway stands there, and has
+/// decided about the path and the method of the request itself.
+const INTERNAL: [&str; 8] = [
+    "X-Middleware-Subrequest",
+    "X-Original-Url",
+    "X-Rewrite-Url",
+    "X-Original-Uri",
+    "X-Override-Url",
+    "X-Http-Method-Override",
+    "X-Http-Method",
+    "X-Method-Override",
+];
+
+/// Which of them clients may send after all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Internal([bool; INTERNAL.len()]);
+
+impl Internal {
+    /// Reads names that are separated by commas.
+    ///
+    /// # Errors
+    /// The name that is none of them.
+    pub fn parse(names: &str) -> Result<Self, String> {
+        let mut may = Self::default();
+        for name in names.split(',').map(str::trim).filter(|name| !name.is_empty()) {
+            let flag = may.0.iter_mut().zip(INTERNAL).find(|(_, one)| one.eq_ignore_ascii_case(name));
+            *flag.ok_or_else(|| name.to_owned())?.0 = true;
+        }
+        Ok(may)
+    }
+
+    /// Which of them, and under what name, a header is that no client may
+    /// send, in whatever spelling.
+    pub fn forbids(&self, name: &str) -> Option<(usize, &'static str)> {
+        if !matches!(name.as_bytes().first(), Some(b'x' | b'X')) {
+            return None;
+        }
+        let all = self.0.iter().zip(INTERNAL).enumerate();
+        all.filter(|(_, (may, _))| !**may).find(|(_, (_, one))| is_alike(one, name)).map(|(at, (_, one))| (at, one))
+    }
+
+    /// All there are.
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        INTERNAL.into_iter()
+    }
+}
+
 /// Whether a header is about the connection it came over. `named` is the
 /// value of `Connection`, which adds names of its own.
 pub fn is_hop(name: &str, named: Option<&str>) -> bool {
@@ -143,6 +192,23 @@ mod tests {
     fn what_is_about_the_connection_stays_here() {
         assert!(is_hop("Connection", None) && is_hop("TE", None) && !is_hop("X-Secret", None));
         assert!(is_hop("x-secret", Some("close, X-Secret")) && !is_hop("X-Other", Some("close, X-Secret")));
+    }
+
+    #[test]
+    fn what_only_a_proxy_says_is_no_clients() {
+        let none = Internal::default();
+        for (at, name) in Internal::names().enumerate() {
+            assert_eq!(none.forbids(&name.to_lowercase()), Some((at, name)));
+            assert_eq!(none.forbids(&name.replace('-', "_")), Some((at, name)));
+        }
+        assert_eq!(none.forbids("X.Original-URL").map(|(_, name)| name), Some("X-Original-Url"));
+        for other in ["X-Original", "X-Original-Urls", "Original-Url", "Y-Original-Url", ""] {
+            assert_eq!(none.forbids(other), None, "{other}");
+        }
+        let some = Internal::parse(" x-http-method-override,, X-Original-URL").unwrap_or_default();
+        assert!(some.forbids("X-HTTP-Method-Override").is_none() && some.forbids("x_original_url").is_none());
+        assert!(some.forbids("X-Http-Method").is_some() && some.forbids("X-Original-Uri").is_some());
+        assert_eq!(Internal::parse("X-Original-URL, X-Secret"), Err("X-Secret".to_owned()));
     }
 
     #[test]

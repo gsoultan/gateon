@@ -70,6 +70,7 @@ mod quota;
 mod recover;
 mod relay;
 mod replace;
+mod reprisals;
 mod route_certificate;
 mod rules;
 mod running;
@@ -82,6 +83,7 @@ mod store;
 mod study;
 mod system;
 mod terms;
+mod threat_archive;
 mod threats;
 mod throng;
 #[cfg(test)]
@@ -178,11 +180,15 @@ mod publish_fake;
 #[cfg(test)]
 mod publish_tests;
 #[cfg(test)]
+mod reprisal_tests;
+#[cfg(test)]
 mod rule_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod threat_archive_tests;
 #[cfg(test)]
 pub(crate) mod threat_tests;
 #[cfg(test)]

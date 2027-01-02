@@ -13,10 +13,6 @@ use data_encoding::HEXLOWER;
 
 use crate::data::User;
 
-/// How long an answer is believed. Changes made here are seen at once; this
-/// is for those another gateway made on the same database.
-const BELIEVED: Duration = Duration::from_secs(30);
-
 /// What a session depends on, as one value: change any part of it and every
 /// session opened before has ended. `None` for an account that may have none.
 pub fn of(user: &User) -> Option<String> {
@@ -34,8 +30,19 @@ pub fn of(user: &User) -> Option<String> {
 }
 
 /// The remembered ones. Only ids from the accounts table get in.
-#[derive(Debug, Default)]
-pub struct Bindings(RwLock<State>);
+#[derive(Debug)]
+pub struct Bindings {
+    state: RwLock<State>,
+    /// How long an answer is believed. Changes made here are seen at once;
+    /// this is for those another gateway made on the same database.
+    pub(super) believed: Duration,
+}
+
+impl Default for Bindings {
+    fn default() -> Self {
+        Self { state: RwLock::default(), believed: Duration::from_secs(30) }
+    }
+}
 
 #[derive(Debug, Default)]
 struct State {
@@ -48,33 +55,33 @@ struct State {
 impl Bindings {
     /// The remembered state of an account.
     pub fn get(&self, id: &str, now: Instant) -> Option<String> {
-        let state = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
         state.held.get(id).filter(|(_, until)| now < *until).map(|(binding, _)| binding.clone())
     }
 
     /// What to hand to [`Bindings::put`], taken before the database is read.
     pub fn changes(&self) -> u64 {
-        self.0.read().unwrap_or_else(PoisonError::into_inner).changes
+        self.state.read().unwrap_or_else(PoisonError::into_inner).changes
     }
 
     /// Remembers what was read, unless an account changed meanwhile.
     pub fn put(&self, id: &str, binding: &str, read_at: u64, now: Instant) {
-        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
         if state.changes == read_at {
-            state.held.insert(id.to_owned(), (binding.to_owned(), now + BELIEVED));
+            state.held.insert(id.to_owned(), (binding.to_owned(), now + self.believed));
         }
     }
 
     /// Forgets an account, because it changed.
     pub fn forget(&self, id: &str) {
-        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
         state.changes += 1;
         state.held.remove(id);
     }
 
     /// Forgets everybody, because all changed.
     pub fn forget_all(&self) {
-        let mut state = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
         state.changes += 1;
         state.held.clear();
     }
@@ -111,6 +118,7 @@ mod tests {
         assert_eq!(bindings.get("1", now), None);
         bindings.put("1", "fresh", bindings.changes(), now);
         assert_eq!(bindings.get("1", now).as_deref(), Some("fresh"));
-        assert_eq!(bindings.get("1", now + BELIEVED), None);
+        assert_eq!(bindings.get("1", now + Duration::from_secs(29)).as_deref(), Some("fresh"));
+        assert_eq!(bindings.get("1", now + Duration::from_secs(30)), None);
     }
 }

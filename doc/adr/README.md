@@ -163,6 +163,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0151](./0151-the-rust-gateway-shows-a-host-to-be-ours-in-a-handshake-where-the-settings-say-so.md) | The Rust gateway shows a host to be ours in a handshake, where the settings say so | Accepted |
 | [0152](./0152-the-rust-gateway-installs-a-release-only-through-root-and-goes-back-by-itself.md) | The Rust gateway installs a release only through root, and goes back by itself | Accepted |
 | [0153](./0153-the-rust-gateway-tells-a-wardeon-hub-and-blocks-for-it-under-its-own-name.md) | The Rust gateway tells a Wardeon hub, and blocks for it under its own name | Accepted |
+| [0154](./0154-the-rust-gateway-turns-attackers-away-by-itself-and-archives-what-it-found.md) | The Rust gateway turns attackers away by itself, and archives what it found | Accepted |
 
 ## Conventions
 

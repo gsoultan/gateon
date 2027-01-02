@@ -80,7 +80,7 @@ impl Default for EventEnv {
     }
 }
 
-fn truth(name: &str, text: Option<String>) -> Result<Option<bool>> {
+pub(super) fn truth(name: &str, text: Option<String>) -> Result<Option<bool>> {
     let read = |text: String| match text.to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" => Ok(true),
         "0" | "false" | "no" => Ok(false),

@@ -164,3 +164,17 @@ pub fn signed_in(control: &Control, name: &str, role: &str) -> Result<String> {
     let code = crate::domain::totp::code(&made.secret, i64::try_from(now).unwrap_or(0));
     Ok(accounts.verify(&made.challenge, &made.id, &code)?.0)
 }
+
+#[test]
+fn an_account_is_believed_for_as_long_as_the_operator_says() -> Result<()> {
+    let is_believed = |believed| {
+        let dir = scratch::Dir::new()?;
+        let control = super::object_tests::started_in(&dir, |env| env.believed = believed)?;
+        let token = signed_in(&control, "ann", "admin")?;
+        let accounts = control.accounts()?;
+        accounts.confirm(&accounts.peek(&token)?.0)?;
+        accounts.peek(&token).map(|(_, is_enough)| is_enough)
+    };
+    assert!(is_believed(std::time::Duration::from_secs(30))? && !is_believed(std::time::Duration::ZERO)?);
+    Ok(())
+}

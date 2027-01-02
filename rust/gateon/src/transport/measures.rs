@@ -237,7 +237,7 @@ impl From<&Control> for Security {
             found: totals.all,
             active: totals.since.0,
             stopped_today: totals.since.1,
-            score: 0.0,
+            score: totals.score,
         }
     }
 }

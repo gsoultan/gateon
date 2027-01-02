@@ -6,11 +6,12 @@
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 
 use beerus::Result;
-use gateon_proto::v1::ManagementConfig;
+use gateon_proto::v1::{CorsConfig, ManagementConfig};
 
 use super::env::Env;
 use crate::domain::fail::invalid;
 use crate::domain::network::Network;
+use crate::domain::policy::Cors;
 
 /// The port of the management API.
 pub const PORT: u16 = 8080;
@@ -27,6 +28,8 @@ pub struct Management {
     pub allowed: Vec<Network>,
     /// Other sites that may send changes, as `scheme://host[:port]`.
     pub origins: Vec<String>,
+    /// What their pages are told; nothing when there are none.
+    pub cors: Option<Cors>,
 }
 
 fn list(text: &str) -> impl Iterator<Item = &str> {
@@ -36,6 +39,32 @@ fn list(text: &str) -> impl Iterator<Item = &str> {
 fn is_origin(text: &str) -> bool {
     let host = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://"));
     host.is_some_and(|h| !h.is_empty() && !h.contains(['/', '?', '#', '@', '*']))
+}
+
+/// What a page has to read for a call to work at all. What is configured
+/// comes in addition, or it would break every one of them.
+const EXPOSED: [&str; 3] = ["Grpc-Status", "Grpc-Message", "Grpc-Encoding"];
+
+/// What the pages of `origins` are told.
+fn cors(env: &Env, config: Option<&CorsConfig>, origins: &[String]) -> Option<Cors> {
+    let usual = CorsConfig::default();
+    let config = config.unwrap_or(&usual);
+    let or = |list: &[String], usual: &[&str]| {
+        let said: Vec<_> = list.iter().map(|one| one.trim().to_owned()).filter(|one| !one.is_empty()).collect();
+        if said.is_empty() { usual.iter().map(|one| (*one).to_owned()).collect() } else { said }
+    };
+    let mut exposed = or(&[], &EXPOSED);
+    exposed.extend(
+        or(&config.exposed_headers, &[]).into_iter().filter(|one| !EXPOSED.iter().any(|own| own.eq_ignore_ascii_case(one))),
+    );
+    (!origins.is_empty()).then(|| Cors {
+        origins: origins.to_vec(),
+        methods: or(&config.allowed_methods, &["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]),
+        headers: or(&config.allowed_headers, &["*"]),
+        exposed,
+        has_credentials: config.allow_credentials || env.management.has_credentials,
+        age: u32::try_from(config.max_age).unwrap_or(0),
+    })
 }
 
 impl Management {
@@ -74,11 +103,13 @@ impl Management {
                 Err(invalid(format!("management.cors.allowed_origins: {origin:?} is not scheme://host[:port]")))
             }
         });
+        let origins = origins.collect::<Result<Vec<_>>>()?;
         Ok(Self {
             addr,
+            cors: cors(env, config.and_then(|c| c.cors.as_ref()), &origins),
             host: env.management.host.clone().or_else(|| host.parse::<IpAddr>().is_err().then(|| host.to_ascii_lowercase())),
             allowed: allowed.collect::<Result<_>>()?,
-            origins: origins.collect::<Result<_>>()?,
+            origins,
         })
     }
 

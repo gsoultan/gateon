@@ -13,8 +13,10 @@ use beerus::Result;
 
 use super::events::EventEnv;
 use super::given;
+use super::threats::ThreatEnv;
 use super::updates::UpdatesEnv;
 use crate::domain::fail::invalid;
+use crate::domain::forward::Internal;
 use crate::domain::network::Network;
 use crate::domain::policy::duration;
 use crate::domain::syslog::Receiver;
@@ -39,6 +41,8 @@ pub struct Env {
     pub redis: RedisEnv,
     /// The traces of requests.
     pub traces: TraceEnv,
+    /// The findings that are kept.
+    pub threats: ThreatEnv,
     /// Who is never turned away, whatever a block says.
     pub never_blocked: Vec<Network>,
     /// Whether a backend may have a link-local address. All but the clouds'
@@ -78,6 +82,9 @@ pub struct Env {
     pub encryption_key: Option<String>,
     /// Sign-in requests one client may send in a minute.
     pub sign_ins_per_minute: u32,
+    /// How long this gateway believes that an account is as it was last read,
+    /// where another one may have changed it.
+    pub believed: Duration,
     /// Passwords checked at once.
     pub password_checks: usize,
     /// Cores the management plane runs on.
@@ -179,6 +186,8 @@ pub struct TrafficEnv {
     pub at_backends: (Option<u32>, Duration),
     /// How much the lists of malicious addresses may have.
     pub feeds: FeedsEnv,
+    /// The headers clients may send though only a proxy should.
+    pub internal: Internal,
 }
 
 /// What the environment says of the traces of requests, where the settings do
@@ -293,6 +302,15 @@ impl FeedsEnv {
     }
 }
 
+const INTERNAL: &str = "GATEON_FORWARD_INTERNAL_HEADERS";
+
+fn internal(names: Option<String>) -> Result<Internal> {
+    Internal::parse(&names.unwrap_or_default()).map_err(|name| {
+        let all: Vec<_> = Internal::names().collect();
+        invalid(format!("{INTERNAL}: {name:?} is none of {}", all.join(", ")))
+    })
+}
+
 impl TrafficEnv {
     fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
         let bound = |name: &str, usual: Duration| bound(name, text(name)?, usual);
@@ -319,6 +337,7 @@ impl TrafficEnv {
             schemas: (bytes("GATEON_SCHEMA_VALIDATION_MAX_BODY_BYTES")?, most("GATEON_SCHEMA_VALIDATION_MAX_LARGE_BODIES")?),
             plugins: most("GATEON_WASM_MAX_LONG_RUNS")?,
             feeds: FeedsEnv::from(text)?,
+            internal: internal(text(INTERNAL)?)?,
             at_backends: (
                 text(AT_BACKENDS)?.map(|most| zero_or_more(AT_BACKENDS, &most)).transpose()?,
                 time(BACKEND_PATIENCE, text(BACKEND_PATIENCE)?, Duration::from_secs(2))?,
@@ -494,9 +513,27 @@ pub struct ManagementEnv {
     pub allowed_ips: Option<String>,
     /// Other sites that may send changes, separated by commas.
     pub origins: Option<String>,
+    /// Whether pages of those sites may send credentials.
+    pub has_credentials: bool,
     /// Whether entrypoints answer for the management API too, whatever the
     /// settings say.
     pub is_public: bool,
+}
+
+impl ManagementEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let port_is = "GATEON_MANAGEMENT_PORT";
+        let is_on = |name: &str| text(name).map(|said| said.is_some_and(|said| is_yes(&said)));
+        Ok(Self {
+            bind: text("GATEON_MANAGEMENT_BIND")?,
+            port: port(text(port_is)?.map(|said| count(port_is, &said)).transpose()?),
+            host: text("GATEON_MANAGEMENT_HOST")?,
+            allowed_ips: text("GATEON_MANAGEMENT_ALLOWED_IPS")?,
+            origins: text("GATEON_CORS_ORIGINS")?,
+            has_credentials: is_on("GATEON_CORS_ALLOW_CREDENTIALS")?,
+            is_public: is_on("GATEON_ALLOW_PUBLIC_MANAGEMENT")?,
+        })
+    }
 }
 
 /// The shortest setup token and encryption key an operator may choose.
@@ -563,18 +600,12 @@ impl Env {
             files: Files::find(file),
             data_dir: data.map_or_else(|| packaged("/var/lib/gateon"), PathBuf::from),
             port: port("PORT")?,
-            management: ManagementEnv {
-                bind: text("GATEON_MANAGEMENT_BIND")?,
-                port: port("GATEON_MANAGEMENT_PORT")?,
-                host: text("GATEON_MANAGEMENT_HOST")?,
-                allowed_ips: text("GATEON_MANAGEMENT_ALLOWED_IPS")?,
-                origins: text("GATEON_CORS_ORIGINS")?,
-                is_public: is_on("GATEON_ALLOW_PUBLIC_MANAGEMENT")?,
-            },
+            management: ManagementEnv::from(&text)?,
             trusted_proxies: networks("GATEON_TRUSTED_PROXIES", text("GATEON_TRUSTED_PROXIES")?)?,
             never_blocked: networks("GATEON_MITIGATION_ALLOWLIST", text("GATEON_MITIGATION_ALLOWLIST")?)?,
             redis: RedisEnv::from(&text)?,
             traces: TraceEnv::from(&text)?,
+            threats: ThreatEnv::from(&text)?,
             link_local_targets: is_on("GATEON_ALLOW_LINK_LOCAL_TARGETS")?,
             loopback_probes: is_on("GATEON_ALLOW_LOOPBACK_PROBE")?,
             path: var("PATH").unwrap_or_else(|| "/usr/sbin:/usr/bin:/sbin:/bin".into()),
@@ -593,6 +624,7 @@ impl Env {
             profile: text("GATEON_PROFILE")?,
             encryption_key: secret("GATEON_ENCRYPTION_KEY")?,
             sign_ins_per_minute: u32::try_from(number("GATEON_AUTH_ATTEMPTS_PER_MINUTE", 10)?).unwrap_or(10),
+            believed: believed(text(BELIEVED)?)?,
             password_checks: number("GATEON_AUTH_HASH_CONCURRENCY", (cores() / 2).clamp(1, 4))?,
             workers: number("GATEON_WORKERS", cores())?,
         })
@@ -617,6 +649,13 @@ fn text(name: &str, value: Option<OsString>) -> Result<Option<String>> {
     Ok(value.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()))
 }
 
+const BELIEVED: &str = "GATEON_SESSION_BINDING_TTL";
+
+fn believed(seconds: Option<String>) -> Result<Duration> {
+    let seconds = seconds.map_or(Ok(30), |said| number(BELIEVED, &said, 3_600))?;
+    Ok(Duration::from_secs(seconds as u64))
+}
+
 fn port(number: Option<usize>) -> Option<u16> {
     number.and_then(|number| u16::try_from(number).ok())
 }
@@ -628,7 +667,7 @@ fn long_enough(name: &str, secret: Option<String>) -> Result<Option<String>> {
     }
 }
 
-fn time(name: &str, text: Option<String>, usual: Duration) -> Result<Duration> {
+pub(super) fn time(name: &str, text: Option<String>, usual: Duration) -> Result<Duration> {
     let Some(text) = text else { return Ok(usual) };
     let refused = || invalid(format!("{name} must be a time such as 2m, not {text:?}"));
     duration(&text).filter(|time| !time.is_zero()).ok_or_else(refused)
@@ -686,7 +725,7 @@ fn megabytes(text: &str) -> Result<u64> {
     text.parse::<u32>().map(|most| u64::from(most) << 20).map_err(|_| refused())
 }
 
-fn number(name: &str, text: &str, most: usize) -> Result<usize> {
+pub(super) fn number(name: &str, text: &str, most: usize) -> Result<usize> {
     let number = text.parse().ok().filter(|n| (1..=most).contains(n));
     number.ok_or_else(|| invalid(format!("{name} is {text:?}, which is not a number from 1 to {most}")))
 }
@@ -724,6 +763,20 @@ mod tests {
         for name in [AT_ONCE, qps, burst, BODY] {
             assert!(limits(&[(name, "many")]).is_err() && limits(&[(name, "-1")]).is_err(), "{name}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn who_may_send_what_and_who_is_believed_is_for_the_operator_to_say() -> Result<()> {
+        let (names, believed) = (INTERNAL, BELIEVED);
+        let none = env(&[], &[])?;
+        assert!(none.traffic.internal.forbids("x-original-url").is_some() && !none.management.has_credentials);
+        assert_eq!(none.believed, Duration::from_secs(30));
+        let all = env(&[(names, "X-Original-URL"), (believed, "5"), ("GATEON_CORS_ALLOW_CREDENTIALS", "true")], &[])?;
+        assert!(all.traffic.internal.forbids("x-original-url").is_none() && all.management.has_credentials);
+        assert_eq!(all.believed, Duration::from_secs(5));
+        assert!(env(&[(names, "X-Original-URL,Cookie")], &[]).is_err_and(|e| e.message.contains("\"Cookie\" is none of")));
+        assert!(env(&[(believed, "0")], &[]).is_err() && env(&[(believed, "forever")], &[]).is_err());
         Ok(())
     }
 

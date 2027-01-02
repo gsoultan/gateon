@@ -20,6 +20,8 @@ use super::answer;
 use super::api::Api;
 use super::{caller, dashboard, shield};
 use crate::config::Management;
+use crate::domain::policy::Ruling;
+use crate::domain::rule::Asked;
 use crate::domain::{fail, secret};
 use crate::usecase::Control;
 
@@ -121,6 +123,34 @@ impl<S: Service> Gate<S> {
         }
     }
 
+    /// What a page of another site is told, if its site is one that may ask.
+    fn across(&self, req: &Request<'_>) -> Option<Ruling> {
+        let cors = self.management.cors.as_ref().filter(|_| is_api(req.path()) || self.open.contains(req.path()))?;
+        let header = |name: &str| req.header(name);
+        cors.judge(&Asked { method: req.method().as_str(), host: "", path: "", header: &header })
+    }
+
+    /// Answers a browser that asks before it sends something.
+    fn preflight(&self, req: &Request<'_>) -> Response {
+        let may = self.across(req).filter(|ruling| ruling.is_preflight && ruling.refusal.is_none());
+        let Some(ruling) = may else {
+            // No page of another site has business here, so none is told what
+            // it might send.
+            return Response::text("Method Not Allowed\n").status(StatusCode::METHOD_NOT_ALLOWED);
+        };
+        match self.check_shape(req) {
+            Ok(()) => with(Response::text("").status(StatusCode::NO_CONTENT), ruling),
+            Err(refusal) => answer::turn_away(req, &refusal.why, refusal.wait),
+        }
+    }
+
+    /// The headers of every answer to a request.
+    fn usual(&self, req: &Request<'_>, nonce: Option<&str>) -> Vec<(&'static str, Cow<'static, str>)> {
+        let ruling = self.across(req).filter(|ruling| !ruling.is_preflight).into_iter().flat_map(|ruling| ruling.headers);
+        let across = ruling.map(|(name, value)| (name, Cow::Owned(value)));
+        common(req, nonce, caller::is_secure(req, &self.control)).chain(across).collect()
+    }
+
     /// Whether the dashboard answers: everything to be read that is no
     /// operation and no probe.
     fn is_page(&self, req: &Request<'_>) -> bool {
@@ -194,6 +224,10 @@ impl<S: Service> Gate<S> {
     }
 }
 
+fn with(response: Response, ruling: Ruling) -> Response {
+    ruling.headers.into_iter().fold(response, |response, (name, value)| response.header(name, value))
+}
+
 fn too_large() -> Error {
     Error::new(*fail::TOO_LARGE, "the request body is too large")
 }
@@ -224,9 +258,7 @@ impl<S: Service> Service for Gate<S> {
     async fn call(&self, req: Request<'_>) -> Response {
         let mut nonce = None;
         let response = if req.method() == Method::Options {
-            // No page of another site has business here, so none is told what
-            // it might send.
-            Response::text("Method Not Allowed\n").status(StatusCode::METHOD_NOT_ALLOWED)
+            self.preflight(&req)
         } else {
             match self.admit(&req).await {
                 Ok(_) if self.is_page(&req) => match secret::random::<16>() {
@@ -237,8 +269,8 @@ impl<S: Service> Service for Gate<S> {
                 Err(refusal) => answer::turn_away(&req, &refusal.why, refusal.wait),
             }
         };
-        common(&req, nonce.as_deref(), caller::is_secure(&req, &self.control))
-            .fold(response, |response, (name, value)| response.header(name, value))
+        let usual = self.usual(&req, nonce.as_deref());
+        usual.into_iter().fold(response, |response, (name, value)| response.header(name, value))
     }
 
     /// Everything with a body: who sends it is settled before it is read.
@@ -248,7 +280,7 @@ impl<S: Service> Service for Gate<S> {
 
     async fn call_stream(&self, req: Request<'_>, body: BodyReader, mut response: ResponseWriter) {
         let mut headers = kinetio_http::HeaderList::new();
-        for (name, value) in common(&req, None, caller::is_secure(&req, &self.control)) {
+        for (name, value) in self.usual(&req, None) {
             let _ = headers.insert(name, value);
         }
         response.add_headers(headers);

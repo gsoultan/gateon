@@ -12,7 +12,7 @@ use stormbreaker::schema::TableDef;
 use stormbreaker::{Executor, Model};
 
 use super::audit::{Floor, Line};
-use super::blocks::Block;
+use super::blocks::{Block, Former};
 use super::exceptions::WafException;
 use super::managed::AcmeAccount;
 use super::objects::Object;
@@ -116,6 +116,7 @@ impl Db {
     pub fn open(place: &Place, care: &dyn Care) -> Result<Self> {
         let more = [
             WafException::TABLE,
+            Former::TABLE,
             Threat::TABLE,
             AcmeAccount::TABLE,
             ServiceCa::TABLE,

@@ -106,6 +106,8 @@ pub struct Totals {
     /// Those since a time that were only written down, and those something
     /// was done about.
     pub since: (i64, i64),
+    /// How bad those are together: the sum of their scores.
+    pub score: f64,
     /// The clients with the most.
     pub clients: Vec<Counted>,
     /// The kinds with the most.
@@ -218,8 +220,8 @@ impl Threats {
         );
         let all = sql!("SELECT CAST(COALESCE(SUM(hits), 0) AS BIGINT) FROM threats WHERE 1 = {}", 1_i64);
         let since = sql!(
-            "SELECT at / {} AS hour, CASE WHEN outcome = {} THEN 1 ELSE 0 END AS is_done, CAST(SUM(hits) AS BIGINT) \
-             FROM threats WHERE at >= {} GROUP BY 1, 2 ORDER BY 1",
+            "SELECT at / {} AS hour, CASE WHEN outcome = {} THEN 1 ELSE 0 END AS is_done, CAST(SUM(hits) AS BIGINT), \
+             CAST(SUM(score * hits) AS DOUBLE PRECISION) FROM threats WHERE at >= {} GROUP BY 1, 2 ORDER BY 1",
             HOUR,
             BLOCKED,
             from
@@ -232,8 +234,9 @@ impl Threats {
                 countries: countries.query_as::<Counted, _>(db).map_err(failed)?,
                 ..Totals::default()
             };
-            for (hour, is_done, hits) in since.query_as::<(i64, i64, i64), _>(db).map_err(failed)? {
+            for (hour, is_done, hits, score) in since.query_as::<(i64, i64, i64, f64), _>(db).map_err(failed)? {
                 if is_done == 1 { totals.since.1 += hits } else { totals.since.0 += hits }
+                totals.score += score;
                 let start = hour * 3_600;
                 match totals.hours.last_mut() {
                     Some((at, count)) if *at == start => *count += hits,
@@ -242,6 +245,28 @@ impl Threats {
             }
             Ok(totals)
         })
+    }
+
+    /// The oldest findings that [`Self::retire`] would let go, at most `size`.
+    ///
+    /// # Errors
+    /// When the database cannot be read.
+    pub fn expired(&self, cutoff: i64, most: u32, size: u32) -> Result<Vec<Threat>> {
+        on!(&self.0, db => {
+            let over = Threat::query().order_by(Threat::AT.desc()).offset(u64::from(most)).limit(1).all(db).map_err(failed)?;
+            let over = over.first().map_or(i64::MIN, |last| last.at.saturating_add(1));
+            let old = Threat::query().filter(Threat::AT.lt(cutoff.max(over)));
+            old.order_by(Threat::AT.asc()).order_by(Threat::ID.asc()).limit(u64::from(size)).all(db).map_err(failed)
+        })
+    }
+
+    /// Lets go of these and of no others.
+    ///
+    /// # Errors
+    /// When the database cannot be written.
+    pub fn forget(&self, these: &[Threat]) -> Result<()> {
+        let ids: Vec<String> = these.iter().map(|one| one.id.clone()).collect();
+        on!(&self.0, db => Threat::query().filter(Threat::ID.is_in(ids)).delete(db).map_err(failed).map(drop))
     }
 
     /// Lets go of the findings from before `cutoff`, and of the oldest when

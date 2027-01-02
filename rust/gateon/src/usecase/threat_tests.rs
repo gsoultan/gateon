@@ -13,7 +13,7 @@ use super::rule_tests::on_each_database;
 use crate::domain::audit;
 use crate::domain::threat::{Finding, Outcome, Severity, Sighting};
 
-const PRINT: &str = "ge11nn0100_494aa2c544e1";
+pub(crate) const PRINT: &str = "ge11nn0100_494aa2c544e1";
 
 pub(crate) fn finding(kind: &'static str, outcome: Outcome) -> Finding {
     Finding {
@@ -37,11 +37,16 @@ pub(crate) fn of_backend() -> Finding {
 }
 
 pub(crate) fn see(control: &Control, finding: Finding, client: [u8; 4], route: &str) {
+    see_as(control, finding, (client, PRINT), route);
+}
+
+/// The same of a client that looks so.
+pub(crate) fn see_as(control: &Control, finding: Finding, (client, print): ([u8; 4], &str), route: &str) {
     let client = Some(IpAddr::from(client));
     control.witness(finding, (client, route), |finding| Sighting {
         finding,
         client,
-        print: PRINT.into(),
+        print: print.into(),
         route: route.into(),
         method: "GET".into(),
         uri: "/a?token=s3cr3t&q=100%25_\0".into(),
@@ -128,6 +133,7 @@ fn the_numbers_are_those_of_all_requests() -> Result<()> {
         let numbers = control.threat_numbers();
         let totals = &numbers.totals;
         assert_eq!((totals.all, totals.since, numbers.newest.len()), (8, (1, 7), 3));
+        assert!((totals.score - 560.0).abs() < f64::EPSILON, "{totals:?}");
         assert_eq!(totals.clients, [("203.0.113.0".to_owned(), 5), ("203.0.113.1".to_owned(), 3)]);
         assert_eq!(totals.kinds, [("waf_blocked".to_owned(), 7), ("waf_detected".to_owned(), 1)]);
         let now = audit::now() / 1_000_000;

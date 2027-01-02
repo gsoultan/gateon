@@ -71,7 +71,8 @@ impl<'a> Draft<'a> {
             length: req.header("content-length").and_then(|length| length.trim().parse().ok()).filter(|_| body != Body::Chunked),
             has_trailers: req.header("te").is_some_and(|te| te.split(',').any(|one| one.trim().eq_ignore_ascii_case("trailers"))),
             changes: Vec::new(),
-            claimed: Vec::new(),
+            // Nothing behind sees what only this gateway could have said.
+            claimed: req.headers().iter().filter_map(|h| control.withholds(h.name)).map(Cow::Borrowed).collect(),
         }
     }
 
@@ -143,6 +144,7 @@ impl<'a> Draft<'a> {
         match last.map(|(_, change)| &**change) {
             Some(Change::Set(value)) => Some(value),
             Some(_) => None,
+            None if self.is_claimed(name) => None,
             None => super::first(self.req, name),
         }
     }
@@ -469,6 +471,33 @@ mod tests {
         let client = [("x-real-ip", "0.0.0.0"), ("x-forwarded-for", "0.0.0.0"), ("x-forwarded-proto", "http")];
         let rest = [("x-forwarded-host", "a.example"), ("x-gateon-ja4", "po11nn0000_e3b0c44298fc"), ("te", "trailers")];
         assert_eq!((path.as_str(), all), ("/base/a%2Fb?q=1", [&[("x-env", "1")], &client[..], &rest[..]].concat()));
+        Ok(())
+    }
+
+    #[test]
+    fn no_client_says_what_only_a_proxy_can() -> Result<()> {
+        let headers = [
+            ("Host", "shop.example"),
+            ("X-Original-URL", "/admin"),
+            ("x_middleware_subrequest", "middleware:1"),
+            ("X.HTTP.Method-Override", "DELETE"),
+            ("X-Original-Price", "5"),
+        ];
+        let text = sent(Method::Post, &headers, &vec![])?;
+        for gone in ["/admin", "middleware:1", "DELETE"] {
+            assert!(!text.contains(gone), "{gone}: {text}");
+        }
+        assert!(text.contains("\r\nX-Original-Price: 5\r\n"), "{text}");
+        // Nor do those learn it that are asked about the request.
+        drafted(Method::Post, &headers, &vec![], |draft, _| {
+            assert!(!draft.for_others().iter().any(|(_, value)| value == "/admin" || value == "DELETE"));
+            assert!(draft.header("X-Original-Url").is_none() && draft.header("X-Original-Price") == Some("5"));
+            Ok(())
+        })?;
+        // What the operator says is the gateway's.
+        let changes = vec![("X-Original-URL".to_owned(), Change::Set("/shop".into()))];
+        let text = sent(Method::Get, &headers, &changes)?;
+        assert!(text.contains("X-Original-URL: /shop") && !text.contains("/admin"), "{text}");
         Ok(())
     }
 

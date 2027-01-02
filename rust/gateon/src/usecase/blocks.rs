@@ -16,7 +16,6 @@ use crate::domain::source::{Source, class};
 
 /// How long a build of client is blocked: its next release is another one,
 /// and the people on a network change.
-const BUILD_SECONDS: i64 = 3_600;
 /// The blocks one page lists when nobody says.
 const PAGE: i32 = 50;
 /// The longest reason that is kept.
@@ -77,6 +76,11 @@ impl Control {
         self.database().map(Blocks::new)
     }
 
+    /// How long a build is turned away.
+    pub(super) fn build_seconds(&self) -> i64 {
+        i64::try_from(self.env.threats.build.as_secs()).unwrap_or(i64::MAX).max(1)
+    }
+
     /// Whether requests from `ip` are carried whatever the blocks say.
     pub(super) fn why_never_blocked(&self, ip: IpAddr) -> Option<&'static str> {
         if ip.to_canonical().is_loopback() {
@@ -102,7 +106,7 @@ impl Control {
             return Ok(Err(format!("{named} was not blocked: it {why}.")));
         }
         let began_at = now();
-        let seconds = if matches!(source, Source::Build { .. }) { Some(BUILD_SECONDS) } else { seconds };
+        let seconds = if matches!(source, Source::Build { .. }) { Some(self.build_seconds()) } else { seconds };
         let mut block = Block {
             source: source.key(),
             class: if let Source::Build { class, .. } = &source { class.clone() } else { String::new() },
@@ -146,7 +150,10 @@ impl Control {
             is_lifted |= match Source::parse(name) {
                 // A trap turns people away as well, and nothing else lets
                 // them back in before their time.
-                Some(source) => blocks.lift(&source.key(), now())? | name.parse().is_ok_and(|ip| self.forgive(ip)),
+                Some(source) => {
+                    self.found.reprisals.forget(&source);
+                    blocks.lift(&source.key(), now())? | name.parse().is_ok_and(|ip| self.forgive(ip))
+                }
                 None => blocks.lift_class(&class(name), now())?,
             };
         }

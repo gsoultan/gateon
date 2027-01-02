@@ -254,7 +254,8 @@ impl Control {
     /// What there is once `db` is open.
     pub(super) fn stand_in(&self, db: Db, session_key: &str) -> Result<Standing> {
         self.tell_left_out(&self.objects.load(&Records::new(db.clone()), &self.env)?);
-        let accounts = Accounts::new(db.clone(), session_key, self.env.password_checks)?;
+        let mut accounts = Accounts::new(db.clone(), session_key, self.env.password_checks)?;
+        accounts.bindings.believed = self.env.believed;
         let (moved, lost) = accounts.settle_factors(self.env.start.previous_session_key.as_deref())?;
         if moved > 0 {
             self.log(Level::Info, "second factors were moved from the previous session key", &[("accounts", &moved)]);

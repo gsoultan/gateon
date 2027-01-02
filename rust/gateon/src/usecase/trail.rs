@@ -15,8 +15,8 @@ use kinetio_http::json::{self, FromJson, ToJson};
 
 use super::control::Control;
 use super::copies::{Copies, Kind};
-use crate::data::{Archive, Before, Db, Line, Lines, Place, Start};
-use crate::domain::audit::{now, read, storable};
+use crate::data::{Archive, Before, Db, Filed, Line, Lines, Place, Start};
+use crate::domain::audit::{now, read, storable, written};
 use crate::domain::budget::Budget;
 use crate::domain::{fail, secret};
 
@@ -375,7 +375,12 @@ impl Control {
     /// # Errors
     /// When they cannot be read.
     pub fn archives(&self) -> Result<Vec<v1::AuditArchive>> {
-        self.archive().list()
+        let told = |file: Filed| v1::AuditArchive {
+            filename: file.name,
+            size: i64::try_from(file.size).unwrap_or(i64::MAX),
+            created_at: written(file.at),
+        };
+        Ok(self.archive().list()?.into_iter().map(told).collect())
     }
 
     /// The entries in one file, as JSON.
@@ -410,8 +415,7 @@ impl Control {
             }
         }
         let Some(days) = days_kept(&config) else { return Ok(0) };
-        let is_archived = config.audit.as_ref().is_some_and(|a| a.archive_on_retention)
-            || config.log.as_ref().is_some_and(|l| l.archive_on_retention);
+        let is_archived = config.audit.as_ref().is_some_and(|a| a.archive_on_retention) || self.archives_all();
         let archive = self.archive();
         let keep = |old: &[Line]| if is_archived { put_away(&archive, old) } else { Ok(()) };
         let cutoff = now() - days * DAY;
@@ -430,7 +434,7 @@ impl Control {
 fn put_away(archive: &Archive, old: &[Line]) -> Result<()> {
     let day = |line: Option<&Line>| line.map(Line::time).unwrap_or_default().chars().take(10).collect::<String>();
     let entries: Vec<Entry> = old.iter().map(Entry::from).collect();
-    archive.write(&format!("audit_archive_{}_to_{}", day(old.first()), day(old.last())), &json::to_vec(&entries))
+    archive.write(&format!("audit_archive_{}_to_{}", day(old.first()), day(old.last())), &json::to_vec(&entries)).map(drop)
 }
 
 /// Follows the chain through `entries`.

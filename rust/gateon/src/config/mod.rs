@@ -9,6 +9,7 @@ mod given;
 mod global;
 mod management;
 mod sealed;
+mod threats;
 mod updates;
 
 #[cfg(test)]

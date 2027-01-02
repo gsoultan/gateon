@@ -23,6 +23,7 @@ use super::accounts::now;
 use super::control::Control;
 use super::feeds::is_believed;
 use super::incidents::Incidents;
+use super::reprisals::is_attack;
 use crate::data::places::Places;
 pub use crate::data::threats::Threat;
 use crate::data::threats::{Asked, Threats, Totals};
@@ -35,8 +36,6 @@ use crate::domain::secret;
 use crate::domain::source::Source;
 use crate::domain::threat::{BLOCKED, Finding, Outcome, Sighting, short};
 
-/// How long one finding stands for all that are like it.
-const WHILE: Duration = Duration::from_secs(60);
 /// How often it is written how many they are by now.
 const COUNTED: Duration = Duration::from_secs(10);
 /// How many of the newest are kept for those who watch.
@@ -77,11 +76,25 @@ struct Open {
     sighting: Option<Box<Sighting>>,
     /// How many it was when that was last written, and when.
     counted: (i64, Instant),
+    /// Where it is an attack: what the client looks like, and the family of
+    /// attacks.
+    attack: Option<(String, String)>,
 }
 
-/// Of whom a finding is, its name, how many requests it was in and when the
-/// last was.
-type More = (IpAddr, String, i64, i64);
+/// A finding that is in more requests by now.
+#[derive(Debug)]
+struct More {
+    /// Of whom it is.
+    ip: IpAddr,
+    id: String,
+    hits: i64,
+    last: i64,
+    /// Where it is an attack: what the client looks like, and the family of
+    /// attacks.
+    attack: Option<(String, String)>,
+    /// How many requests there were since it was last told.
+    new: i64,
+}
 
 /// What is to be written.
 #[derive(Debug, Default)]
@@ -106,6 +119,8 @@ pub(super) struct Found {
     pub(super) incidents: Incidents,
     /// What a Wardeon hub is told of it, and what that had blocked.
     pub(super) hubs: super::hub_blocks::Hubs,
+    /// Who is turned away for it.
+    pub(super) reprisals: super::reprisals::Reprisals,
 }
 
 /// The numbers of all findings, and the newest of them.
@@ -117,17 +132,19 @@ pub struct Numbers {
     pub newest: Vec<Threat>,
 }
 
-impl Found {
-    /// How many findings of single clients are open at the most, and how many
-    /// with those of many; and how many are kept in the database.
-    fn room(tier: &str) -> ((usize, usize), u32) {
-        match tier {
-            "minimal" => ((1_024, 1_152), 20_000),
-            "enterprise" => ((8_192, 9_216), 500_000),
-            _ => ((4_096, 4_608), 100_000),
-        }
-    }
+/// How much room there is for findings.
+#[derive(Debug)]
+struct Room {
+    /// How many of single clients are open at the most, and how many with
+    /// those of many.
+    open: (usize, usize),
+    /// How long one stands for all that are like it.
+    folds: Duration,
+    /// How many are kept in the database.
+    kept: u32,
+}
 
+impl Found {
     fn lose(&self) {
         self.lost.fetch_add(1, Relaxed);
     }
@@ -160,7 +177,9 @@ impl Found {
             return;
         }
         let now = Instant::now();
-        open.insert(like, Open { id, began: now, hits: 1, last_at: at, sighting: Some(Box::new(sighting)), counted: (1, now) });
+        let attack = is_attack(&sighting.finding).then(|| (sighting.print.clone(), sighting.finding.category.to_string()));
+        let (sighting, counted) = (Some(Box::new(sighting)), (1, now));
+        open.insert(like, Open { id, began: now, hits: 1, last_at: at, sighting, counted, attack });
     }
 
     /// The findings that are no rows yet; what has to be written of the
@@ -168,18 +187,20 @@ impl Found {
     ///
     /// After them come those that are more by now, where they are held against
     /// somebody.
-    fn gather(&self, unwritten: &mut Unwritten) -> (Vec<(String, i64, Sighting)>, Vec<More>) {
+    fn gather(&self, unwritten: &mut Unwritten, folds: Duration) -> (Vec<(String, i64, Sighting)>, Vec<More>) {
         let (mut new, mut again) = (Vec::new(), Vec::new());
         self.open.lock().unwrap_or_else(PoisonError::into_inner).retain(|like, open| {
-            let is_over = open.began.elapsed() >= WHILE;
+            let is_over = open.began.elapsed() >= folds;
             if let Some(sighting) = open.sighting.take() {
                 open.counted = (open.hits, Instant::now());
                 new.push((open.id.clone(), open.hits, *sighting));
             } else if open.hits > open.counted.0 && (is_over || open.counted.1.elapsed() >= COUNTED) {
+                let new = open.hits - open.counted.0;
                 open.counted = (open.hits, Instant::now());
                 unwritten.more.insert(open.id.clone(), (open.hits, open.last_at));
                 if let Some(ip) = like.client.filter(|_| is_held(&like.kind, like.outcome)) {
-                    again.push((ip, open.id.clone(), open.hits, open.last_at));
+                    let (id, attack) = (open.id.clone(), open.attack.clone());
+                    again.push(More { ip, id, hits: open.hits, last: open.last_at, attack, new });
                 }
             }
             !is_over
@@ -275,6 +296,18 @@ impl Threat {
 }
 
 impl Control {
+    /// The tier's room, and what the environment says instead.
+    fn room(&self) -> Room {
+        let (open, folds, kept) = match self.tier().as_str() {
+            "minimal" => (1_024, 300, 20_000),
+            "enterprise" => (8_192, 60, 500_000),
+            _ => (4_096, 60, 100_000),
+        };
+        let open = self.env.threats.open.unwrap_or(open);
+        let folds = self.env.threats.folds.unwrap_or(Duration::from_secs(folds));
+        Room { open: (open, open + open.div_ceil(8)), folds, kept }
+    }
+
     fn threats(&self) -> Result<Threats> {
         self.database().map(Threats::new)
     }
@@ -294,27 +327,35 @@ impl Control {
             client: who.0,
             outcome: finding.outcome,
         };
-        self.found.add(like, Found::room(&self.tier()).0, || sighting(finding));
+        self.found.add(like, self.room().open, || sighting(finding));
     }
 
     /// Makes rows of what was found, and sees what belongs together.
     fn take_in(&self, unwritten: &mut Unwritten, most: usize) {
-        let (new, again) = self.found.gather(unwritten);
+        let (new, again) = self.found.gather(unwritten, self.room().folds);
         if !new.is_empty() {
             let config = self.config();
             let places = self.geoip(config.geoip.as_ref()).and_then(|(path, _)| Places::open(&path));
             for one in new {
                 let found = &one.2.finding;
                 let held = (!found.is_of_backend && is_held(&found.kind, found.outcome)).then(|| Signal::of(found));
+                let is_attack = held.is_some() && is_attack(found);
                 let row = row(one, places.as_ref());
                 self.found.show(&row);
                 self.relate(&row, held);
+                if let Some(ip) = row.client.parse().ok().filter(|_| is_attack) {
+                    self.attacked(ip, &row.print, &row.category, (row.hits, row.at));
+                }
                 if unwritten.rows.len() < most { unwritten.rows.push(row) } else { self.found.lose() }
             }
         }
-        for (ip, id, hits, last) in again {
+        for More { ip, id, hits, last, attack, new } in again {
             self.relate_more(ip, (&id, hits, last));
+            if let Some((print, category)) = attack {
+                self.attacked(ip, &print, &category, (new, last));
+            }
         }
+        self.turn_away_attackers();
         self.tidy_incidents();
     }
 
@@ -324,7 +365,7 @@ impl Control {
     /// # Errors
     /// When the database cannot be written.
     pub fn tend_threats(&self) -> Result<()> {
-        let ((_, most), kept) = Found::room(&self.tier());
+        let Room { open: (_, most), kept, .. } = self.room();
         let mut unwritten = self.found.unwritten.lock().unwrap_or_else(PoisonError::into_inner);
         self.take_in(&mut unwritten, most);
         if unwritten.more.len() > most {
@@ -347,7 +388,7 @@ impl Control {
             unwritten.retired = Some(Instant::now());
             let days = self.config().log.as_ref().map_or(0, |log| log.security_threat_retention_days);
             let days = if days > 0 { days } else { DAYS };
-            threats.retire(audit::now() - i64::from(days) * DAY, kept)?;
+            self.retire_threats(&threats, audit::now() - i64::from(days) * DAY, kept)?;
         }
         Ok(())
     }
@@ -431,5 +472,12 @@ impl Control {
     /// Has the numbers read again.
     pub(super) fn forget_numbers(&self) {
         *self.found.totals.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// Has what is found again told at the next turn.
+    pub(super) fn age_findings(&self) {
+        for open in self.found.open.lock().unwrap_or_else(PoisonError::into_inner).values_mut() {
+            open.counted.1 = open.counted.1.checked_sub(COUNTED).unwrap_or(open.counted.1);
+        }
     }
 }

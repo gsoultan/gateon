@@ -45,7 +45,9 @@ async fn comes(mut is_so: impl FnMut() -> Result<bool>) -> Result<bool> {
 
 #[test]
 fn what_gets_through_after_many_refused_tries_is_told() -> Result<()> {
-    with_all(
+    with_env(
+        // Or they were turned away after the third.
+        |env| env.threats.acts = false,
         |_| Ok(()),
         &[WALL],
         async |to, Around { control, .. }| {

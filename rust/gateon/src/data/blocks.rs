@@ -44,6 +44,37 @@ pub struct Block {
     pub asked_as: String,
 }
 
+/// What is known of somebody's blocks that are over, as far as it counts for
+/// the next one that the gateway sets by itself.
+#[derive(Model, Clone, Debug, Default, PartialEq)]
+#[storm(table = "former_blocks")]
+pub struct Former {
+    /// As [`Block::source`]; for a build that was let back in everywhere, the
+    /// build alone.
+    #[storm(primary_key)]
+    pub source: String,
+    /// When the last one ends, in Unix seconds.
+    pub ends_at: i64,
+    /// How long it was, in seconds.
+    pub seconds: i64,
+    /// When somebody lifted it, in Unix seconds; 0 when nobody did.
+    pub lifted_at: i64,
+}
+
+/// For how long the gateway turns somebody away by itself, in seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Terms {
+    /// The first time.
+    pub first: i64,
+    /// At the most: each time is twice as long as the one before, as long as
+    /// less than a day is between them.
+    pub most: i64,
+}
+
+/// How long a block that is over counts, and for how long who was let back in
+/// stays in, in seconds.
+const DAY: i64 = 24 * 60 * 60;
+
 /// Which blocks are asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -106,6 +137,43 @@ impl Blocks {
         })
     }
 
+    /// Blocks somebody because the gateway wants it, and returns for how many
+    /// seconds. Not who is blocked already, and not who was let back in
+    /// within a day.
+    ///
+    /// # Errors
+    /// As [`Self::put`].
+    pub fn put_by_itself(&self, mut block: Block, terms: Terms) -> Result<Option<i64>> {
+        let now = block.began_at;
+        on!(&self.0, db => {
+            let tx = db.begin().map_err(failed)?;
+            claim(&tx, Block::TABLE)?;
+            let held = Block::SOURCE.eq(block.source.as_str()).and(Block::ENDS_AT.gt(now));
+            let over = Former::ENDS_AT.le(now - DAY).and(Former::LIFTED_AT.le(now - DAY));
+            Former::query().filter(over).delete(&tx).map_err(failed)?;
+            let known = Former::SOURCE.eq(block.source.as_str()).or(Former::SOURCE.eq(block.class.as_str()));
+            let known: Vec<Former> = Former::query().filter(known).all(&tx).map_err(failed)?;
+            let is_let_in = known.iter().any(|one| one.lifted_at > now - DAY);
+            if is_let_in || Block::query().filter(held).count(&tx).map_err(failed)? > 0 {
+                return Ok(None);
+            }
+            let before = known.iter().find(|one| one.source == block.source).map_or(0, |one| one.seconds);
+            let seconds = before.saturating_mul(2).clamp(terms.first, terms.most);
+            block.ends_at = now.saturating_add(seconds);
+            let over = Block::ENDS_AT.le(now);
+            Block::query().filter(over).delete(&tx).map_err(failed)?;
+            if Block::query().count(&tx).map_err(failed)? >= i64::from(MOST_BLOCKS) {
+                return Err(Error::new(Code::CONFLICT, format!("there are {MOST_BLOCKS} blocks already; lift some first")));
+            }
+            let mut former = Former { source: block.source.clone(), ends_at: block.ends_at, seconds, lifted_at: 0 };
+            Former::query().filter(Former::SOURCE.eq(block.source.as_str())).delete(&tx).map_err(failed)?;
+            former.insert(&tx).map_err(failed)?;
+            block.insert(&tx).map_err(failed)?;
+            tx.commit().map_err(failed)?;
+            Ok(Some(seconds))
+        })
+    }
+
     /// The blocks that a hub asked for under this name, and that are in force
     /// at `now`; `most` of them at the most.
     ///
@@ -157,13 +225,25 @@ impl Blocks {
         Ok(all.into_iter().map(|block: Block| (block.source, block.ends_at)).collect())
     }
 
-    /// Lifts the block of one; false when there was none at `now`.
+    /// Lifts the block of one; false when there was none at `now`. The
+    /// gateway does not block them by itself for a day.
     ///
     /// # Errors
     /// When the database cannot be written.
     pub fn lift(&self, source: &str, now: i64) -> Result<bool> {
-        let held = Block::SOURCE.eq(source).and(Block::ENDS_AT.gt(now));
-        on!(&self.0, db => Block::query().filter(held).delete(db)).map(|n| n > 0).map_err(failed)
+        let held = || Block::SOURCE.eq(source).and(Block::ENDS_AT.gt(now));
+        on!(&self.0, db => {
+            let tx = db.begin().map_err(failed)?;
+            claim(&tx, Block::TABLE)?;
+            let is_lifted = Block::query().filter(held()).delete(&tx).map_err(failed)? > 0;
+            if is_lifted {
+                let mut former = Former { source: source.to_owned(), lifted_at: now, ..Former::default() };
+                Former::query().filter(Former::SOURCE.eq(source)).delete(&tx).map_err(failed)?;
+                former.insert(&tx).map_err(failed)?;
+            }
+            tx.commit().map_err(failed)?;
+            Ok(is_lifted)
+        })
     }
 
     /// Lifts the blocks of a build on every network; false when there were
@@ -172,7 +252,18 @@ impl Blocks {
     /// # Errors
     /// When the database cannot be written.
     pub fn lift_class(&self, class: &str, now: i64) -> Result<bool> {
-        let held = Block::CLASS.eq(class).and(Block::CLASS.ne("")).and(Block::ENDS_AT.gt(now));
-        on!(&self.0, db => Block::query().filter(held).delete(db)).map(|n| n > 0).map_err(failed)
+        let held = || Block::CLASS.eq(class).and(Block::CLASS.ne("")).and(Block::ENDS_AT.gt(now));
+        on!(&self.0, db => {
+            let tx = db.begin().map_err(failed)?;
+            claim(&tx, Block::TABLE)?;
+            let is_lifted = Block::query().filter(held()).delete(&tx).map_err(failed)? > 0;
+            if is_lifted {
+                let mut former = Former { source: class.to_owned(), lifted_at: now, ..Former::default() };
+                Former::query().filter(Former::SOURCE.eq(class)).delete(&tx).map_err(failed)?;
+                former.insert(&tx).map_err(failed)?;
+            }
+            tx.commit().map_err(failed)?;
+            Ok(is_lifted)
+        })
     }
 }
