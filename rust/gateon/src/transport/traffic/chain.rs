@@ -9,7 +9,7 @@ use std::time::Duration;
 use kinetio_http::{Request, StatusCode};
 
 use super::Traffic;
-use super::draft::Draft;
+use super::draft::{self, Draft};
 use super::encoders::Reads;
 use super::guards::{abroad, admits};
 use super::notes::{Notes, refused};
@@ -244,14 +244,13 @@ impl<'a> Passage<'a> {
 
     /// Passes `ratelimit`.
     async fn counted(&mut self, of: Counted, rate: &Rate) -> Result<(), Said> {
-        let address = || Some(Who::address(self.draft.client));
+        let address = Who::address(self.draft.client);
         let who = match of {
-            Counted::Address => address(),
-            Counted::Tenant => self.tenant.or_else(address),
-            Counted::Headers | Counted::Fingerprint => None,
+            Counted::Address => address,
+            Counted::Tenant => self.tenant.unwrap_or(address),
+            Counted::Headers => draft::build(self.req, &self.traffic.control, self.draft.client, false),
+            Counted::Fingerprint => draft::build(self.req, &self.traffic.control, self.draft.client, true),
         };
-        // What guards a route is not passed by because it is not there yet.
-        let who = who.ok_or_else(|| Said::text(StatusCode::SERVICE_UNAVAILABLE, super::NOT_AVAILABLE).because(Cause::Broken))?;
         let together = match &rate.shared {
             Some(name) => self.traffic.store.take(name, rate, who).await,
             None => None,

@@ -48,7 +48,7 @@ struct Reading {
 }
 
 impl Held {
-    fn has(&self, ip: IpAddr, print: impl FnOnce() -> Option<[u8; 23]>, now: i64) -> bool {
+    fn has(&self, ip: IpAddr, print: impl FnOnce() -> Option<String>, now: i64) -> bool {
         let is_in_force = |ends: Option<&i64>| ends.is_some_and(|ends| *ends > now);
         if is_in_force(self.addresses.get(&client(ip))) {
             return true;
@@ -57,7 +57,7 @@ impl Held {
             return false;
         }
         let Some(print) = print() else { return false };
-        let key = format!("{}|{}", class(&String::from_utf8_lossy(&print)), neighbourhood(ip));
+        let key = format!("{}|{}", class(&print), neighbourhood(ip));
         is_in_force(self.builds.get(&key))
     }
 }
@@ -65,7 +65,7 @@ impl Held {
 impl Control {
     /// Whether requests of this client are turned away by a block. `print`
     /// is the fingerprint of the one at hand.
-    pub fn is_barred(&self, ip: IpAddr, print: impl FnOnce() -> Option<[u8; 23]>) -> bool {
+    pub fn is_barred(&self, ip: IpAddr, print: impl FnOnce() -> Option<String>) -> bool {
         self.barred.is_any.load(Relaxed)
             && self.barred.held.read().unwrap_or_else(PoisonError::into_inner).has(ip, print, now())
             && self.why_never_blocked(ip).is_none()
@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn a_block_ends_without_being_read_again() {
         let ip = IpAddr::from([203, 0, 113, 7]);
-        let print = || Some(*b"ge11nn0100_494aa2c544e1");
+        let print = || Some("ge11nn0100_494aa2c544e1".to_owned());
         let mut held = Held::default();
         held.addresses.insert(ip, 10);
         assert!(held.has(ip, print, 9) && !held.has(ip, print, 10));

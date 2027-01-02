@@ -15,6 +15,7 @@ use super::accounts::id;
 use super::api::{Access, Api, At, json, nothing, number, text};
 use super::watch;
 use crate::domain::audit;
+use crate::domain::fingerprint::apart;
 use crate::domain::role::{Action, Resource};
 use crate::usecase::{Control, Fixer, Threat};
 
@@ -78,7 +79,7 @@ impl From<&Threat> for Sighted {
             details: of.details,
             latitude: of.latitude,
             longitude: of.longitude,
-            ja4h: of.print,
+            ja4h: apart(&of.print).1.to_owned(),
             route: of.route,
             uri: of.uri,
             category: of.category,

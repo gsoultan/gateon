@@ -12,7 +12,6 @@ use kinetio_http::Request;
 
 use super::{Traffic, draft};
 use crate::domain::audit;
-use crate::domain::fingerprint::ja4h;
 use crate::domain::threat::{Finding, Outcome, Severity, Sighting};
 use crate::usecase::{About, Noted};
 
@@ -119,7 +118,7 @@ impl Traffic {
     pub(super) fn witness(&self, finding: Finding, req: &Request<'_>, is_tls: bool, (ip, route): (IpAddr, &str)) {
         let client = (!finding.is_of_backend).then_some(ip);
         self.control.witness(finding, (client, route), |mut finding| {
-            let shown = draft::shown(req, is_tls).filter(|_| client.is_some()).map(|shown| ja4h(&shown));
+            let print = client.and_then(|_| draft::print(req, &self.control, is_tls)).unwrap_or_default();
             if client.is_none() {
                 finding.details.push_str(&format!(" It was in the answer to {ip}."));
             }
@@ -127,7 +126,7 @@ impl Traffic {
             Sighting {
                 finding,
                 client,
-                print: shown.map(|print| String::from_utf8_lossy(&print).into_owned()).unwrap_or_default(),
+                print,
                 route: route.to_owned(),
                 method: req.method().as_str().to_owned(),
                 uri: req.target().to_owned(),

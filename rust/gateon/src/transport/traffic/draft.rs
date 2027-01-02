@@ -4,7 +4,7 @@
 //! A request as a backend gets it, and its answer as the client does.
 
 use std::borrow::Cow;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use kinetio_http::{Header, Method, Request, Version};
@@ -12,12 +12,14 @@ use kinetio_http::{Header, Method, Request, Version};
 use super::reply::Id;
 use crate::domain::balance::Backend;
 use crate::domain::fields::Fields;
-use crate::domain::fingerprint::{Shown, ja4h};
+use crate::domain::fingerprint::{Shown, is_ja4, ja4h, joined};
 use crate::domain::forward;
+use crate::domain::network::neighbourhood;
 use crate::domain::path::{Path, Refused};
 use crate::domain::policy::{Change, Changes};
+use crate::domain::source::class;
 use crate::transport::caller::{self, SESSIONS};
-use crate::usecase::{Body, Control, Heading, Listener, Passing};
+use crate::usecase::{Body, Control, Heading, Listener, Passing, Who};
 
 /// A request as it will be sent.
 pub struct Draft<'a> {
@@ -31,7 +33,7 @@ pub struct Draft<'a> {
     pub(super) id: Id<'a>,
     /// Whether the bearer it brings is the gateway's own.
     pub(super) has_credential: bool,
-    pub(super) client: std::net::IpAddr,
+    pub(super) client: IpAddr,
     /// The query, if it is not the one that was sent.
     query: Option<String>,
     /// How long the body is.
@@ -288,19 +290,50 @@ impl<'a> Draft<'a> {
     }
 }
 
+/// The fingerprint of the client: of its TLS, if a proxy in front that is
+/// trusted ended that and says what it saw, and of its request.
+pub fn print(req: &Request<'_>, control: &Control, is_tls: bool) -> Option<String> {
+    Some(joined(seen_ahead(req, control), &ja4h(&shown(req, is_tls)?)))
+}
+
+/// What a trusted proxy says of the client's TLS. Anybody else would choose
+/// who they are, and so would a client whose header was added to.
+fn seen_ahead<'a>(req: &Request<'a>, control: &Control) -> Option<&'a str> {
+    let mut said = req.headers().iter().filter(|h| h.name.eq_ignore_ascii_case("x-ja4-fingerprint"));
+    let only = said.next().filter(|_| said.next().is_none() && caller::is_by_proxy(req, control))?;
+    std::str::from_utf8(only.value).ok().filter(|ja4| is_ja4(ja4))
+}
+
+/// Who a request is counted for where that is the clients of one build on one
+/// network: the same few that share a block. `of_tls` is whether what is
+/// known of their TLS counts.
+pub fn build(req: &Request<'_>, control: &Control, client: IpAddr, of_tls: bool) -> Who {
+    let http = ja4h(&looks(req, [b'0'; 2]));
+    let all = joined(seen_ahead(req, control).filter(|_| of_tls), &http);
+    Who::known_by(&format!("{}|{}", class(&all), neighbourhood(client)))
+}
+
 /// What the client can be told by. Over TLS and HTTP/1.1 it is not
 /// known whether that was agreed on, and nothing is said.
 pub fn shown<'a>(req: &Request<'a>, is_tls: bool) -> Option<Shown<'a>> {
-    let has = |name: &str| req.headers().iter().any(|h| h.name.eq_ignore_ascii_case(name));
-    let (version, protocol) = match (req.version(), is_tls) {
-        (Version::Http2, true) => (*b"20", *b"h2"),
-        (Version::Http3, _) => (*b"30", *b"h3"),
+    let protocol = match (req.version(), is_tls) {
+        (Version::Http2, true) => *b"h2",
+        (Version::Http3, _) => *b"h3",
         (_, true) => return None,
-        (Version::Http2, false) => (*b"20", *b"00"),
-        (Version::Http10, _) => (*b"10", *b"00"),
-        _ => (*b"11", *b"00"),
+        _ => *b"00",
     };
-    Some(Shown {
+    Some(looks(req, protocol))
+}
+
+fn looks<'a>(req: &Request<'a>, protocol: [u8; 2]) -> Shown<'a> {
+    let has = |name: &str| req.headers().iter().any(|h| h.name.eq_ignore_ascii_case(name));
+    let version = match req.version() {
+        Version::Http2 => *b"20",
+        Version::Http3 => *b"30",
+        Version::Http10 => *b"10",
+        _ => *b"11",
+    };
+    Shown {
         method: req.method().as_str(),
         version,
         has_cookie: has("cookie"),
@@ -308,7 +341,7 @@ pub fn shown<'a>(req: &Request<'a>, is_tls: bool) -> Option<Shown<'a>> {
         has_language: has("accept-language"),
         has_agent: has("user-agent"),
         protocol,
-    })
+    }
 }
 
 impl Heading for Draft<'_> {

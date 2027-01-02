@@ -31,7 +31,6 @@ use super::caller;
 use crate::config;
 use crate::data::upstream::{Limits, Upstream};
 use crate::domain::cause::Cause;
-use crate::domain::fingerprint::ja4h;
 use crate::domain::path::{Path, Refused};
 use crate::domain::policy::Change;
 use crate::domain::rule::Asked;
@@ -213,7 +212,7 @@ impl Traffic {
     }
 
     /// Why `client` is turned away whatever it wants, if it is.
-    fn fence(&self, plan: &Plan, client: IpAddr, print: impl FnOnce() -> Option<[u8; 23]>) -> Option<Fence> {
+    fn fence(&self, plan: &Plan, client: IpAddr, print: impl FnOnce() -> Option<String>) -> Option<Fence> {
         if self.control.is_banned(client) {
             return Some(Fence::Trapped);
         }
@@ -440,7 +439,7 @@ impl<S: Service> Entrance<S> {
     /// Why who sends it is turned away whatever it is, if they are.
     fn fence(&self, req: &Request<'_>) -> Option<Fence> {
         let client = caller::address(req, &self.traffic.control);
-        let print = || draft::shown(req, self.door.is_tls).map(|shown| ja4h(&shown));
+        let print = || draft::print(req, &self.traffic.control, self.door.is_tls);
         self.traffic.fence(&self.traffic.plan(), client, print)
     }
 

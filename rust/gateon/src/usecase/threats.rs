@@ -26,6 +26,7 @@ use crate::data::places::Places;
 pub use crate::data::threats::Threat;
 use crate::data::threats::{Asked, Threats, Totals};
 use crate::domain::audit::{self, written};
+use crate::domain::fingerprint::apart;
 use crate::domain::network::client;
 use crate::domain::redact;
 use crate::domain::secret;
@@ -240,7 +241,8 @@ impl Threat {
             longitude: of.longitude,
             country_code: of.country,
             score: of.score,
-            ja4h: of.print.clone(),
+            ja4: apart(&of.print).0.to_owned(),
+            ja4h: apart(&of.print).1.to_owned(),
             ja4plus: of.print,
             route_id: of.route,
             request_uri: of.uri,
@@ -324,7 +326,7 @@ impl Control {
 
     /// Whether the client of a finding is turned away by now.
     fn is_out(&self, of: &Threat) -> bool {
-        let print = || <[u8; 23]>::try_from(of.print.as_bytes()).ok();
+        let print = || (!of.print.is_empty()).then(|| of.print.clone());
         of.client.parse().is_ok_and(|ip| {
             self.is_barred(ip, print) || self.is_banned(ip) || (is_believed(&self.config()) && self.is_listed(ip))
         })

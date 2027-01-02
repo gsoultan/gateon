@@ -6,10 +6,10 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use beerus::Result;
+use beerus::{Error, Result};
 use gateon_proto::v1;
 
-use super::tests::{Around, Set, ask, with_all};
+use super::tests::{Around, Set, ask, with_all, with_env};
 use crate::usecase::Control;
 
 const ATTACK: &str = "GET /r/a?id=1%27%20UNION%20SELECT%20password%20FROM%20users--";
@@ -122,5 +122,68 @@ fn a_page_of_another_site_is_told_of_and_one_of_this_is_not() -> Result<()> {
     let all = found(&[cors], 1, &[(&from("https://a.example"), ""), (&from("https://good"), ""), (&from("https://bad"), "")])?;
     assert_eq!(told(&all), [("cors_violation", "detected", "11.0.0.1")]);
     assert!(all.iter().all(|one| one.description.contains("https://bad") && one.occurrences == 1), "{all:?}");
+    Ok(())
+}
+
+/// What a proxy saw of a client's TLS.
+const TLS: &str = "t13d1516h2_8daaf6152771_b0da82dd1658";
+
+#[test]
+fn what_a_trusted_proxy_saw_of_the_tls_tells_clients_apart() -> Result<()> {
+    let bait: Set<'_> = ("bait", "honeypot", &[("paths", "/r/admin")]);
+    for (said, known) in [
+        (format!("X-JA4-Fingerprint: {TLS}"), TLS),
+        ("X-JA4-Fingerprint: whoever".into(), ""),
+        (format!("X-JA4-Fingerprint: {TLS}\nX-JA4-Fingerprint: {TLS}"), ""),
+    ] {
+        with_all(
+            |_| Ok(()),
+            &[bait],
+            async |to, around| {
+                let all = gathered(to, &around.control, 1, &[(&format!("GET /r/admin\n{said}"), "")]).await?;
+                let one = all.first().cloned().unwrap_or_default();
+                assert_eq!((one.ja4.as_str(), one.ja4h.as_str()), (known, "ge11nn0000_e3b0c44298fc"), "{said}");
+                assert!(one.ja4plus.starts_with(known) && one.ja4plus.ends_with(&one.ja4h), "{}", one.ja4plus);
+                Ok(())
+            },
+        )?;
+    }
+    // Who is not trusted would choose who they are.
+    with_env(
+        |env| env.trusted_proxies.clear(),
+        |_| Ok(()),
+        &[bait],
+        async |to, around| {
+            let all = gathered(to, &around.control, 1, &[(&format!("GET /r/admin\nX-JA4-Fingerprint: {TLS}"), "")]).await?;
+            assert!(all.first().is_some_and(|one| one.ja4.is_empty() && one.ja4plus == one.ja4h), "{all:?}");
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn a_limit_is_for_one_build_on_one_network() -> Result<()> {
+    for (strategy, is_by_tls) in [("ja4h", false), ("fingerprint", true)] {
+        let few: Set<'_> = ("few", "ratelimit", &[("requests_per_minute", "1"), ("burst", "1"), ("strategy", strategy)]);
+        with_all(
+            |_| Ok(()),
+            &[few],
+            async |to, _| {
+                let passes = async |from: &str, rest: &str| {
+                    let (head, _) = ask(to, &format!("GET /r/a\nX-Forwarded-For: {from}{rest}"), "").await?;
+                    Ok::<_, Error>(!head.starts_with("http/1.1 429"))
+                };
+                assert!(passes("203.0.113.7", "").await?);
+                // What a client can leave out or add gives it nothing more.
+                assert!(!passes("203.0.113.8", "\nReferer: /\nCookie: a=b").await?, "{strategy}");
+                assert!(passes("203.0.114.8", "").await?, "{strategy}: another network");
+                assert!(passes("203.0.113.7", "\nUser-Agent: x").await?, "{strategy}: another build");
+                let other = format!("\nX-JA4-Fingerprint: {TLS}");
+                assert_eq!(passes("203.0.113.7", &other).await?, is_by_tls, "{strategy}: other TLS");
+                assert!(!passes("203.0.113.7", &format!("{other}\nUser-Agent: x")).await?, "{strategy}: the same TLS");
+                Ok(())
+            },
+        )?;
+    }
     Ok(())
 }
