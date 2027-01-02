@@ -16,10 +16,12 @@ use kinetio_http::stream::{BodyReader, ResponseWriter};
 use kinetio_http::{Config, CoreServer, HeaderList, Request, Response, Service, StatusCode};
 
 use super::Traffic;
+use crate::config::Env;
 use crate::domain::fail::invalid;
+use crate::domain::network::Network;
 use crate::scratch;
 use crate::usecase::Control;
-use crate::usecase::object_tests::{entrypoint, middleware, route, service, started_behind};
+use crate::usecase::object_tests::{entrypoint, middleware, route, service, started_in};
 
 /// A backend that keeps what it is asked, and does what the path says.
 #[derive(Clone, Default)]
@@ -56,6 +58,9 @@ impl Service for Origin {
             .map(|h| format!("{}: {}\n", h.name, String::from_utf8_lossy(h.value)).to_ascii_lowercase())
             .collect();
         let mut headers = HeaderList::new();
+        if req.header("upgrade").is_some() {
+            return say_back(body, answer).await;
+        }
         if self.failing.get() > 0 {
             self.failing.set(self.failing.get() - 1);
             return answer.respond(StatusCode::SERVICE_UNAVAILABLE, headers);
@@ -91,6 +96,22 @@ impl Service for Origin {
         let _ = answer.write(text.as_bytes()).await;
         answer.finish(None);
     }
+}
+
+/// Changes the protocol, and says everything back.
+async fn say_back(mut body: BodyReader, mut answer: ResponseWriter) {
+    let mut headers = HeaderList::new();
+    let _ = headers.insert("upgrade", "websocket");
+    let _ = headers.insert("connection", "upgrade");
+    answer.send_head(StatusCode::SWITCHING_PROTOCOLS, headers);
+    let mut said = Vec::new();
+    while let Ok(1..) = body.read(&mut said).await {
+        if answer.write_vec(&mut said).await.is_err() {
+            return;
+        }
+        said.clear();
+    }
+    answer.finish(None);
 }
 
 async fn give((names, pieces): Given, mut answer: ResponseWriter) {
@@ -135,8 +156,21 @@ pub(super) fn with_all(
     middlewares: &[Set<'_>],
     test: impl AsyncFnOnce(SocketAddr, Around) -> Result<()>,
 ) -> Result<()> {
+    with_env(|_| (), set, middlewares, test)
+}
+
+/// The same in an environment that is changed so.
+pub(super) fn with_env(
+    change: impl FnOnce(&mut Env),
+    set: impl FnOnce(&Control) -> Result<()>,
+    middlewares: &[Set<'_>],
+    test: impl AsyncFnOnce(SocketAddr, Around) -> Result<()>,
+) -> Result<()> {
     let dir = scratch::Dir::new()?;
-    let control = started_behind(&dir, "127.0.0.1")?;
+    let control = started_in(&dir, |env| {
+        env.trusted_proxies = Network::parse("127.0.0.1").into_iter().collect();
+        change(env);
+    })?;
     set(&control)?;
     kinetio::block_on(async {
         let (origin, backend, web) = (Origin::default(), TcpListener::bind("127.0.0.1:0")?, TcpListener::bind("127.0.0.1:0")?);

@@ -54,6 +54,7 @@ pub mod schema;
 pub mod secret;
 pub mod service;
 pub mod settings;
+pub mod socket;
 pub mod source;
 pub mod suspicion;
 pub mod target;

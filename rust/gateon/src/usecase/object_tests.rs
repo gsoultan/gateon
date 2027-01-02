@@ -12,7 +12,6 @@ use gateon_proto::v1;
 use super::control::Control;
 use super::first_run_tests::env;
 use crate::config::Env;
-use crate::domain::network::Network;
 use crate::domain::withheld::{PLACEHOLDER, mask};
 use crate::scratch;
 
@@ -22,12 +21,13 @@ pub(crate) fn started(dir: &scratch::Dir) -> Result<Arc<Control>> {
     Control::open(env(dir.path())?)
 }
 
-/// One that believes the proxies at `proxies` who a client is.
-pub(crate) fn started_behind(dir: &scratch::Dir, proxies: &str) -> Result<Arc<Control>> {
+/// One in an environment that is changed so.
+pub(crate) fn started_in(dir: &scratch::Dir, change: impl FnOnce(&mut Env)) -> Result<Arc<Control>> {
     let key = "0123456789abcdef0123456789abcdef";
     fs::write(dir.path().join("global.json"), format!(r#"{{"auth": {{"paseto_secret": "{key}"}}}}"#))?;
-    let trusted_proxies = proxies.split(',').filter_map(Network::parse).collect();
-    Control::open(Env { trusted_proxies, ..env(dir.path())? })
+    let mut env = env(dir.path())?;
+    change(&mut env);
+    Control::open(env)
 }
 
 impl Control {

@@ -22,8 +22,8 @@ use crate::usecase::{Body, Head, Held, Noted, Read, Settings, Wall, is_repeated}
 /// an attacker would try until it says nothing.
 const REFUSED: &str = "Forbidden by Security Policy\n";
 /// What an attack counts for, and a request that is only odd.
-const ATTACK: f64 = 50.0;
-const ODD: f64 = 5.0;
+pub const ATTACK: f64 = 50.0;
+pub const ODD: f64 = 5.0;
 /// A reputation from which a client is known to be good.
 const GOOD: f64 = 90.0;
 
@@ -46,7 +46,7 @@ fn protocol(version: Version) -> &'static str {
 }
 
 /// What is wrong with the form of a request, and what is as even as noise.
-const FORM: &str = "protocol_violation";
+pub const FORM: &str = "protocol_violation";
 const NOISE: &str = "fast_path_entropy";
 /// How many rules are told of one request.
 const TOLD: usize = 16;
@@ -167,6 +167,13 @@ pub fn is_observed(decision: &Decision) -> bool {
     !decision.is_blocked() && !matches!(decision.reason(), Reason::NoMatch)
 }
 
+/// Whether it says something of who sent it. Who sends what the API does not
+/// take may only be a version behind, and what was held against somebody
+/// already is not held twice.
+pub fn is_held_against(decision: &Decision) -> bool {
+    !matches!(decision.reason(), Reason::Schema | Reason::Limit | Reason::Budget) && !is_repeated(decision)
+}
+
 impl<'a> Passage<'a> {
     /// Passes `waf`, and those that only watch for attacks.
     pub(super) async fn walled(&mut self, wall: &'a Wall) -> Result<(), Said> {
@@ -196,6 +203,11 @@ impl<'a> Passage<'a> {
         self.decided(wall, &seen, &decision)?;
         if !how.is_narrow() {
             self.draft.set("X-Gateon-Reputation", Change::Set(format!("{reputation:.0}")));
+        }
+        if how.socket.is_some() && self.draft.is_upgrade {
+            // What is packed could not be read.
+            self.draft.set("Sec-WebSocket-Extensions", Change::Remove);
+            self.ears.push(wall);
         }
         if how.response_body.is_some() {
             self.eyes.push(Eye::new(wall, seen, turn));
@@ -359,9 +371,7 @@ impl<'a> Passage<'a> {
             return Ok(());
         }
         self.told.push(("the firewall refused a request", finding(decision)));
-        // Who sends what the API does not take may only be a version behind,
-        // and what was held against somebody already is not held twice.
-        if !matches!(decision.reason(), Reason::Schema | Reason::Limit | Reason::Budget) && !is_repeated(decision) {
+        if is_held_against(decision) {
             self.traffic.control.fault(self.draft.client, ATTACK);
         }
         debug_assert!(!wall.how.is_watching());

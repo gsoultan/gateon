@@ -72,7 +72,7 @@ pub use certificates::Stored;
 pub use control::Control;
 pub use doors::{Door, Kind};
 pub use fixes::Fixer;
-pub use forward::{Body, Forwarder, Gone, Heading, Passing, Sink, Trouble, add};
+pub use forward::{Body, Forwarder, Gone, Heading, Listener, Passing, Sink, Trouble, add};
 pub use geoip_update::Arriving;
 pub use health::Health;
 pub use holding::Share;

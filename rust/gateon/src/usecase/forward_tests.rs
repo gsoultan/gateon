@@ -143,6 +143,7 @@ async fn ask(
         is_upgrade: false,
         head: &Ask(path),
         answering: Duration::from_millis(500),
+        listener: None,
     };
     let mut got = Got::default();
     let done = forwarder.pass(pool, &passing, &mut reader, &mut got).await;

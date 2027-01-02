@@ -4,6 +4,7 @@
 //! Passing a request on to a backend, and its answer back.
 
 mod multiplexed;
+mod tunnel;
 
 use std::cell::Cell;
 use std::future::{Future, poll_fn};
@@ -27,6 +28,9 @@ use crate::domain::fields::Fields;
 use crate::domain::forward;
 use crate::domain::target::Scheme;
 
+pub use tunnel::Listener;
+use tunnel::Tunnel;
+
 /// The longest head of an answer.
 const MOST_HEAD: usize = 64 * 1024;
 /// How much of an answer is held before it is passed on.
@@ -47,6 +51,9 @@ pub enum Trouble {
     Left,
     /// The request's body is larger than it may be.
     TooLarge,
+    /// The client said something in another protocol that the backend does not
+    /// get. It is told this code.
+    Ended(u16),
 }
 
 /// How a request's body is delimited.
@@ -72,6 +79,8 @@ pub struct Passing<'a> {
     pub head: &'a dyn Heading,
     /// How long the backend may take to begin its answer.
     pub answering: Duration,
+    /// What hears first what the client says in the other protocol.
+    pub listener: Option<&'a dyn Listener>,
 }
 
 /// The head of a request, as each backend gets it.
@@ -163,7 +172,8 @@ impl Forwarder {
             let (begun, one, open) = (Instant::now(), Exchange::of(passing, backend), Open::at(backend));
             let done = self.exchange(pool, &one, body, answer).await;
             let began = one.began.get();
-            let is_failed = one.status.get() >= 500 || (done.is_err() && !matches!(done, Err(Trouble::Left | Trouble::TooLarge)));
+            let is_failed = one.status.get() >= 500
+                || (done.is_err() && !matches!(done, Err(Trouble::Left | Trouble::TooLarge | Trouble::Ended(_))));
             backend.record(is_failed, began.unwrap_or_else(Instant::now) - begun, begun.elapsed());
             match &done {
                 Ok(_) => self.upstream.tell(backend, Ok(())),
@@ -238,26 +248,21 @@ impl Forwarder {
         let (passing, mut out) = (one.passing, Vec::with_capacity(1024));
         passing.head.write(&mut out, one.backend);
         wire.send(&mut out).await.map_err(Trouble::Lost)?;
-        let (switched, is_switched) = (Cell::new(false), Cell::new(None));
+        let tunnel = Tunnel::new(self.quiet, self.longest);
         let sending = async {
             if passing.body != Body::None {
                 send_body(wire, body, passing, &mut out).await?;
             }
             one.is_sent.set(true);
             if passing.is_upgrade {
-                wait_for(&switched, &is_switched).await;
-                send_rest(wire, body).await;
+                tunnel.send(wire, body, passing.listener).await?;
             }
             Ok(())
         };
         let answering = async {
             let head = self.head(wire, one, answer, got).await?;
             if head.status == StatusCode::SWITCHING_PROTOCOLS {
-                switched.set(true);
-                if let Some(waker) = is_switched.take() {
-                    waker.wake();
-                }
-                self.tunnel(wire, answer, got).await;
+                tunnel.receive(wire, answer, got).await;
                 return Ok(false);
             }
             self.body(wire, &head, answer, one, got).await.map(|()| head.keep_alive)
@@ -371,18 +376,6 @@ impl Forwarder {
             }
         }
     }
-
-    /// Passes on what the backend says in the new protocol.
-    async fn tunnel(&self, wire: &Wire, answer: &mut impl Sink, got: &mut Vec<u8>) {
-        loop {
-            if !got.is_empty() && answer.write(got).await.is_err() {
-                return;
-            }
-            if !matches!(wire.receive(got).await, Ok(true)) {
-                return;
-            }
-        }
-    }
 }
 
 /// The head of an answer, its headers and its length, once all of the head
@@ -449,31 +442,6 @@ async fn send_body(wire: &Wire, body: &mut Incoming, passing: &Passing<'_>, out:
     }
 }
 
-/// Passes on what the client says in the new protocol.
-async fn send_rest(wire: &Wire, body: &mut Incoming) {
-    let mut piece = Vec::new();
-    loop {
-        piece.clear();
-        if !matches!(body.read_on(&mut piece).await, Ok(1..)) {
-            return wire.end();
-        }
-        if wire.send(&mut piece).await.is_err() {
-            return;
-        }
-    }
-}
-
-async fn wait_for(flag: &Cell<bool>, waker: &Cell<Option<std::task::Waker>>) {
-    poll_fn(|cx| {
-        if flag.get() {
-            return Poll::Ready(());
-        }
-        waker.set(Some(cx.waker().clone()));
-        Poll::Pending
-    })
-    .await;
-}
-
 /// Runs the two directions of an exchange until the answer is over. A
 /// backend may answer before it has the whole request, and that is an answer
 /// like any other. Only when the client has gone, or sends more than it may, is
@@ -487,7 +455,7 @@ async fn both(
     poll_fn(|cx| {
         if is_sending && let Poll::Ready(sent) = sending.as_mut().poll(cx) {
             is_sending = false;
-            if let Err(trouble @ (Trouble::Left | Trouble::TooLarge)) = sent {
+            if let Err(trouble @ (Trouble::Left | Trouble::TooLarge | Trouble::Ended(_))) = sent {
                 return Poll::Ready(Err(trouble));
             }
         }

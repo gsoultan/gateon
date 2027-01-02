@@ -17,6 +17,7 @@ use super::filter::Filter;
 use super::keep::Keeper;
 use super::reply::{Id, REQUEST_ID, Said};
 use crate::domain::policy::{Change, Changes, Compress, Ruling, Transform};
+use crate::domain::socket::close;
 use crate::usecase::{Gone, Sink, Ticket, add};
 
 /// How much of an answer is held to learn how long it is, where the backend
@@ -213,6 +214,13 @@ impl<'a> Outlet<'a> {
         if last.is_empty() || self.is_head || self.writer.write_vec(&mut last).await.is_ok() {
             self.writer.finish(trailers);
         }
+    }
+
+    /// Ends a `WebSocket` with this code.
+    pub async fn hang_up(mut self, code: u16) {
+        // If it cannot be told, it has gone.
+        let _ = self.write(&mut close(code)).await;
+        self.finish(None).await;
     }
 
     /// There will be no more. A client that has the beginning is told that

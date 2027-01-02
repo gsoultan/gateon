@@ -163,16 +163,24 @@ pub struct WafEnv {
     pub at_once: Option<usize>,
     /// The most bytes that a log of the firewall takes, 0 for any number.
     pub log: Option<u64>,
+    /// Whether the messages of a `WebSocket` are read, and the largest in
+    /// bytes.
+    pub socket: (bool, Option<usize>),
 }
 
 impl WafEnv {
     fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let largest = "GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT";
         let at_once = "GATEON_WAF_MAX_LARGE_BODY_INSPECTIONS";
         Ok(Self {
             has_git: text("GATEON_WAF_GIT_SMART_HTTP")?.is_some_and(|text| is_yes(&text)),
             leak: text("GATEON_WAF_DLP_ACTION")?,
             scope: (list(text("GATEON_WAF_APP_PROFILE_SCOPE_PATHS")?), list(text("GATEON_WAF_APP_PROFILE_SCOPE_FIELDS")?)),
             at_once: text(at_once)?.map(|most| count(at_once, &most)).transpose()?,
+            socket: (
+                text("GATEON_WAF_WEBSOCKET_INSPECTION")?.is_some_and(|text| is_yes(&text)),
+                text(largest)?.map(|most| number(largest, &most, 1 << 30)).transpose()?,
+            ),
             log: text("GATEON_WAF_AUDIT_LOG_MAX_MB")?.map(|most| megabytes(&most)).transpose()?,
         })
     }
@@ -381,6 +389,8 @@ mod tests {
         for (said, expected) in [("3", 3 << 20), ("0", 0)] {
             assert_eq!(env(&[("GATEON_WAF_AUDIT_LOG_MAX_MB", said)], &[])?.waf.log, Some(expected));
         }
+        let said = [("GATEON_WAF_WEBSOCKET_INSPECTION", "true"), ("GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT", "4096")];
+        assert_eq!((env(&said, &[])?.waf.socket, env(&[], &[])?.waf.socket), ((true, Some(4096)), (false, None)));
         Ok(())
     }
 
@@ -398,6 +408,7 @@ mod tests {
             ("GATEON_STREAM_MAX_LIFETIME", "long"),
             ("GATEON_PUBLISH_TIMEOUT", "0s"),
             ("GATEON_WAF_AUDIT_LOG_MAX_MB", "-1"),
+            ("GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT", "64KB"),
         ] {
             let refusal = env(&[(name, value)], &[]).err().map(|e| e.message).unwrap_or_default();
             assert!(refusal.contains(name), "{name}={value}: {refusal}");

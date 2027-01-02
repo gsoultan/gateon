@@ -17,6 +17,7 @@ use kinetio_http::{HeaderList, Method, Request, Response, Service, StatusCode};
 
 use self::chain::Passage;
 use self::draft::Draft;
+use self::ears::Ears;
 use self::encoders::{Encoders, Reads};
 use self::keep::Keeper;
 use self::notes::refused;
@@ -33,7 +34,7 @@ use crate::domain::rule::Asked;
 use crate::domain::secret;
 use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::domain::{forward, target};
-use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Passing, Plan, Pool, Sink, Trouble, Way};
+use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Listener, Plan, Pool, Sink, Trouble, Way};
 
 mod asking;
 #[cfg(test)]
@@ -43,6 +44,7 @@ mod body_tests;
 mod chain;
 mod challenge;
 mod draft;
+mod ears;
 mod encoders;
 mod filter;
 #[cfg(test)]
@@ -65,6 +67,8 @@ mod schemas;
 mod screen;
 #[cfg(test)]
 mod sight_tests;
+#[cfg(test)]
+mod socket_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -380,12 +384,18 @@ impl<S: Service> Entrance<S> {
         }
         let answering = plan.entry(&self.door.id).map_or(KEPT_FOR, |entry| entry.answering);
         let outlet = outlet(std::mem::take(&mut passage.after));
-        self.answer(&mut passage, way.pool.as_deref(), answering, outlet).await;
+        self.answer(&mut passage, way.pool.as_deref(), answering, (&way.id, outlet)).await;
         self.note(&passage, &way.id, began, &status);
     }
 
     /// Answers from what is kept, or from the backend.
-    async fn answer(&self, passage: &mut Passage<'_>, pool: Option<&Pool>, answering: Duration, mut outlet: Outlet<'_>) {
+    async fn answer(
+        &self,
+        passage: &mut Passage<'_>,
+        pool: Option<&Pool>,
+        answering: Duration,
+        (route, mut outlet): (&str, Outlet<'_>),
+    ) {
         // Only who gets through learns that.
         let Some(pool) = pool else { return outlet.say(Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND)).await };
         if let Some((cache, key)) = passage.cache.and_then(|cache| Some((cache, keep::key(passage.req, &passage.draft)?))) {
@@ -405,16 +415,24 @@ impl<S: Service> Entrance<S> {
             passage.draft.set("Accept-Encoding", if has_gzip { Change::Set("gzip".to_owned()) } else { Change::Remove });
         }
         match passage.repeats().await {
-            Ok(attempts) => self.pass(pool, passage, (answering, attempts), outlet).await,
+            Ok(attempts) => self.pass(pool, passage, (answering, attempts), (route, outlet)).await,
             Err(said) => outlet.without_service().say(said).await,
         }
     }
 
-    async fn pass(&self, pool: &Pool, passage: &mut Passage<'_>, limits: (Duration, u32), mut outlet: Outlet<'_>) {
+    async fn pass(
+        &self,
+        pool: &Pool,
+        passage: &mut Passage<'_>,
+        limits: (Duration, u32),
+        (route, mut outlet): (&str, Outlet<'_>),
+    ) {
         let (answering, mut left) = limits;
         let mut screen = Screen::new(std::mem::take(&mut passage.eyes));
-        let Passage { draft, body, told, .. } = passage;
-        let passing = Passing { method: draft.method(), body: draft.body, is_upgrade: draft.is_upgrade, head: draft, answering };
+        let Passage { draft, body, told, ears, req, .. } = passage;
+        let ears = (!ears.is_empty()).then(|| Ears::new(&self.traffic, req, draft, ears, route));
+        let listener = ears.as_ref().map(|ears| -> &dyn Listener { ears });
+        let passing = draft.passing(answering, listener);
         let mut wait = AGAIN;
         let trouble = loop {
             left -= 1;
@@ -438,6 +456,9 @@ impl<S: Service> Entrance<S> {
             wait = (wait * 2).min(LONGEST_WAIT);
         };
         told.append(std::mem::take(&mut screen.told));
+        if let Trouble::Ended(code) = trouble {
+            return outlet.hang_up(code).await;
+        }
         if outlet.has_begun() {
             return outlet.abort();
         }
@@ -450,7 +471,7 @@ impl<S: Service> Entrance<S> {
         let said = match trouble {
             Trouble::NoBackend => Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND),
             Trouble::Lost(_) | Trouble::Unreached => Said::nothing(StatusCode::BAD_GATEWAY),
-            Trouble::Silent => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
+            Trouble::Silent | Trouble::Ended(_) => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
             Trouble::TooLarge | Trouble::Left => chain::no_body(&trouble, draft),
         };
         outlet.say(said).await;

@@ -15,7 +15,7 @@ use crate::usecase::{Control, Note};
 const ATTACK: &str = "GET /r/a?id=1%27%20UNION%20SELECT%20password%20FROM%20users--";
 
 /// The lines of a file below the directory of these files.
-fn lines(control: &Control, name: &str) -> Result<Vec<Value>> {
+pub(super) fn lines(control: &Control, name: &str) -> Result<Vec<Value>> {
     let path = control.env().data_dir.join("audit/waf").join(name);
     let text = if Path::new(&path).exists() { std::fs::read_to_string(path)? } else { String::new() };
     text.lines().map(|line| from_slice(line.as_bytes()).map_err(|e| crate::domain::fail::invalid(e.to_string()))).collect()
@@ -53,7 +53,7 @@ fn written(waf: Option<v1::WafConfig>, middlewares: &[Set<'_>], file: &str, asks
 }
 
 /// What is under `path` in it, whose names are parted by dots.
-fn at<'a>(of: &'a Value, path: &str) -> &'a Value {
+pub(super) fn at<'a>(of: &'a Value, path: &str) -> &'a Value {
     path.split('.').try_fold(of, |of, name| of.get(name)).unwrap_or(&Value::Null)
 }
 

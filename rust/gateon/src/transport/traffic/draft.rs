@@ -4,6 +4,7 @@
 //! A request as a backend gets it, and its answer as the client does.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use kinetio_http::{Header, Method, Request, Version};
 
@@ -15,7 +16,7 @@ use crate::domain::forward;
 use crate::domain::path::{Path, Refused};
 use crate::domain::policy::{Change, Changes};
 use crate::transport::caller::{self, SESSIONS};
-use crate::usecase::{Body, Control, Heading};
+use crate::usecase::{Body, Control, Heading, Listener, Passing};
 
 /// A request as it will be sent.
 pub struct Draft<'a> {
@@ -72,6 +73,12 @@ impl<'a> Draft<'a> {
             changes: Vec::new(),
             claimed: Vec::new(),
         }
+    }
+
+    /// It on its way to a backend, which has so long to begin its answer.
+    pub fn passing<'b>(&'b self, answering: Duration, listener: Option<&'b dyn Listener>) -> Passing<'b> {
+        let (method, body, is_upgrade) = (self.method(), self.body, self.is_upgrade);
+        Passing { method, body, is_upgrade, head: self, answering, listener }
     }
 
     /// Its method.

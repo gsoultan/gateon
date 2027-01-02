@@ -22,7 +22,7 @@ use crate::domain::policy::{
 };
 use crate::domain::rule::Asked;
 use crate::domain::threat::{Finding, Outcome, Severity};
-use crate::usecase::{Busy, Cache, Held, Incoming, Link, Memory, Share, Trouble, Who};
+use crate::usecase::{Busy, Cache, Held, Incoming, Link, Memory, Share, Trouble, Wall, Who};
 
 /// The largest body that is held so that a request can be sent again.
 const REPEATED: u64 = 1024 * 1024;
@@ -64,6 +64,8 @@ pub struct Passage<'a> {
     pub share: Option<Share<'a>>,
     /// The firewalls that are to see its answer.
     pub eyes: Vec<Eye<'a>>,
+    /// Those that are to read what follows, if it asks for another protocol.
+    pub ears: Vec<&'a Wall>,
     /// What its page gets that nobody sees.
     pub lure: String,
     /// Whether it is written down, and under which name.
@@ -104,6 +106,7 @@ impl<'a> Passage<'a> {
             told: Notes::default(),
             share: None,
             eyes: Vec::new(),
+            ears: Vec::new(),
             lure: String::new(),
             log: None,
         }

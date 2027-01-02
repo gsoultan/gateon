@@ -78,6 +78,8 @@ pub struct Settings {
     pub leak: Leak,
     /// Whether pushes of git are let through unread.
     pub has_git: bool,
+    /// The largest message of a `WebSocket` that is read, if they are.
+    pub socket: Option<usize>,
     /// Who may reach the administration of an application.
     administrators: Vec<Network>,
 }
@@ -206,6 +208,19 @@ fn or<T>(own: Vec<T>, usual: Vec<T>) -> Vec<T> {
     if own.is_empty() { usual } else { own }
 }
 
+/// The largest message of a `WebSocket` that is read, if they are. The engine
+/// reads no more than `most`, and what it did not read is not let through as
+/// read.
+fn messages(own: &Firewall, ground: &Ground<'_>, most: usize) -> Option<usize> {
+    let usual = match ground.tier {
+        "minimal" => 16 << 10,
+        "enterprise" => 256 << 10,
+        _ => 64 << 10,
+    };
+    let largest = own.socket.1.and_then(|largest| usize::try_from(largest).ok()).or(ground.env.socket.1).unwrap_or(usual);
+    own.socket.0.unwrap_or(ground.env.socket.0).then(|| largest.min(most))
+}
+
 impl Settings {
     /// What a route says and, for the rest, what the gateway does. `text` is
     /// the route's settings as they are written.
@@ -256,6 +271,7 @@ impl Settings {
             response_body,
             leak: own.leak.or(usual.leak).or_else(|| leak(ground.env.leak.as_deref()?)).unwrap_or(Leak::Block),
             has_git: own.has_git.unwrap_or(ground.env.has_git),
+            socket: messages(own, ground, request_body),
             administrators: or(own.administrators.clone(), usual.administrators),
             engine,
         })
@@ -292,6 +308,7 @@ impl Settings {
             response_body: None,
             leak: Leak::Record,
             has_git: false,
+            socket: None,
             administrators: Vec::new(),
         }
     }
