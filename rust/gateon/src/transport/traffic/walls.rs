@@ -177,6 +177,9 @@ pub fn is_held_against(decision: &Decision) -> bool {
 impl<'a> Passage<'a> {
     /// Passes `waf`, and those that only watch for attacks.
     pub(super) async fn walled(&mut self, wall: &'a Wall) -> Result<(), Said> {
+        if !wall.lesson.is_none() {
+            self.lesson = Some(&wall.lesson);
+        }
         if wall.is_passed {
             return Ok(());
         }

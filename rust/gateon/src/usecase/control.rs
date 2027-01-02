@@ -78,6 +78,8 @@ pub struct Control {
     pub(super) found: super::threats::Found,
     /// Where its firewalls write what they decided.
     pub(super) ledgers: super::ledgers::Ledgers,
+    /// What it learned from requests.
+    pub(super) lessons: super::lessons::Lessons,
     /// Who is turned away by a block.
     pub(super) barred: super::barred::Barred,
     /// How the clients have behaved.
@@ -146,25 +148,32 @@ impl Control {
             quota: super::quota::Quota::default(),
             found: super::threats::Found::default(),
             ledgers: <_>::default(),
+            lessons: <_>::default(),
             barred: <_>::default(),
             conduct: <_>::default(),
             walls: <_>::default(),
             crawlers: super::crawlers::Crawlers::default(),
             receiving: AtomicBool::new(false),
         };
-        let has_key = control.globals.get().auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());
-        if control.globals.is_saved() && has_key {
-            control.reopen();
+        control.begin()?;
+        Ok(Arc::new(control))
+    }
+
+    /// Reads what is configured.
+    fn begin(&mut self) -> Result<()> {
+        let has_key = self.globals.get().auth.as_ref().is_some_and(|a| !a.paseto_secret.is_empty());
+        if self.globals.is_saved() && has_key {
+            self.reopen();
             // Nobody gets in before the first look.
-            let _ = control.tend_blocks();
+            let _ = self.tend_blocks();
         } else {
             // The traffic does not wait for the dashboard to be set up.
-            control.tell_left_out(&control.objects.load_files(&control.env)?);
+            self.tell_left_out(&self.objects.load_files(&self.env)?);
         }
-        if control.is_setup_required() {
-            control.token = Mutex::new(Some(Token::issue(control.env.setup_token.as_deref(), &control.env.data_dir)?));
+        if self.is_setup_required() {
+            self.token = Mutex::new(Some(Token::issue(self.env.setup_token.as_deref(), &self.env.data_dir)?));
         }
-        Ok(Arc::new(control))
+        Ok(())
     }
 
     /// The settings in force.

@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use beerus::Result;
 use gateon_proto::v1;
 
-use super::tests::{Around, ask, with, with_all};
+use super::tests::{Around, Set, ask, with, with_all};
 
 const ATTACK: &str = "GET /r/a?id=1%27%20UNION%20SELECT%20password%20FROM%20users--";
 const CARD: &str = "4111 1111 1111 1111";
@@ -182,4 +182,53 @@ fn what_an_attacker_did_is_known_and_a_recognition_says_nothing_of_it() -> Resul
         assert!(!origin.shown.borrow().contains("x-gateon-reputation"));
         Ok(())
     })
+}
+
+/// What `/r` learned, and the lines of the sample, after these in turn.
+fn learned(config: &[(&str, &str)], more: &[Set<'_>], asks: &[&str]) -> Result<(u64, String)> {
+    let mut found = (0, String::new());
+    let all = [&[("wall", "waf", config)], more].concat();
+    with_all(
+        |_| Ok(()),
+        &all,
+        async |to, Around { control, origin }| {
+            for (n, head) in asks.iter().enumerate() {
+                origin.failing.set(u32::from(head.contains("broken")));
+                let _ = ask(to, &format!("{head}\nX-Forwarded-For: 11.0.1.{n}"), "").await?;
+            }
+            // It is learned from once the answer has left.
+            kinetio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let drafts = control.lessons().drafts().0;
+            found = (
+                drafts.first().map_or(0, |draft| draft.observed),
+                String::from_utf8_lossy(&control.lessons().sample()).into_owned(),
+            );
+            Ok(())
+        },
+    )?;
+    Ok(found)
+}
+
+#[test]
+fn only_what_the_backend_took_is_learned_from() -> Result<()> {
+    let on = &[("origins", "a.example"), ("schema_learning", "true"), ("corpus_sample_rate", "1")];
+    let asks = [
+        "GET /r/fine?page=1",
+        "GET /r/broken",
+        "GET /r/attack?id=1%27%20UNION%20SELECT%20password%20FROM%20users--",
+        "GET /r/also",
+    ];
+    let (count, sample) = learned(on, &[], &asks)?;
+    assert_eq!((count, sample.lines().count()), (2, 2), "{sample}");
+    assert!(
+        sample.contains(r#""target":"/r/fine","headers":{"Connection":"close"},"args":{"page":"1"}"#)
+            && sample.contains("/r/also"),
+        "{sample}"
+    );
+    // What the gateway itself answers was not taken by the backend.
+    let cors: Set<'_> = ("cors", "cors", &[("allowed_origins", "https://good"), ("allowed_methods", "GET")]);
+    let question = "OPTIONS /r/fine\nOrigin: https://good\nAccess-Control-Request-Method: GET";
+    assert_eq!(learned(on, &[cors], &[question])?, (0, String::new()));
+    assert_eq!(learned(&[("origins", "a.example")], &[], &asks)?, (0, String::new()));
+    Ok(())
 }

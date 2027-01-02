@@ -12,6 +12,8 @@ use beerus::Result;
 use super::tests::{ask, gated_with, move_in, set_up, to_its_end};
 use crate::domain::threat::Outcome;
 use crate::scratch;
+use crate::usecase::Taken;
+use crate::usecase::first_run_tests::signed_in;
 use crate::usecase::threat_tests::{finding, see};
 
 /// Somebody who watches `path` from now on.
@@ -71,6 +73,40 @@ fn the_first_page_counts_what_was_found() -> Result<()> {
         let security = told.split(r#""security":"#).nth(1).unwrap_or_default();
         assert!(status == 200 && security.contains("11.0.0.1") && security.contains("waf_blocked"), "{told}");
         assert!(security.contains(r#""value":3"#) && security.contains(r#""value":2"#), "{security}");
+        Ok(())
+    })
+}
+
+#[test]
+fn what_was_learned_is_read_by_who_may_and_forgotten_when_told() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let caller = set_up(&dir)?;
+    gated_with(move_in(&dir), |addr, control| {
+        let signed = [("authorization", caller.as_str())];
+        let own = crate::domain::policy::tests::firewall(&[("schema_learning", "true"), ("corpus_sample_rate", "1")])?;
+        let lesson = control.lessons().lesson("shop", Some(&own), (false, None));
+        for _ in 0..20 {
+            let taken = Taken { route: "shop", method: "GET", path: ("/a", "/a"), query: "n=1" };
+            control.learn(&lesson, &taken, std::iter::empty());
+        }
+        let (drafts, sample) = ("/v1/waf/schema-drafts", "/v1/waf/corpus");
+        let (status, text) = ask(addr, &format!("GET {drafts}"), &signed, "")?;
+        assert!(status == 200 && text.contains(r#"{"drafts":[{"route":"shop","observed":20,"operations":1,"#), "{text}");
+        assert!(text.contains(r#""minSamples":20"#) && text.contains(r#""routesRejected":0,"maxRoutes":64"#), "{text}");
+        // Who only looks sees what requests look like, and none of them.
+        for line in [format!("GET {sample}"), format!("DELETE {drafts}/shop")] {
+            assert_eq!(ask(addr, &line, &signed, "")?.0, 403, "{line}");
+        }
+        let operator = format!("Bearer {}", signed_in(control, "opal", "operator")?);
+        let signed = [("authorization", operator.as_str())];
+        let (status, text) = ask(addr, &format!("GET {sample}"), &signed, "")?;
+        assert!(status == 200 && text.matches(r#""target":"/a""#).count() == 20, "{text}");
+        for line in [format!("GET {drafts}"), format!("GET {sample}"), format!("DELETE {drafts}/shop")] {
+            assert_eq!(ask(addr, &line, &[], "")?.0, 401, "{line}");
+        }
+        assert_eq!(ask(addr, &format!("DELETE {drafts}/other"), &signed, "")?.0, 404);
+        assert_eq!(ask(addr, &format!("DELETE {drafts}/shop"), &signed, "")?.0, 204);
+        assert!(ask(addr, &format!("GET {drafts}"), &signed, "")?.1.contains(r#""observed":0"#));
         Ok(())
     })
 }

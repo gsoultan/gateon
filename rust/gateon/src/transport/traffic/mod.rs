@@ -34,7 +34,7 @@ use crate::domain::rule::Asked;
 use crate::domain::secret;
 use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::domain::{forward, target};
-use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Listener, Plan, Pool, Sink, Trouble, Way};
+use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Listener, Plan, Pool, Sink, Taken, Trouble, Way};
 
 mod asking;
 #[cfg(test)]
@@ -429,7 +429,7 @@ impl<S: Service> Entrance<S> {
     ) {
         let (answering, mut left) = limits;
         let mut screen = Screen::new(std::mem::take(&mut passage.eyes));
-        let Passage { draft, body, told, ears, req, .. } = passage;
+        let Passage { draft, body, told, ears, req, is_answered, .. } = passage;
         let ears = (!ears.is_empty()).then(|| Ears::new(&self.traffic, req, draft, ears, route));
         let listener = ears.as_ref().map(|ears| -> &dyn Listener { ears });
         let passing = draft.passing(answering, listener);
@@ -447,6 +447,7 @@ impl<S: Service> Entrance<S> {
                 _ if has_failed && left > 0 && !outlet.has_begun() => {}
                 Ok(trailers) => {
                     told.append(std::mem::take(&mut screen.told));
+                    *is_answered = true;
                     return outlet.finish(trailers).await;
                 }
                 Err(trouble) => break trouble,
@@ -456,25 +457,7 @@ impl<S: Service> Entrance<S> {
             wait = (wait * 2).min(LONGEST_WAIT);
         };
         told.append(std::mem::take(&mut screen.told));
-        if let Trouble::Ended(code) = trouble {
-            return outlet.hang_up(code).await;
-        }
-        if outlet.has_begun() {
-            return outlet.abort();
-        }
-        if let Some(said) = screen.refusal() {
-            return outlet.say(said).await;
-        }
-        if matches!(trouble, Trouble::TooLarge | Trouble::Left) {
-            outlet = outlet.without_service();
-        }
-        let said = match trouble {
-            Trouble::NoBackend => Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND),
-            Trouble::Lost(_) | Trouble::Unreached => Said::nothing(StatusCode::BAD_GATEWAY),
-            Trouble::Silent | Trouble::Ended(_) => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
-            Trouble::TooLarge | Trouble::Left => chain::no_body(&trouble, draft),
-        };
-        outlet.say(said).await;
+        failed(&trouble, draft, &screen, outlet).await;
     }
 
     /// Writes down what came of a request, where the route asks for that.
@@ -489,6 +472,7 @@ impl<S: Service> Entrance<S> {
             let odd = Finding { outcome: Outcome::Detected, ..odd };
             self.traffic.witness(odd, passage.req, self.door.is_tls, (passage.draft.client, route));
         }
+        self.learn(passage, route, status.get());
         let Some(name) = passage.log else { return };
         let (draft, took) = (&passage.draft, began.elapsed().as_micros() as f64 / 1000.0);
         let about: [(&str, &dyn std::fmt::Display); 7] = [
@@ -503,9 +487,42 @@ impl<S: Service> Entrance<S> {
         self.traffic.control.log_of_request(Level::Info, "request", &about);
     }
 
+    /// Learns from a request that the backend itself answered, and did not
+    /// refuse: only that is one the application takes.
+    fn learn(&self, passage: &Passage<'_>, route: &str, status: u16) {
+        let Some(lesson) = passage.lesson.filter(|_| passage.is_answered && (200..400).contains(&status)) else { return };
+        let (req, query) = (passage.req, passage.req.query().unwrap_or_default());
+        let path = (req.path(), &*passage.draft.path.routed);
+        let taken = Taken { route, method: passage.draft.method(), path, query };
+        self.traffic.control.learn(lesson, &taken, req.headers().iter().map(|header| (header.name, header.value)));
+    }
+
     fn is_secure(&self, req: &Request<'_>) -> bool {
         self.door.is_tls || caller::is_secure(req, &self.traffic.control)
     }
+}
+
+/// Ends an answer that did not come, or not whole.
+async fn failed(trouble: &Trouble, draft: &Draft<'_>, screen: &Screen<'_>, mut outlet: Outlet<'_>) {
+    if let Trouble::Ended(code) = *trouble {
+        return outlet.hang_up(code).await;
+    }
+    if outlet.has_begun() {
+        return outlet.abort();
+    }
+    if let Some(said) = screen.refusal() {
+        return outlet.say(said).await;
+    }
+    if matches!(trouble, Trouble::TooLarge | Trouble::Left) {
+        outlet = outlet.without_service();
+    }
+    let said = match trouble {
+        Trouble::NoBackend => Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND),
+        Trouble::Lost(_) | Trouble::Unreached => Said::nothing(StatusCode::BAD_GATEWAY),
+        Trouble::Silent | Trouble::Ended(_) => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
+        Trouble::TooLarge | Trouble::Left => chain::no_body(trouble, draft),
+    };
+    outlet.say(said).await;
 }
 
 impl<S: Service> Service for Entrance<S> {

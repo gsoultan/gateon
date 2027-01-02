@@ -141,6 +141,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0129](./0129-what-the-firewall-of-the-rust-gateway-decided-is-a-line-in-a-file-of-limited-size.md) | What the firewall of the Rust gateway decided is a line in a file of limited size | Accepted |
 | [0130](./0130-an-exception-of-the-rust-gateways-firewall-is-one-rule-in-one-field-of-one-path.md) | An exception of the Rust gateway's firewall is one rule in one field of one path | Accepted |
 | [0131](./0131-the-rust-gateway-writes-each-websocket-message-anew-after-it-has-read-it.md) | The Rust gateway writes each WebSocket message anew after it has read it | Accepted |
+| [0132](./0132-the-rust-gateway-learns-only-from-what-the-backend-itself-took.md) | The Rust gateway learns only from what the backend itself took | Accepted |
 
 ## Conventions
 

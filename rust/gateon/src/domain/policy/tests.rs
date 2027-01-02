@@ -21,6 +21,14 @@ fn middleware(kind: &str, config: &[(&str, &str)]) -> Middleware {
     Middleware { id: "m".into(), r#type: kind.into(), config, ..Middleware::default() }
 }
 
+/// The settings of a firewall.
+pub(crate) fn firewall(config: &[(&str, &str)]) -> Result<super::Firewall> {
+    match read("waf", config)? {
+        Work::Firewall(own) => Ok(*own),
+        other => Err(crate::domain::fail::invalid(format!("{other:?}"))),
+    }
+}
+
 fn read(kind: &str, config: &[(&str, &str)]) -> Result<Work> {
     Policy::read(&middleware(kind, config)).map(|policy| policy.work)
 }

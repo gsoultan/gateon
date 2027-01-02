@@ -300,6 +300,7 @@ impl Plan {
             rules: &rules.0,
             exceptions: &rules.1,
             shelf: control.shelf(),
+            lessons: &control.lessons,
             first: <_>::default(),
             before: &before.engines,
             engines: <_>::default(),

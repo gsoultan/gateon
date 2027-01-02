@@ -172,11 +172,18 @@ impl Memory {
             Work::Firewall(own) => {
                 let how = Settings::of(own, |name| from.config.get(name).map(String::as_str), around.ground)?;
                 let book = around.ground.shelf.book(around.route, Some(own), around.ground.waf);
-                Self::Wall(Box::new(Wall::new(how, around.route.is_empty(), book, around.ground)?))
+                let env = around.ground.env;
+                let lesson = around.ground.lessons.lesson(around.route, Some(own), (env.is_learning, env.sample.0));
+                Self::Wall(Box::new(Wall::new(how, around.route.is_empty(), (book, lesson), around.ground)?))
             }
             Work::Recognition(of) => {
                 let book = around.ground.shelf.book(around.route, None, around.ground.waf);
-                Self::Wall(Box::new(Wall::new(Settings::watching(*of, around.ground), false, book, around.ground)?))
+                Self::Wall(Box::new(Wall::new(
+                    Settings::watching(*of, around.ground),
+                    false,
+                    (book, <_>::default()),
+                    around.ground,
+                )?))
             }
             _ => Self::None,
         })

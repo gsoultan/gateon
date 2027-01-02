@@ -29,6 +29,7 @@ use crate::domain::network::Network;
 use crate::domain::policy::{Firewall, Leak, Recognition, leak};
 use crate::domain::suspicion::ENTROPY;
 use crate::usecase::ledgers::{Book, Shelf};
+use crate::usecase::lessons::{Lesson, Lessons};
 
 /// How much of a body is read, and of an answer.
 const MOST: usize = 1 << 20;
@@ -102,6 +103,8 @@ pub struct Ground<'a> {
     pub first: OnceCell<Settings>,
     /// Where they write what they decide.
     pub shelf: Shelf<'a>,
+    /// What the gateway learns.
+    pub lessons: &'a Lessons,
     /// The engines there were.
     pub before: &'a [(Engine, Arc<Waf>)],
     /// Those that are used.
@@ -125,6 +128,8 @@ pub struct Wall {
     pub is_passed: bool,
     /// Where it writes what it decides.
     pub book: Book,
+    /// What the gateway learns from what it lets through.
+    pub lesson: Lesson,
     waf: Arc<Waf>,
 }
 
@@ -388,14 +393,14 @@ impl Wall {
     ///
     /// # Errors
     /// When the engine cannot be built.
-    pub fn new(how: Settings, is_first: bool, book: Book, ground: &Ground<'_>) -> Result<Self> {
+    pub fn new(how: Settings, is_first: bool, (book, lesson): (Book, Lesson), ground: &Ground<'_>) -> Result<Self> {
         let waf = ground.engine(&how.engine)?;
         let is_passed = !is_first && !book.is_own && ground.first.get() == Some(&how);
         if is_first {
             // There is one.
             let _ = ground.first.set(how.clone());
         }
-        Ok(Self { how, is_passed, book, waf })
+        Ok(Self { how, is_passed, book, lesson, waf })
     }
 
     /// Looks at all of a request but its body.

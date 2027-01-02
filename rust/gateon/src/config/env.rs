@@ -166,10 +166,15 @@ pub struct WafEnv {
     /// Whether the messages of a `WebSocket` are read, and the largest in
     /// bytes.
     pub socket: (bool, Option<usize>),
+    /// Whether it is learned what the requests of a route look like.
+    pub is_learning: bool,
+    /// One of how many requests is kept to tune it with, and how many at once.
+    pub sample: (Option<u32>, Option<usize>),
 }
 
 impl WafEnv {
     fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let (rate, kept) = ("GATEON_WAF_CORPUS_SAMPLE_RATE", "GATEON_WAF_CORPUS_ENTRIES");
         let largest = "GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT";
         let at_once = "GATEON_WAF_MAX_LARGE_BODY_INSPECTIONS";
         Ok(Self {
@@ -180,6 +185,11 @@ impl WafEnv {
             socket: (
                 text("GATEON_WAF_WEBSOCKET_INSPECTION")?.is_some_and(|text| is_yes(&text)),
                 text(largest)?.map(|most| number(largest, &most, 1 << 30)).transpose()?,
+            ),
+            is_learning: text("GATEON_WAF_SCHEMA_LEARNING")?.is_some_and(|text| is_yes(&text)),
+            sample: (
+                text(rate)?.map(|rate| one_in(&rate)).transpose()?.flatten(),
+                text(kept)?.map(|most| number(kept, &most, 1 << 16)).transpose()?,
             ),
             log: text("GATEON_WAF_AUDIT_LOG_MAX_MB")?.map(|most| megabytes(&most)).transpose()?,
         })
@@ -325,6 +335,11 @@ fn count(name: &str, text: &str) -> Result<usize> {
     number(name, text, 65_535)
 }
 
+fn one_in(text: &str) -> Result<Option<u32>> {
+    let refused = |_| invalid(format!("GATEON_WAF_CORPUS_SAMPLE_RATE is {text:?}, which is not a number; 0 is for none"));
+    text.parse().map(|rate| Some(rate).filter(|rate| *rate > 0)).map_err(refused)
+}
+
 fn megabytes(text: &str) -> Result<u64> {
     let refused = || invalid(format!("GATEON_WAF_AUDIT_LOG_MAX_MB is {text:?}, which is not a number; 0 is for no limit"));
     text.parse::<u32>().map(|most| u64::from(most) << 20).map_err(|_| refused())
@@ -390,6 +405,10 @@ mod tests {
             assert_eq!(env(&[("GATEON_WAF_AUDIT_LOG_MAX_MB", said)], &[])?.waf.log, Some(expected));
         }
         let said = [("GATEON_WAF_WEBSOCKET_INSPECTION", "true"), ("GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT", "4096")];
+        let learning =
+            [("GATEON_WAF_SCHEMA_LEARNING", "true"), ("GATEON_WAF_CORPUS_SAMPLE_RATE", "7"), ("GATEON_WAF_CORPUS_ENTRIES", "9")];
+        let (on, off) = (env(&learning, &[])?.waf, env(&[("GATEON_WAF_CORPUS_SAMPLE_RATE", "0")], &[])?.waf);
+        assert_eq!((on.is_learning, on.sample, off.is_learning, off.sample), (true, (Some(7), Some(9)), false, (None, None)));
         assert_eq!((env(&said, &[])?.waf.socket, env(&[], &[])?.waf.socket), ((true, Some(4096)), (false, None)));
         Ok(())
     }
@@ -409,6 +428,8 @@ mod tests {
             ("GATEON_PUBLISH_TIMEOUT", "0s"),
             ("GATEON_WAF_AUDIT_LOG_MAX_MB", "-1"),
             ("GATEON_WAF_WEBSOCKET_MESSAGE_LIMIT", "64KB"),
+            ("GATEON_WAF_CORPUS_SAMPLE_RATE", "1%"),
+            ("GATEON_WAF_CORPUS_ENTRIES", "65537"),
         ] {
             let refusal = env(&[(name, value)], &[]).err().map(|e| e.message).unwrap_or_default();
             assert!(refusal.contains(name), "{name}={value}: {refusal}");

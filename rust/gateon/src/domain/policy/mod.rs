@@ -353,4 +353,4 @@ fn is_inside(path: &str, dir: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

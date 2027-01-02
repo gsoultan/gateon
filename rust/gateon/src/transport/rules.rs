@@ -14,10 +14,10 @@ use kinetio_http::json::{ToJson, to_vec};
 use super::accounts::id;
 use super::api::{Access, Api, At, json, nothing, number, text};
 use crate::domain::role::{Action, Resource};
-use crate::usecase::Wanted;
+use crate::usecase::{LEARNED, Learned, Wanted};
 
-/// How many routes may have their schema learned at once.
-const LEARNING: u32 = 64;
+/// What is said of a route that nothing is learned from.
+const UNKNOWN: &str = "no route of that name is learning its schema";
 
 #[derive(ToJson)]
 struct Running {
@@ -121,11 +121,40 @@ fn changes(api: &mut Api, write: Access) {
 
 #[derive(ToJson)]
 struct Drafts {
-    drafts: [(); 0],
+    drafts: Vec<OfTraffic>,
     #[json(rename = "routesRejected")]
     rejected: u64,
     #[json(rename = "maxRoutes")]
-    most: u32,
+    most: u64,
+}
+
+#[derive(ToJson)]
+struct OfTraffic {
+    route: String,
+    observed: u64,
+    operations: u64,
+    #[json(rename = "droppedOperations")]
+    operations_dropped: u64,
+    #[json(rename = "droppedParameters")]
+    parameters_dropped: u64,
+    #[json(rename = "minSamples")]
+    least: u64,
+    document: String,
+}
+
+impl From<Learned> for OfTraffic {
+    fn from(of: Learned) -> Self {
+        let (operations_dropped, parameters_dropped) = of.dropped;
+        Self {
+            route: of.route,
+            observed: of.observed,
+            operations: of.operations as u64,
+            operations_dropped,
+            parameters_dropped,
+            least: of.least,
+            document: of.document,
+        }
+    }
 }
 
 #[derive(Default, ToJson)]
@@ -144,24 +173,33 @@ struct Advisory {
     last_contact: i64,
 }
 
-/// What the firewall keeps of the requests it judged. It judges none yet, so
-/// there is nothing.
+/// What was learned from the requests that the firewall let through.
 fn learned(api: &mut Api) {
     let read = Access::Role(Action::Read, Resource::Middlewares);
     api.op("GetWafCorpus", Access::Role(Action::Write, Resource::WafRules))
         .rest("GET /v1/waf/corpus", nothing)
         .of_type("application/x-ndjson")
-        .run_json(async |_: At, (): ()| Ok(Vec::new()));
+        .run_json(async |at: At, (): ()| at.run(|c| Ok(c.lessons().sample())).await);
     api.op("GetWafAdvisory", read)
         .rest("GET /v1/waf/advisory", nothing)
         .run_json(async |_: At, (): ()| Ok(to_vec(&Advisory::default())));
-    api.op("ListWafSchemaDrafts", read)
-        .rest("GET /v1/waf/schema-drafts", nothing)
-        .run_json(async |_: At, (): ()| Ok(to_vec(&Drafts { drafts: [], rejected: 0, most: LEARNING })));
+    api.op("ListWafSchemaDrafts", read).rest("GET /v1/waf/schema-drafts", nothing).run_json(async |at: At, (): ()| {
+        let (drafts, rejected) = at.run(|c| Ok(c.lessons().drafts())).await?;
+        Ok(to_vec(&Drafts { drafts: drafts.into_iter().map(Into::into).collect(), rejected, most: LEARNED as u64 }))
+    });
     api.op("ForgetWafSchemaDraft", Access::Role(Action::Write, Resource::Middlewares))
-        .rest("DELETE /v1/waf/schema-drafts/{route}", nothing)
+        .rest("DELETE /v1/waf/schema-drafts/{route}", |input| {
+            input.path("route").map(std::borrow::Cow::into_owned).ok_or_else(|| Error::new(Code::NOT_FOUND, UNKNOWN))
+        })
         .empty()
-        .run_json(async |_: At, (): ()| -> Result<Vec<u8>> {
-            Err(Error::new(Code::NOT_FOUND, "no route of that name is learning its schema"))
+        .run_json(async |at: At, route: String| -> Result<Vec<u8>> {
+            let details = format!("Discarded what was learned of the requests of {route}");
+            at.change(
+                ("delete", "waf_schema_draft"),
+                move |(): &()| details,
+                move |c| c.lessons().forget(&route).then_some(()).ok_or_else(|| Error::new(Code::NOT_FOUND, UNKNOWN)),
+            )
+            .await?;
+            Ok(Vec::new())
         });
 }

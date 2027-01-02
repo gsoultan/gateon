@@ -30,7 +30,7 @@ pub(super) struct Origin {
     /// The headers of the last request, a line for each.
     pub(super) shown: Rc<RefCell<String>>,
     /// How many requests it fails before it does what it should.
-    failing: Rc<Cell<u32>>,
+    pub(super) failing: Rc<Cell<u32>>,
     /// The headers and the pieces of every answer, if they are given.
     pub(super) given: Rc<RefCell<Option<Given>>>,
 }

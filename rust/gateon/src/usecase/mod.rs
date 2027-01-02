@@ -35,6 +35,7 @@ mod holding;
 mod incoming;
 mod journal;
 mod ledgers;
+mod lessons;
 mod limits;
 mod link;
 mod manage;
@@ -78,6 +79,7 @@ pub use health::Health;
 pub use holding::Share;
 pub use incoming::{Held, Incoming};
 pub use ledgers::{About, Book, Entry as Noted};
+pub use lessons::{Draft as Learned, Lesson, ROUTES as LEARNED, Taken};
 pub use link::{
     Atlas, Busy, Cache, CachedAnswer, Caller, Head, Inspector, Judgment, Link, Login, Match, Memory, Porter, QUESTION, Read,
     Rule, Runner, Seal, Settings, Stamp, Ticket, Turn, Wall, Who, is_pretending, is_repeated, is_worked,
