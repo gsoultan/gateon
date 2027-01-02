@@ -175,7 +175,7 @@ fn the_last_entries_leave_before_the_gateway_ends() -> Result<()> {
 
 /// Takes one connection and two entries that come on it over TLS.
 async fn hear_secret(listener: &TcpListener, config: &ServerConfig) -> Result<String> {
-    let tcp = called(&listener).await?;
+    let tcp = called(listener).await?;
     let mut tls = Connection::server(config).map_err(Error::internal)?;
     let mut heard = String::new();
     loop {
