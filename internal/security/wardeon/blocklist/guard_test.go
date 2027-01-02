@@ -21,7 +21,9 @@ import (
 func TestProtectSparesWhomTheGatewayNeeds(t *testing.T) {
 	mitigation.SetAllowlist(mitigation.ParseAllowlist("198.51.100.0/24"))
 	t.Cleanup(func() { mitigation.SetAllowlist(nil) })
-	t.Setenv("GATEON_TRUST_CLOUDFLARE_HEADERS", "true")
+	// The configuration and not GATEON_TRUST_CLOUDFLARE_HEADERS: a process
+	// reads that once, so whichever test asked first would decide for this one.
+	trustCloudflare(t)
 	needs := []dependency{
 		{host: "192.0.2.10", what: "a backend"},
 		{host: "2001:db8:1:2::10", what: "another backend"},
@@ -49,6 +51,17 @@ func TestProtectSparesWhomTheGatewayNeeds(t *testing.T) {
 			t.Errorf("protect(%s) = %q, want %q", ip, got, want)
 		}
 	}
+}
+
+// trustCloudflare has the gateway behind Cloudflare until t is over.
+func trustCloudflare(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "global.json")
+	if err := os.WriteFile(path, []byte(`{"waf":{"trust_cloudflare_headers":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config.NewGlobalRegistry(path)
+	t.Cleanup(func() { config.NewGlobalRegistry(filepath.Join(t.TempDir(), "global.json")) })
 }
 
 func TestProtectSparesThisHost(t *testing.T) {
