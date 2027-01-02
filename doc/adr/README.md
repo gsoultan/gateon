@@ -127,6 +127,48 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0115](./0115-an-app-is-published-in-one-step-and-its-zone-chooses-the-certificate.md) | An app is published in one step, and its zone chooses the certificate | Proposed |
 | [0116](./0116-security-events-go-to-a-wardeon-hub-in-batches-off-the-request-path.md) | Security events go to a Wardeon hub in batches, off the request path | Proposed |
 | [0117](./0117-a-wardeon-hub-may-block-addresses-at-the-gateway.md) | A Wardeon hub may block addresses at the gateway, if the gateway asks it | Proposed |
+| [0118](./0118-the-rust-gateway-names-gwafs-rules-and-writes-none-of-its-own.md) | The Rust gateway names gwaf's rules and writes none of its own | Accepted |
+| [0119](./0119-the-rust-gateway-judges-a-request-once-and-reports-with-the-same-code.md) | The Rust gateway judges a request once, and reports with the same code | Accepted |
+| [0120](./0120-the-rust-gateway-is-held-to-what-the-go-one-answers.md) | The Rust gateway is held to what the Go one answers | Accepted |
+| [0121](./0121-the-rust-gateway-serves-traffic-from-a-plan-read-once.md) | The Rust gateway serves traffic from a plan that is read once | Accepted |
+| [0122](./0122-what-a-route-sets-up-is-a-chain-a-request-goes-through-once.md) | What a route sets up is a chain a request goes through once | Accepted |
+| [0123](./0123-a-request-shows-who-it-is-to-one-place-in-the-rust-gateway.md) | A request shows who it is to one place in the Rust gateway | Accepted |
+| [0124](./0124-one-record-of-how-a-client-behaved-in-the-rust-gateway.md) | The Rust gateway keeps one record of how a client behaved | Accepted |
+| [0125](./0125-what-bodies-hold-is-looked-at-within-one-limit-in-the-rust-gateway.md) | What bodies hold is looked at within one limit in the Rust gateway | Accepted |
+| [0126](./0126-the-operators-own-modules-run-in-an-interpreter-in-the-rust-gateway.md) | The operator's own modules run in an interpreter in the Rust gateway | Accepted |
+| [0127](./0127-the-firewall-of-the-rust-gateway-reads-answers-whole-and-never-stands-open.md) | The firewall of the Rust gateway is shared, reads answers whole and never stands open | Accepted |
+| [0128](./0128-the-rust-gateway-keeps-one-record-for-what-a-client-does-again-and-again.md) | The Rust gateway keeps one record for what a client does again and again | Accepted |
+| [0129](./0129-what-the-firewall-of-the-rust-gateway-decided-is-a-line-in-a-file-of-limited-size.md) | What the firewall of the Rust gateway decided is a line in a file of limited size | Accepted |
+| [0130](./0130-an-exception-of-the-rust-gateways-firewall-is-one-rule-in-one-field-of-one-path.md) | An exception of the Rust gateway's firewall is one rule in one field of one path | Accepted |
+| [0131](./0131-the-rust-gateway-writes-each-websocket-message-anew-after-it-has-read-it.md) | The Rust gateway writes each WebSocket message anew after it has read it | Accepted |
+| [0132](./0132-the-rust-gateway-learns-only-from-what-the-backend-itself-took.md) | The Rust gateway learns only from what the backend itself took | Accepted |
+| [0133](./0133-the-rust-gateway-shares-an-address-among-its-cores-and-with-nobody-else.md) | The Rust gateway shares an address among its cores and with nobody else | Accepted |
+| [0134](./0134-the-rust-gateway-has-certificates-signed-for-hosts-somebody-named.md) | The Rust gateway has certificates signed only for hosts that somebody named, and before anybody visits | Accepted |
+| [0135](./0135-the-rust-gateway-keeps-the-backends-it-found-last.md) | The Rust gateway keeps the backends it found last, and lets those of a higher priority stand by | Accepted |
+| [0136](./0136-the-rust-gateway-counts-each-request-once.md) | The Rust gateway counts each request once, where it ends | Accepted |
+| [0137](./0137-the-rust-gateway-keeps-the-busiest-and-adds-up-the-rest.md) | The Rust gateway keeps the busiest paths, hosts and clients, and adds up the rest | Accepted |
+| [0138](./0138-a-rust-backend-has-a-limit-of-requests-and-is-told-who-the-client-is.md) | In Rust, a backend has a limit of requests at once, and may be told who the client is | Accepted |
+| [0139](./0139-a-rust-gateway-keeps-the-last-good-copy-of-every-ip-list.md) | In Rust, the gateway keeps the last good copy of every IP list | Accepted |
+| [0140](./0140-in-rust-others-are-asked-about-a-client-only-after-it-did-something.md) | In Rust, others are asked about a client only after it did something | Accepted |
+| [0141](./0141-rust-nodes-share-a-redis-and-do-without-it-safely.md) | Rust nodes share a Redis, and do without it safely | Accepted |
+| [0142](./0142-rust-limits-by-build-and-believes-a-proxys-ja4.md) | The Rust gateway limits by client build, and believes a trusted proxy's JA4 | Accepted |
+| [0143](./0143-rust-traces-are-noted-by-the-core-and-kept-by-the-hour.md) | The Rust gateway notes traces on each core, and keeps them in a file for each hour | Accepted |
+| [0144](./0144-rust-looks-back-at-what-the-firewall-let-through.md) | The Rust gateway looks back at what the firewall let through | Accepted |
+| [0145](./0145-rust-answers-at-a-terminal-and-copies-its-trail.md) | The Rust gateway answers at a terminal, and copies its audit trail to another host | Accepted |
+| [0146](./0146-rust-says-which-variables-it-does-not-read.md) | The Rust gateway says which variables it does not read | Accepted |
+| [0147](./0147-rust-tells-a-collector-and-the-dashboard-of-incidents.md) | The Rust gateway tells a collector and the dashboard of incidents | Accepted |
+| [0148](./0148-rust-asks-each-host-s-clients-for-what-its-route-says.md) | The Rust gateway asks each host's clients for what its route says | Accepted |
+| [0149](./0149-the-rust-control-plane-stands-on-beerus-and-decides-before-it-reads.md) | The Rust control plane stands on beerus and decides before it reads | Accepted |
+| [0150](./0150-rust-serves-http3-beside-tcp-and-gives-every-request-a-deadline.md) | The Rust gateway serves HTTP/3 beside TCP, and gives every request a deadline | Accepted |
+| [0151](./0151-the-rust-gateway-shows-a-host-to-be-ours-in-a-handshake-where-the-settings-say-so.md) | The Rust gateway shows a host to be ours in a handshake, where the settings say so | Accepted |
+| [0152](./0152-the-rust-gateway-installs-a-release-only-through-root-and-goes-back-by-itself.md) | The Rust gateway installs a release only through root, and goes back by itself | Accepted |
+| [0153](./0153-the-rust-gateway-tells-a-wardeon-hub-and-blocks-for-it-under-its-own-name.md) | The Rust gateway tells a Wardeon hub, and blocks for it under its own name | Accepted |
+| [0154](./0154-the-rust-gateway-turns-attackers-away-by-itself-and-archives-what-it-found.md) | The Rust gateway turns attackers away by itself, and archives what it found | Accepted |
+| [0155](./0155-every-core-of-the-rust-gateway-keeps-its-listening-sockets-over-a-restart.md) | Every core of the Rust gateway keeps its listening sockets over a restart | Accepted |
+| [0156](./0156-the-rust-gateway-does-what-a-kubernetes-object-asks-for-or-says-that-it-does-not.md) | The Rust gateway does what a Kubernetes object asks for, or says that it does not | Accepted |
+| [0157](./0157-the-rust-gateway-is-released-as-one-file-that-needs-nothing-of-its-host.md) | The Rust gateway is released as one file that needs nothing of its host | Accepted |
+| [0158](./0158-the-filter-in-the-kernel-is-written-in-rust-and-limits-only-what-is-for-the-gateway.md) | The filter in the kernel is written in Rust, and limits only what is for the gateway | Accepted |
+| [0159](./0159-a-row-for-a-learned-model-has-every-rule-that-matches.md) | A row for a learned model has every rule that matches | Accepted |
 
 ## Conventions
 

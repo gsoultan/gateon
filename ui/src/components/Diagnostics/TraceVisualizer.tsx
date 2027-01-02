@@ -147,7 +147,8 @@ const TraceVisualizer: React.FC<TraceVisualizerProps> = ({ opened, onClose, targ
                     title={
                       <Group justify="space-between">
                         <Text size="sm" fw={600}>{h.ip}</Text>
-                        <Badge size="xs" variant="light">{String(h.rttMs)}ms</Badge>
+                        {/* 0 is a time nobody measured. */}
+                        {Number(h.rttMs) > 0 && <Badge size="xs" variant="light">{String(h.rttMs)}ms</Badge>}
                       </Group>
                     }
                   >

@@ -25,7 +25,7 @@ GOTOOLCHAIN := $(shell go env GOVERSION)
 endif
 export GOTOOLCHAIN
 
-.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
+.PHONY: proto models build build-fips release deb test test-race bench clean vuln staticcheck gosec sec check-invariants check-config check-auth-nil check-coverage check-folders check-storm check-compat rust rust-kernel check-kernel conformance conformance-bless conformance-rust storm ebpf ebpf-docker pgo-profile docker fuzz dev dev-sqlite dev-pg-down dev-pg-destroy
 
 ## proto: regenerate Go bindings from proto/gateon/v1/*.proto using buf
 proto:
@@ -321,6 +321,51 @@ check-storm:
 ##               ADR 0102.
 check-compat:
 	./scripts/check-compat.sh
+
+## rust: the Rust workspace's own gate: formatting, clippy, tests.
+rust: rust-kernel
+	rust/gateon-kernel/build.sh clippy
+	cd rust && cargo fmt --check
+	cd rust && cargo clippy --locked --release --all-targets -- -D warnings
+	cd rust && cargo test --locked --release
+
+## rust-kernel: compile the filter that the Rust gateway puts into the kernel
+##              (ADR 0158), for the gateway to hold.
+rust-kernel:
+	rust/gateon-kernel/build.sh
+
+## check-kernel: run that filter in the kernel of this machine, on a network
+##               card made for it. It needs root, and fails without.
+check-kernel: rust-kernel
+	./scripts/kernel-check.sh
+
+## conformance: run a gateway as a real process and hold it to what the suite
+##              in rust/gateon-conformance records (ADR 0120): every management
+##              route and call for every role, every middleware, routing, TLS,
+##              WebSocket, TCP, malformed requests, and the WAF's verdicts. It
+##              builds this tree unless GATEON_CONFORMANCE_BINARY names another
+##              gateway, which is how the Rust one will be held to the same.
+##              Nothing in it may skip.
+conformance:
+	./scripts/conformance.sh $(CONFORMANCE_ARGS)
+
+## conformance-rust: hold the Rust gateway to the same records, in the suites
+##              it is meant to pass so far. A suite is added here when it
+##              passes and never leaves. Where the two gateways differ on
+##              purpose, surface/differences.json says what the Rust one
+##              answers and why, and an entry that is no longer true fails.
+RUST_SUITES := sign-in management proxy wire configuration middlewares waf
+conformance-rust: rust-kernel
+	cd rust && cargo build --locked --release -p gateon
+	GATEON_CONFORMANCE_BINARY=$(CURDIR)/rust/target/release/gateon ./scripts/conformance.sh \
+		$(addprefix --only ,$(RUST_SUITES)) \
+		--differences $(CURDIR)/rust/gateon-conformance/surface/differences.json
+
+## conformance-bless: record what this tree answers as the new truth, after a
+##                    change that is meant to alter it. Read the diff: every
+##                    changed line is a client that will see something new.
+conformance-bless:
+	./scripts/conformance.sh --bless
 
 ## check-auth-nil: assert no auth.Service is compared against nil, with types
 ##                 resolved rather than names matched. check-invariants greps for

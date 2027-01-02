@@ -168,7 +168,7 @@ while IFS= read -r f; do
 	if ! head -6 "$f" | grep -qF "$SPDX_LINE"; then
 		missing_spdx+=$(printf '\n  %s' "$f")
 	fi
-done < <(git ls-files '*.go' '*.proto' '*.ts' '*.tsx' 2>/dev/null)
+done < <(git ls-files '*.go' '*.proto' '*.ts' '*.tsx' '*.rs' 2>/dev/null)
 
 if [ -n "$missing_spdx" ]; then
 	err "a source file is missing the SPDX license header"
@@ -177,7 +177,7 @@ if [ -n "$missing_spdx" ]; then
 	printf '    // Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.\n'
 	printf '    // %s\n' "$SPDX_LINE"
 else
-	echo "  ok - every Go, proto and TypeScript source carries the SPDX header"
+	echo "  ok - every Go, proto, TypeScript and Rust source carries the SPDX header"
 fi
 
 # ---------------------------------------------------------------------------

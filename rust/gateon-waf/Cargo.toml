@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "gateon-waf"
+description = "The gateway's rules and settings for its firewall."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+gateon-proto = { path = "../gateon-proto" }
+# The engine. Detection is fixed there, and taken here with a new commit.
+gwaf = { git = "https://github.com/gsoultan/gwaf", rev = "a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf" }
+gwaf-openapi = { git = "https://github.com/gsoultan/gwaf", rev = "a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf" }
+gwaf-patterns = { git = "https://github.com/gsoultan/gwaf", rev = "a6d6487b68d9ffdfe0d28fbbe9f57d1519ae33bf" }
+kinetio-http = { workspace = true }
+
+[lints]
+workspace = true

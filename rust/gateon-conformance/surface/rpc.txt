@@ -1,0 +1,20 @@
+# Calls of gateon.v1.ApiService that are not simply made as each role with an
+# empty message. The names come from api.proto; the flags are rest.txt's.
+CheckForUpdate host
+DiscoverTech host
+Enroll2FA public
+GetCloudflareIPs outward
+InstallClamav host
+InstallUpdate host
+IsSetupRequired public
+Login public
+RollbackUpdate host
+RunDeepScan host
+Setup public
+TestAIProvider host
+TestCloudflareToken host
+TraceRoute outward
+UninstallClamav host
+Verify2FA public
+ListSecurityThreats grows
+GetStatus grows

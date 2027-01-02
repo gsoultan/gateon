@@ -243,6 +243,54 @@ jobs:
           GATEON_TEST_POSTGRES_DSN: postgres://gateon:gateon@localhost:5432/gateon_test?sslmode=disable
         run: make check-compat
 
+      # What a client sees of this build: every management route and call for
+      # every role, every middleware, the WAF's verdicts, and malformed
+      # requests byte for byte, over the network against the real process. The
+      # Rust gateway has to pass the same records (ADR 0120). In `build`
+      # because that check is already required.
+      - name: Install Rust
+        env:
+          RUST_VERSION: "1.100.1"
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt,rust-src
+          rustup default "$RUST_VERSION"
+
+      # What the nodes of a gateway know together is in a Redis or in a cluster
+      # of them, and the two are spoken to in different ways. The tests fail
+      # without either, rather than pass having tried neither.
+      - name: Start a Redis and a Redis cluster
+        run: |
+          docker run -d --name redis -p 127.0.0.1:6379:6379 redis:7-alpine
+          docker run -d --name redis-cluster -p 127.0.0.1:7000:7000 redis:7-alpine \
+            redis-server --port 7000 --cluster-enabled yes --cluster-announce-ip 127.0.0.1
+          for name in "redis -p 6379" "redis-cluster -p 7000"; do
+            set -- $name
+            timeout 60 sh -c "until docker exec $1 redis-cli $2 $3 ping | grep -q PONG; do sleep 1; done"
+          done
+          docker exec redis-cluster redis-cli -p 7000 cluster addslotsrange 0 16383
+          timeout 60 sh -c 'until docker exec redis-cluster redis-cli -p 7000 cluster info | grep -q cluster_state:ok; do sleep 1; done'
+
+      # A test that needs PostgreSQL fails here without the address, rather
+      # than pass having tried SQLite alone.
+      - name: The Rust gateway and the conformance suite are sound
+        env:
+          GATEON_TEST_REDIS: 127.0.0.1:6379
+          GATEON_TEST_REDIS_CLUSTER: 127.0.0.1:7000
+          GATEON_TEST_POSTGRES_URL: postgres://gateon:gateon@localhost:5432/gateon_test?sslmode=disable
+        run: make rust
+
+      # `cargo test` leaves out what needs root. What the kernel's proof makes
+      # of the program, and what the program makes of a packet, is known only
+      # once a kernel has run it.
+      - name: The Rust gateway blocks in a real kernel
+        run: make check-kernel
+
+      - name: This build answers what is recorded
+        run: make conformance
+
+      - name: The Rust gateway answers the same, as far as it has got
+        run: make conformance-rust
+
       # check-coverage leaves cmd/gateon out (see the Makefile for the
       # toolchain reason), so it still needs its own race run.
       - name: Test cmd/gateon (race, shuffled)
@@ -312,6 +360,94 @@ jobs:
   # the suite is only just back under CI and blocking every PR on a suite whose
   # baseline nobody has seen yet would stall the queue. Remove
   # continue-on-error once a green run is the norm.
+  # What a user of the Rust gateway would install (ADR 0157), made and tried:
+  # the archives and packages for both architectures, the packages on hosts
+  # with a running systemd, and the image on both platforms. Nothing leaves
+  # the runner.
+  rust-packages:
+    name: rust-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      registry:
+        image: registry:2
+        ports:
+          - 5000:5000
+    steps:
+      - name: Checkout
+        # The tags give the version.
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        # For buf, and for the tool that signs the list of files.
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Build the dashboard
+        run: |
+          go install tool
+          bun install --frozen-lockfile --cwd ui
+          PATH=$PATH:$(go env GOPATH)/bin:$(pwd)/ui/node_modules/.bin buf generate
+          (cd ui && bun run build)
+
+      - name: Install Rust and the C compiler for both architectures
+        env:
+          RUST_VERSION: "1.100.1"
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rust-src
+          rustup default "$RUST_VERSION"
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --require-hashes -r rust/zig.txt
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+          cargo install --locked cargo-auditable --version 0.7.8
+
+      # As release.yml installs them, in the same versions.
+      - name: Install Syft and GoReleaser
+        run: |
+          SYFT_VERSION=1.51.0
+          GORELEASER_VERSION=2.17.1
+          bin="$(go env GOPATH)/bin"
+          curl -sSfL "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" | tar -xz -C "$bin" syft
+          curl -sSfL "https://github.com/goreleaser/goreleaser/releases/download/v${GORELEASER_VERSION}/goreleaser_Linux_x86_64.tar.gz" | tar -xz -C "$bin" goreleaser
+
+      - name: Build the archives and packages
+        run: ./scripts/goreleaser-rust.sh
+
+      - name: The packages install, restart and go as they should
+        run: ./scripts/packages-check.sh dist
+
+      - name: Set up QEMU (to run the arm64 image)
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: network=host
+
+      - name: The image runs on both platforms
+        env:
+          ARCHIVES: dist
+          CONTEXT: ${{ runner.temp }}/image-context
+          IMAGE: localhost:5000/gateon
+          TAGS: latest
+          REVISION: ${{ github.sha }}
+        run: |
+          VERSION="$(packaging/image/build.sh stage | sed -n 's/^version=//p')"
+          CREATED="$(git log -1 --format=%ct)"
+          export VERSION CREATED
+          DIGEST="$(packaging/image/build.sh build | sed -n 's/^digest=//p')"
+          export DIGEST
+          packaging/image/build.sh verify
+
   e2e-ui:
     name: e2e-ui (playwright)
     runs-on: ubuntu-latest
