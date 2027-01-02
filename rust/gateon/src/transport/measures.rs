@@ -6,7 +6,6 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use beerus::Result;
 use gateon_proto::v1;
 use kinetio_http::json::{ToJson, to_string, to_vec};
 
@@ -15,10 +14,9 @@ use super::api::{Access, Api, At, nothing, number, text};
 use super::crowd::{HostLately, OfClient, OfCountry, OfHost, OfPath};
 use super::findings::Sighted;
 use super::flow::{self, Flow, Funnel, Middlewares, Routed};
-use super::watch;
+use super::{parcel, watch};
 use crate::domain::audit;
 use crate::domain::cause::Cause;
-use crate::domain::fail::invalid;
 use crate::domain::ranked::Sums;
 use crate::domain::role::{Action, Resource};
 use crate::usecase::{Aim, Control, Expiry, Measures, VERSION};
@@ -523,7 +521,7 @@ fn traces(api: &mut Api) {
         .rest("GET /v1/traces", |input| {
             Ok(v1::ListTracesRequest { limit: number(input, "limit"), summary: text(input, "summary") == "true" })
         })
-        .run(async |_: At, _: v1::ListTracesRequest| -> Result<_> { Ok(v1::ListTracesResponse::default()) });
+        .run(async |at: At, asked: v1::ListTracesRequest| at.run(move |c| c.last_traces(&asked)).await);
     api.op("GetTrace", READ)
         .rest("GET /v1/traces/detail", |input| {
             Ok(v1::GetTraceRequest { id: text(input, "id"), timestamp: text(input, "timestamp") })
@@ -532,10 +530,5 @@ fn traces(api: &mut Api) {
     api.op("QueryTraces", READ).run(async |at: At, asked: v1::QueryTracesRequest| at.run(move |c| c.traces_of(&asked)).await);
     api.op("ListTraceArchives", READ)
         .run(async |at: At, asked: v1::ListTraceArchivesRequest| at.run(move |c| c.trace_archives(&asked)).await);
-    api.op("ReadTraceArchive", READ)
-        .rest("GET /v1/traces/archives/{name}", |input| {
-            input.path("name").map(std::borrow::Cow::into_owned).ok_or_else(|| invalid("a file name is required"))
-        })
-        .of_type("application/zstd")
-        .run_json(async |at: At, name: String| at.run(move |c| c.trace_archive(&name)).await);
+    parcel::bind(api);
 }

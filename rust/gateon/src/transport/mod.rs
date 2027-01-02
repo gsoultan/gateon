@@ -28,6 +28,7 @@ mod logs;
 mod measures;
 mod objects;
 mod outward;
+mod parcel;
 mod publish;
 mod rules;
 mod settings;

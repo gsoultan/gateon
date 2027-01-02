@@ -53,6 +53,7 @@ impl<'a, 'b> Diary<'a, 'b> {
 
 impl Drop for Diary<'_, '_> {
     fn drop(&mut self) {
+        self.traffic.trace((self.req, self.id), self.tab, self.entry, self.way.get());
         let Some(name) = self.name().filter(|_| self.traffic.is_sampled()) else { return };
         let (req, control) = (self.req, &self.traffic.control);
         #[expect(clippy::cast_precision_loss, reason = "shown with three digits")]

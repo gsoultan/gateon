@@ -213,6 +213,8 @@ pub struct Plan {
     pub fence: Option<(Countries, Option<Arc<Atlas>>)>,
     /// Whether who is on a list of malicious addresses is turned away.
     pub turns_listed_away: bool,
+    /// Of how many requests that go well one is traced; none where none is.
+    pub one_traced_in: Option<u32>,
     /// What its nodes know together is there.
     pub redis: Option<Arc<Server>>,
     /// The databases that are read, each with what its file was like.
@@ -362,6 +364,7 @@ impl Plan {
         let (objects, config, files) = (&control.objects, &*control.config(), &Files::of(&control.env));
         let mut plan = Self { changes, written: control.written.load(Ordering::Acquire), ..Self::default() };
         (plan.rules, plan.exceptions) = control.rules_now((&before.rules, &before.exceptions));
+        plan.one_traced_in = control.traces_one_in();
         plan.fence(control, config, before);
         plan.share(control, config);
         plan.decoy(config);

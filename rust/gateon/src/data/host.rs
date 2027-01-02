@@ -141,6 +141,14 @@ pub fn interfaces() -> Vec<Interface> {
     found
 }
 
+/// How large the disk is that `path` is on, and how much of it is free for
+/// this gateway.
+pub fn room(path: &Path) -> Option<(u64, u64)> {
+    let disk = statvfs(path).ok()?;
+    let unit = disk.fragment_size();
+    Some((wide(disk.blocks()).saturating_mul(unit), wide(disk.blocks_available()).saturating_mul(unit)))
+}
+
 /// What the machine is called.
 pub fn name() -> String {
     nix::unistd::gethostname().ok().and_then(|name| name.into_string().ok()).unwrap_or_default()

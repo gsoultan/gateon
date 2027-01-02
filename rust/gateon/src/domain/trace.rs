@@ -84,9 +84,29 @@ pub fn node(host: &str) -> String {
 /// `traces-2026-09-26T14Z.gw-1.ndjson.zst`. One that is leads nowhere else:
 /// it has no separator, and does not begin with a dot.
 pub fn is_archive(name: &str) -> bool {
-    let inner = name.strip_prefix("traces-").and_then(|rest| rest.strip_suffix(".ndjson.zst"));
-    let Some((hour, node)) = inner.and_then(|inner| inner.split_once("Z.")) else { return false };
-    audit::read(&format!("{hour}:00:00Z")).is_some() && is_node(node)
+    hour_of(name).is_some()
+}
+
+/// An hour, in microseconds.
+pub const HOUR: i64 = 3_600_000_000;
+
+/// The hour that a file of this name is for, as the time it begins, and the
+/// node whose it is.
+pub fn hour_of(name: &str) -> Option<(i64, &str)> {
+    let inner = name.strip_prefix("traces-")?.strip_suffix(".ndjson.zst")?;
+    let (hour, node) = inner.split_once("Z.").filter(|(_, node)| is_node(node))?;
+    Some((audit::read(&format!("{hour}:00:00Z"))?, node))
+}
+
+/// The name of the file for the hour that begins then, and the directories
+/// it is in in the archive.
+pub fn file(hour: i64, node: &str) -> (String, String) {
+    let time = audit::written(hour);
+    let (day, clock) = time.split_once('T').unwrap_or_default();
+    (
+        format!("traces-{day}T{}Z.{node}.ndjson.zst", clock.get(..2).unwrap_or_default()),
+        format!("{node}/{}", day.replace('-', "/")),
+    )
 }
 
 #[cfg(test)]
@@ -134,6 +154,14 @@ mod tests {
         ] {
             assert!(!is_archive(name), "{name}");
         }
+    }
+
+    #[test]
+    fn an_hour_has_a_name_that_says_which_it_is() {
+        let hour = 1_790_431_200_000_000;
+        let (name, dir) = file(hour, "gw-1");
+        assert_eq!((name.as_str(), dir.as_str()), ("traces-2026-09-26T14Z.gw-1.ndjson.zst", "gw-1/2026/09/26"));
+        assert_eq!(hour_of(&name), Some((hour, "gw-1")));
     }
 
     #[test]

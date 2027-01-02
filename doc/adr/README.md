@@ -152,6 +152,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0140](./0140-in-rust-others-are-asked-about-a-client-only-after-it-did-something.md) | In Rust, others are asked about a client only after it did something | Accepted |
 | [0141](./0141-rust-nodes-share-a-redis-and-do-without-it-safely.md) | Rust nodes share a Redis, and do without it safely | Accepted |
 | [0142](./0142-rust-limits-by-build-and-believes-a-proxys-ja4.md) | The Rust gateway limits by client build, and believes a trusted proxy's JA4 | Accepted |
+| [0143](./0143-rust-traces-are-noted-by-the-core-and-kept-by-the-hour.md) | The Rust gateway notes traces on each core, and keeps them in a file for each hour | Accepted |
 
 ## Conventions
 

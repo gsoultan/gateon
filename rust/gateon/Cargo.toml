@@ -44,6 +44,9 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 # What browsers are sent.
 brotli = { version = "9", default-features = false, features = ["std"] }
 
+# The traces of requests on the disk.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash"] }
+
 # The machine, and the time where it is.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 nix = { version = "0.32", default-features = false, features = ["net", "fs", "hostname", "socket"] }

@@ -70,6 +70,7 @@ mod throng_tests;
 mod tokens;
 mod trace_route;
 mod traces;
+mod tracing;
 mod trail;
 mod transfer;
 mod trust;
@@ -145,6 +146,8 @@ mod settings_tests;
 mod tests;
 #[cfg(test)]
 pub(crate) mod threat_tests;
+#[cfg(test)]
+mod trace_tests;
 #[cfg(test)]
 mod trail_tests;
 #[cfg(test)]

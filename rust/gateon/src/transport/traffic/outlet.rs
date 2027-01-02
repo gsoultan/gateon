@@ -236,6 +236,7 @@ impl<'a> Outlet<'a> {
     }
 
     fn send(&mut self, head: Head) {
+        self.tab.show(head.status.as_u16(), &head.headers);
         self.is_unsized_head = self.is_head && head.length.is_none();
         match head.length {
             Some(length) => self.writer.send_sized_head(head.status, head.headers, length),

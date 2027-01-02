@@ -4,19 +4,23 @@
 //! What is counted of a request, from when it came until it is over, however
 //! it ends.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::net::IpAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use kinetio_http::{Request, Version};
+use kinetio_http::{HeaderList, Request, Version};
 
 use super::crowd::{Crowd, Line};
 use crate::domain::cause::Cause;
+use crate::domain::jot::Notes;
 use crate::domain::ranked::Sums;
 use crate::domain::tally::{Done, Fate, METHODS, Tally, place};
+use crate::domain::traced::headers;
 use crate::usecase::Served;
 
+/// From here on an answer says that it did not go well.
+const FAILED: u16 = 400;
 /// What a client is said to have been answered that went before it was.
 const GONE: u16 = 499;
 /// What is answered where a body does not come, if anybody still reads it.
@@ -49,6 +53,26 @@ pub struct Tab {
     pub again: Cell<Option<bool>>,
     /// Whether it showed that a person sent it.
     pub is_vouched: Cell<bool>,
+    /// Whether it came over TLS.
+    pub is_tls: Cell<bool>,
+    /// When it came to each [`Stop`], in microseconds after it came.
+    pub stops: [Cell<Option<u64>>; 4],
+    /// Whether it is traced however it ends, and the headers of its answer;
+    /// none where no request is.
+    traced: RefCell<Option<(bool, Notes)>>,
+}
+
+/// Where a request comes past on its way.
+#[derive(Clone, Copy, Debug)]
+pub enum Stop {
+    /// It is known which route takes it.
+    Chosen,
+    /// The first of its middlewares has it.
+    Entered,
+    /// The backend is asked.
+    Passed,
+    /// The backend is done with it.
+    Answered,
 }
 
 impl Tab {
@@ -65,7 +89,41 @@ impl Tab {
             packed: Cell::new((0, 0)),
             again: Cell::new(None),
             is_vouched: Cell::new(false),
+            is_tls: Cell::new(false),
+            stops: Default::default(),
+            traced: RefCell::new(None),
         }
+    }
+
+    /// How long ago it came, in microseconds.
+    pub fn micros(&self) -> u64 {
+        u64::try_from(self.came.elapsed().as_micros()).unwrap_or(u64::MAX)
+    }
+
+    /// It has come to here. Nobody asks when where nothing is traced.
+    pub fn reach(&self, stop: Stop) {
+        if self.traced.borrow().is_some() {
+            self.stops.iter().skip(stop as usize).take(1).for_each(|at| at.set(Some(self.micros())));
+        }
+    }
+
+    /// It may be traced, and is if it `is_wanted` however it ends.
+    pub fn trace(&self, is_wanted: bool, answer: Notes) {
+        *self.traced.borrow_mut() = Some((is_wanted, answer));
+    }
+
+    /// The client gets these headers.
+    pub fn show(&self, status: u16, all: &HeaderList) {
+        if let Some((_, answer)) = self.traced.borrow_mut().as_mut().filter(|(is_wanted, _)| *is_wanted || status >= FAILED) {
+            headers(answer, all.iter().map(|(name, value)| (name, value.as_bytes())));
+        }
+    }
+
+    /// Whether it is traced, now that it is over, and the headers of its
+    /// answer.
+    pub fn traced(&self) -> Option<(bool, Notes)> {
+        let (is_wanted, answer) = self.traced.borrow_mut().take()?;
+        Some((is_wanted || self.told() >= FAILED, answer))
     }
 
     /// The client gets the beginning of an answer.

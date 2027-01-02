@@ -28,6 +28,7 @@ pub mod remote;
 mod rules;
 pub mod threats;
 mod tokens;
+pub mod traces;
 pub mod traffic;
 mod trust;
 pub mod upstream;

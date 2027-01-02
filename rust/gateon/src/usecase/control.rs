@@ -102,6 +102,8 @@ pub struct Control {
     pub(super) crawlers: super::crawlers::Crawlers,
     /// Who is on the lists of malicious addresses.
     pub(super) feeds: super::feeds::Feeds,
+    /// The traces on their way to the disk.
+    pub(super) tracing: super::tracing::Tracing,
     /// Of whom others are asked.
     pub(super) opinions: super::opinions::Opinions,
     /// Whether a large file is being received: one at a time, or they could
@@ -132,11 +134,10 @@ impl Control {
     /// When the configuration cannot be used.
     pub fn open(env: Env) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&env.data_dir)?;
-        let globals = Globals::load(&env.files.global, env.encryption_key.as_deref())?;
         let mut control = Self {
             budget: Budget::new(env.sign_ins_per_minute),
+            globals: Globals::load(&env.files.global, env.encryption_key.as_deref())?,
             env,
-            globals,
             standing: RwLock::new(Standing::New),
             tried: Mutex::new(None),
             token: Mutex::new(None),
@@ -177,6 +178,7 @@ impl Control {
             crawlers: super::crawlers::Crawlers::default(),
             feeds: super::feeds::Feeds::default(),
             opinions: super::opinions::Opinions::default(),
+            tracing: <_>::default(),
             receiving: AtomicBool::new(false),
         };
         control.begin()?;

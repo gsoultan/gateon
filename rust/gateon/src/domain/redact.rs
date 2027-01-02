@@ -107,6 +107,11 @@ pub fn text(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// The value of a header, without what may be a credential.
+pub fn header<'a>(name: &str, value: &'a str) -> Cow<'a, str> {
+    if is_credential(name) { Cow::Borrowed(MASK) } else { text(value) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

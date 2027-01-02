@@ -13,6 +13,7 @@ use gateon_proto::v1;
 use kinetio::net::TcpListener;
 
 use crate::config::{Env, Files, Management};
+use crate::data::traces;
 use crate::domain::network::Network;
 use crate::scratch;
 use crate::usecase::Control;
@@ -458,6 +459,36 @@ fn publishing_is_for_who_may_do_all_it_does() -> Result<()> {
         let (_, told) = send(&root, "/v1/config/import", &file)?;
         assert!(told.contains("can be Automatic"), "{told}");
         assert!(!ask(addr, "GET /v1/routes", &[("authorization", &root)], "")?.1.contains("a.example.com"));
+        Ok(())
+    })
+}
+
+#[test]
+fn an_archived_hour_is_taken_away_as_it_is_or_as_lines() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let viewer = set_up(&dir)?;
+    let (name, hour) = ("traces-2026-09-26T14Z.gw-1.ndjson.zst", dir.path().join("trace_archive/gw-1/2026/09/26"));
+    let (live, archived) = (dir.path().join("live"), hour.join(name));
+    // More than are in one piece.
+    let mut lines: Vec<_> = (0..20_000).map(|n| (n, format!(r#"{{"id":"{n}"}}"#).into_bytes())).collect();
+    let all: String = (0..20_000).map(|n| format!("{{\"id\":\"{n}\"}}\n")).collect();
+    traces::add(&live, &mut lines, true)?;
+    traces::pack(&live, &archived, 1)?;
+    gated(move_in(&dir), |addr| {
+        let get = |query: &str| ask(addr, &format!("GET /v1/traces/archives/{name}{query}"), &[("authorization", &viewer)], "");
+        let (status, plain) = get("?format=ndjson")?;
+        let has_all = |chunked: &str| all.lines().step_by(97).all(|line| chunked.contains(line));
+        assert!(status == 200 && plain.contains("application/x-ndjson") && has_all(&plain), "{status}");
+        assert!(plain.contains(r#"filename="traces-2026-09-26T14Z.gw-1.ndjson""#));
+        let (status, packed) = get("")?;
+        let length = format!("content-length: {}\r\n", std::fs::metadata(&archived)?.len());
+        assert!(status == 200 && packed.contains("application/zstd"));
+        assert!(packed.to_ascii_lowercase().contains(&length), "it is known how long it is");
+        let line = format!("GET /v1/traces/archives/{name}");
+        assert_eq!(ask(addr, &line, &[], "")?.0, 401);
+        assert_eq!(ask(addr, "GET /v1/traces/archives/gateon.db", &[("authorization", &viewer)], "")?.0, 400);
+        let other = line.replace("T14Z", "T15Z");
+        assert_eq!(ask(addr, &other, &[("authorization", &viewer)], "")?.0, 404);
         Ok(())
     })
 }

@@ -26,7 +26,7 @@ use self::notes::refused;
 use self::outlet::{Head, Outlet};
 use self::reply::{Id, Said};
 use self::screen::Screen;
-use self::tab::{Counted, Tab};
+use self::tab::{Counted, Stop, Tab};
 use super::caller;
 use crate::config;
 use crate::data::upstream::{Limits, Upstream};
@@ -91,6 +91,9 @@ mod tab;
 mod tab_tests;
 #[cfg(test)]
 mod tests;
+mod traced;
+#[cfg(test)]
+mod traced_tests;
 #[cfg(test)]
 mod trap_tests;
 mod traps;
@@ -130,6 +133,8 @@ pub struct Traffic {
     unwritten: Cell<u32>,
     /// How many are kept busy with nonsense.
     teased: Rc<Cell<usize>>,
+    /// What it noted of them.
+    notebook: traced::Notebook,
 }
 
 impl Traffic {
@@ -157,6 +162,7 @@ impl Traffic {
             crowd: Crowd::default(),
             unwritten: Cell::new(0),
             teased: Rc::default(),
+            notebook: traced::Notebook::default(),
         }
     }
 
@@ -169,6 +175,7 @@ impl Traffic {
     pub fn sweep(&self) {
         self.forwarder.sweep();
         self.control.hear(self.crowd.hand_over());
+        self.hand_traces_over();
     }
 
     /// Whether a request is one of those that are written down: one in so
@@ -480,6 +487,7 @@ impl<S: Service> Entrance<S> {
         let entry = plan.entry(&self.door.id);
         let counted = Counted::new(req, entry, &self.traffic.crowd);
         let (tab, id) = (&counted.tab, Id::of(req, || self.traffic.name()));
+        self.traffic.may_trace(&plan, tab, self.door.is_tls);
         let diary = Diary::new(&self.traffic, (req, id), tab, entry);
         let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, tab, after);
         let path = match self.arrive(req, &plan) {
@@ -490,6 +498,7 @@ impl<S: Service> Entrance<S> {
             }
         };
         let way = self.choose(&plan, req, &path);
+        tab.reach(Stop::Chosen);
         way.into_iter().for_each(|way| {
             diary.take(way);
             counted.take(&way.tally, self.traffic.crowd.place(req.header("host").unwrap_or_default(), &path.routed))
@@ -507,6 +516,7 @@ impl<S: Service> Entrance<S> {
         counted.from(draft.client);
         let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, MOST_BODY));
         passage.bait(&plan);
+        tab.reach(Stop::Entered);
         if let Err(said) = passage.enter(&way.chain).await {
             outlet(std::mem::take(&mut passage.after)).without_service().say(said).await;
             return self.note(&passage, &way.id);
@@ -570,6 +580,7 @@ impl<S: Service> Entrance<S> {
         let (answering, mut left) = limits;
         let mut screen = Screen::new(std::mem::take(&mut passage.eyes));
         passage.tab.is_forwarded.set(true);
+        passage.tab.reach(Stop::Passed);
         let Passage { draft, body, told, ears, req, is_answered, tab, .. } = passage;
         let ears = (!ears.is_empty()).then(|| Ears::new(&self.traffic, req, draft, ears, route));
         let listener = ears.as_ref().map(|ears| -> &dyn Listener { ears });
@@ -584,6 +595,7 @@ impl<S: Service> Entrance<S> {
                 Ok(trailers) => screen.finish(&mut outlet).await.map(|()| trailers).map_err(|Gone| Trouble::Left),
                 Err(trouble) => Err(trouble),
             };
+            tab.reach(Stop::Answered);
             match done {
                 _ if has_failed && left > 0 && !outlet.has_begun() => {}
                 Ok(trailers) => {

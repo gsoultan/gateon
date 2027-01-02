@@ -66,6 +66,8 @@ pub fn run() -> Result<()> {
                 .server(count(&control, log.clone()))
                 .server(keep(&control, log.clone()))
                 .server(find(&control, log.clone()))
+                .server(trace(&control, log.clone()))
+                .server(file(&control, log.clone()))
                 .server(look(&control, &log))
         } else {
             app
@@ -91,6 +93,9 @@ fn is_free(addr: SocketAddr) -> Result<()> {
 
 /// Writes down what was found in the last second, and waits still.
 fn finish(control: &Control, log: &Logger) {
+    if let Err(e) = control.tend_traces() {
+        log.warn("the last traces could not be written down", &[("err", &e)]);
+    }
     if let Err(e) = record(control).and_then(|()| if control.is_new() { Ok(()) } else { control.tend_throng(true) }) {
         log.warn("what was found last could not be written down", &[("err", &e)]);
     }
@@ -299,6 +304,23 @@ fn shift(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("canary", Duration::from_secs(1), work).logger(log)
+}
+
+/// Writes down the traces of requests.
+fn trace(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| control.run(Control::tend_traces).await;
+    Job::new("traces", KEPT, work).logger(log)
+}
+
+/// How often the files of traces are seen to.
+const FILED: Duration = Duration::from_secs(60);
+
+/// Archives traces, and lets go of old ones.
+fn file(control: &Arc<Control>, log: Logger) -> Job {
+    let control = control.clone();
+    let work = async move |_: Ctx| control.run(Control::tend_trace_files).await;
+    Job::new("trace-files", FILED, work).logger(log)
 }
 
 /// Looks up the backends of services that do not list them.

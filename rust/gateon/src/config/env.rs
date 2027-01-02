@@ -30,6 +30,8 @@ pub struct Env {
     pub trusted_proxies: Vec<Network>,
     /// What the nodes know together is there.
     pub redis: RedisEnv,
+    /// The traces of requests.
+    pub traces: TraceEnv,
     /// Who is never turned away, whatever a block says.
     pub never_blocked: Vec<Network>,
     /// Whether a backend may have a link-local address. All but the clouds'
@@ -147,6 +149,45 @@ pub struct TrafficEnv {
     pub at_backends: (Option<u32>, Duration),
     /// How much the lists of malicious addresses may have.
     pub feeds: FeedsEnv,
+}
+
+/// What the environment says of the traces of requests, where the settings do
+/// not count then.
+#[derive(Clone, Debug, Default)]
+pub struct TraceEnv {
+    /// Of how many requests that went well one is traced; none for no traces
+    /// at all.
+    pub one_in: Option<Option<u32>>,
+    /// Where they are.
+    pub dir: Option<PathBuf>,
+    /// The most they take, in megabytes.
+    pub megabytes: Option<usize>,
+    /// Whether they are archived, and whether everything is that is let go.
+    pub is_archived: (Option<bool>, Option<bool>),
+    /// Where the archive is.
+    pub archive: Option<PathBuf>,
+    /// How many days it keeps, and how many megabytes.
+    pub archive_keeps: (Option<usize>, Option<usize>),
+    /// What this gateway is called in it.
+    pub node: Option<String>,
+}
+
+impl TraceEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let of = |name: &str| text(name)?.map(|said| number(name, &said, 1 << 30)).transpose();
+        let is_on = |name: &str| text(name).map(|said| said.map(|said| is_yes(&said)));
+        let path = |name: &str| text(name).map(|said| said.map(PathBuf::from));
+        let rate = "GATEON_TRACE_SAMPLE_RATE";
+        Ok(Self {
+            one_in: text(rate)?.map(|said| one_in(rate, &said)).transpose()?,
+            dir: path("GATEON_TRACE_DIR")?,
+            megabytes: of("GATEON_TRACE_STORE_MAX_MB")?,
+            is_archived: (is_on("GATEON_TRACE_ARCHIVE_ENABLED")?, is_on("GATEON_ARCHIVE_ON_RETENTION")?),
+            archive: path("GATEON_TRACE_ARCHIVE_DIR")?,
+            archive_keeps: (of("GATEON_TRACE_ARCHIVE_RETENTION_DAYS")?, of("GATEON_TRACE_ARCHIVE_MAX_MB")?),
+            node: text("GATEON_NODE_NAME")?,
+        })
+    }
 }
 
 /// What the environment says of the Redis that the nodes share.
@@ -373,6 +414,7 @@ impl Env {
             trusted_proxies: networks("GATEON_TRUSTED_PROXIES", text("GATEON_TRUSTED_PROXIES")?)?,
             never_blocked: networks("GATEON_MITIGATION_ALLOWLIST", text("GATEON_MITIGATION_ALLOWLIST")?)?,
             redis: RedisEnv::from(&text)?,
+            traces: TraceEnv::from(&text)?,
             link_local_targets: is_on("GATEON_ALLOW_LINK_LOCAL_TARGETS")?,
             loopback_probes: is_on("GATEON_ALLOW_LOOPBACK_PROBE")?,
             path: var("PATH").unwrap_or_else(|| "/usr/sbin:/usr/bin:/sbin:/bin".into()),
@@ -508,6 +550,31 @@ mod tests {
             assert_eq!(env(&set, &[])?.traffic.one_line_in, wanted, "{said:?}");
         }
         assert!(env(&[(LINES_ONE_IN, "often")], &[]).is_err_and(|e| e.message.contains(LINES_ONE_IN)));
+        Ok(())
+    }
+
+    #[test]
+    fn traces_are_where_and_as_many_as_the_environment_says() -> Result<()> {
+        let none = env(&[], &[])?.traces;
+        assert!(none.one_in.is_none() && none.is_archived == (None, None) && none.dir.is_none());
+        let set = [
+            ("GATEON_TRACE_SAMPLE_RATE", "0"),
+            ("GATEON_TRACE_DIR", "/a"),
+            ("GATEON_TRACE_STORE_MAX_MB", "5"),
+            ("GATEON_TRACE_ARCHIVE_ENABLED", "false"),
+            ("GATEON_ARCHIVE_ON_RETENTION", "true"),
+            ("GATEON_TRACE_ARCHIVE_DIR", "/b"),
+            ("GATEON_TRACE_ARCHIVE_RETENTION_DAYS", "3"),
+            ("GATEON_TRACE_ARCHIVE_MAX_MB", "4"),
+            ("GATEON_NODE_NAME", "gw-1"),
+        ];
+        let all = env(&set, &[])?.traces;
+        assert_eq!((all.one_in, all.megabytes, all.is_archived), (Some(None), Some(5), (Some(false), Some(true))));
+        assert_eq!((all.dir, all.archive), (Some("/a".into()), Some("/b".into())));
+        assert_eq!((all.archive_keeps, all.node.as_deref()), ((Some(3), Some(4)), Some("gw-1")));
+        for (name, said) in [("GATEON_TRACE_SAMPLE_RATE", "x"), ("GATEON_TRACE_STORE_MAX_MB", "0")] {
+            assert!(env(&[(name, said)], &[]).is_err_and(|e| e.message.contains(name)));
+        }
         Ok(())
     }
 
