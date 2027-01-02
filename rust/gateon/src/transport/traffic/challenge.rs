@@ -13,6 +13,7 @@ use super::chain::Passage;
 use super::guards::cookies;
 use super::notes::refused;
 use super::reply::Said;
+use crate::domain::cause::Cause;
 use crate::domain::crawler::{claimed, maze};
 use crate::domain::policy::{Crawlers, Effort};
 use crate::domain::secret::random;
@@ -72,6 +73,7 @@ impl Passage<'_> {
              form-action 'none'; frame-ancestors 'none'"
         );
         Said { body: page.into_bytes().into(), ..Said::nothing(status) }
+            .because(Cause::Challenge)
             .with("Content-Type", "text/html; charset=utf-8")
             .with("Cache-Control", "no-store")
             .with("Content-Security-Policy", policy)

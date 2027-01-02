@@ -80,7 +80,7 @@ impl<'a> Passage<'a> {
                     let _ = headers.insert(name.to_owned(), value.to_owned());
                 }
             }
-            return Err(Said { status: reply.status, headers, body: reply.body.into(), drip: None });
+            return Err(Said { headers, body: reply.body.into(), ..Said::nothing(reply.status) });
         }
         for (name, value) in reply.headers.iter() {
             if let Some(name) = how.take.iter().find(|take| take.eq_ignore_ascii_case(name)) {
@@ -130,6 +130,7 @@ impl<'a> Passage<'a> {
             return Err(Said::text(StatusCode::BAD_GATEWAY, "verification service unavailable\n"));
         };
         if said.get("success").and_then(Value::as_bool) == Some(true) {
+            self.tab.is_vouched.set(true);
             return Ok(());
         }
         let why: Vec<_> =

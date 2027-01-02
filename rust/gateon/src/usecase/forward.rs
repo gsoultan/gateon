@@ -49,6 +49,8 @@ pub enum Trouble {
     Silent,
     /// The client has gone.
     Left,
+    /// The request's body is none that it says to be.
+    Garbled,
     /// The request's body is larger than it may be.
     TooLarge,
     /// The client said something in another protocol that the backend does not
@@ -173,7 +175,8 @@ impl Forwarder {
             let done = self.exchange(pool, &one, body, answer).await;
             let began = one.began.get();
             let is_failed = one.status.get() >= 500
-                || (done.is_err() && !matches!(done, Err(Trouble::Left | Trouble::TooLarge | Trouble::Ended(_))));
+                || (done.is_err()
+                    && !matches!(done, Err(Trouble::Left | Trouble::Garbled | Trouble::TooLarge | Trouble::Ended(_))));
             backend.record(is_failed, began.unwrap_or_else(Instant::now) - begun, begun.elapsed());
             match &done {
                 Ok(_) => self.upstream.tell(backend, Ok(())),
@@ -455,7 +458,7 @@ async fn both(
     poll_fn(|cx| {
         if is_sending && let Poll::Ready(sent) = sending.as_mut().poll(cx) {
             is_sending = false;
-            if let Err(trouble @ (Trouble::Left | Trouble::TooLarge | Trouble::Ended(_))) = sent {
+            if let Err(trouble @ (Trouble::Left | Trouble::Garbled | Trouble::TooLarge | Trouble::Ended(_))) = sent {
                 return Poll::Ready(Err(trouble));
             }
         }

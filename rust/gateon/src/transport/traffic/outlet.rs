@@ -4,7 +4,6 @@
 //! Where an answer leaves for the client, changed by what the request passed
 //! on its way in: the last one it passed is the first its answer meets.
 
-use std::cell::Cell;
 use std::time::Duration;
 
 use kinetio::time::sleep;
@@ -16,6 +15,7 @@ use super::encoders::Encoders;
 use super::filter::Filter;
 use super::keep::Keeper;
 use super::reply::{Id, REQUEST_ID, Said};
+use super::tab::Tab;
 use crate::domain::policy::{Change, Changes, Compress, Ruling, Transform};
 use crate::domain::socket::close;
 use crate::usecase::{Gone, Sink, Ticket, add};
@@ -118,8 +118,8 @@ pub struct Outlet<'a> {
     /// Whether only the head was asked for, and nobody knows how long the
     /// body would be.
     is_unsized_head: bool,
-    /// What the client was told.
-    status: &'a Cell<u16>,
+    /// Where it is counted.
+    tab: &'a Tab,
 }
 
 impl<'a> Outlet<'a> {
@@ -128,7 +128,7 @@ impl<'a> Outlet<'a> {
         (id, is_head): (Id<'a>, bool),
         writer: ResponseWriter,
         encoders: &'a Encoders,
-        status: &'a Cell<u16>,
+        tab: &'a Tab,
         after: Vec<After<'a>>,
     ) -> Self {
         Self {
@@ -142,7 +142,7 @@ impl<'a> Outlet<'a> {
             held: None,
             has_begun: false,
             is_unsized_head: false,
-            status,
+            tab,
         }
     }
 
@@ -169,6 +169,7 @@ impl<'a> Outlet<'a> {
 
     /// Answers this.
     pub async fn say(mut self, said: Said) {
+        self.tab.cause.set(said.cause.or(self.tab.cause.get()));
         self.keeper = None;
         if let Some(_place) = said.drip {
             self.begin(said.status, said.headers, None);
@@ -198,7 +199,11 @@ impl<'a> Outlet<'a> {
         self.keeper.take().into_iter().for_each(|keeper| keeper.finish(trailers.is_some()));
         let mut last = Vec::new();
         for filter in std::mem::take(&mut self.filters) {
+            let (is_packing, before) = (filter.is_packing(), last.len());
             self.encoders.put_back(filter.end(&mut last, &mut trailers));
+            if is_packing {
+                self.tab.pack(before, last.len());
+            }
         }
         if let Some((mut head, mut body)) = self.held.take() {
             body.append(&mut last);
@@ -206,6 +211,7 @@ impl<'a> Outlet<'a> {
             self.send(head);
             last = body;
         }
+        self.tab.send(if self.is_head { 0 } else { last.len() });
         if self.is_unsized_head {
             // An answer that is over before its head has left is taken for
             // an empty one, and said to be.
@@ -355,7 +361,7 @@ impl Sink for Outlet<'_> {
         }
         head.leave_out(|name| name.eq_ignore_ascii_case(REQUEST_ID));
         self.id.put(&mut head.headers);
-        self.status.set(head.status.as_u16());
+        self.tab.begin(head.status.as_u16());
         match &mut self.held {
             // A filter after it may know again how long it is.
             Some((held, _)) if head.length.is_none() => *held = head,
@@ -370,7 +376,13 @@ impl Sink for Outlet<'_> {
         if let Some(keeper) = &mut self.keeper {
             keeper.piece(piece);
         }
-        self.filters.iter_mut().for_each(|filter| filter.piece(piece));
+        for filter in &mut self.filters {
+            let before = piece.len();
+            filter.piece(piece);
+            if filter.is_packing() {
+                self.tab.pack(before, piece.len());
+            }
+        }
         if let Some((_, body)) = &mut self.held {
             body.append(piece);
             if body.len() < HELD {
@@ -384,6 +396,7 @@ impl Sink for Outlet<'_> {
         if piece.is_empty() {
             return Ok(());
         }
+        self.tab.send(piece.len());
         let written = self.writer.write_vec(piece).await.map_err(|_| Gone);
         piece.clear();
         written

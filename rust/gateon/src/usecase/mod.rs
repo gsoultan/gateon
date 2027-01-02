@@ -41,6 +41,7 @@ mod limits;
 mod link;
 mod manage;
 mod managed;
+mod marks;
 mod measure;
 mod objects;
 mod on_demand;
@@ -87,10 +88,11 @@ pub use link::{
     Rule, Runner, Seal, Settings, Stamp, Ticket, Turn, Wall, Who, is_pretending, is_repeated, is_worked,
 };
 pub use managed::By;
+pub use marks::Mark;
 pub use measure::{Aim, Expiry, Measures};
 pub use objects::Kept;
 pub use places::Places;
-pub use plan::{Plan, Pool, Way};
+pub use plan::{Plan, Pool, Served, Way};
 pub use posture::Report;
 pub use relay::{Datagrams, relay};
 pub use rules::Wanted;

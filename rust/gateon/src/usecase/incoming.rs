@@ -93,7 +93,8 @@ impl Incoming {
     /// larger than `limit`; what has come of it is still passed on.
     ///
     /// # Errors
-    /// When it is larger than any may be, or the client has gone.
+    /// When it is larger than any may be or no such body, or the client has
+    /// gone.
     pub async fn hold(&mut self, limit: u64) -> Result<Option<&mut Vec<u8>>, Trouble> {
         let mut held = self.held.take().unwrap_or_default();
         while held.len() as u64 <= limit {
@@ -124,6 +125,11 @@ impl Incoming {
             most += more;
         }
         Ok(Held::Whole)
+    }
+
+    /// How much of it has come.
+    pub fn seen(&self) -> u64 {
+        self.seen
     }
 
     /// How much is held.
@@ -164,7 +170,7 @@ impl Incoming {
                     self.count(to.get(before..).unwrap_or_default());
                     return Ok(read);
                 }
-                Some(text) if read == 0 => return if text.is_empty() { Ok(0) } else { Err(Trouble::Left) },
+                Some(text) if read == 0 => return if text.is_empty() { Ok(0) } else { Err(Trouble::Garbled) },
                 Some(text) => decode(text, to)?,
             }
             if to.len() > before {
@@ -192,10 +198,10 @@ impl Incoming {
     /// # Errors
     /// When it has gone.
     pub async fn read_on(&mut self, to: &mut Vec<u8>) -> Result<usize, Gone> {
-        match &mut self.reader {
-            Some(reader) => reader.read(to).await.map_err(|_| Gone),
-            None => Ok(0),
-        }
+        let Some(reader) = &mut self.reader else { return Ok(0) };
+        let read = reader.read(to).await.map_err(|_| Gone)?;
+        self.seen = self.seen.saturating_add(read as u64);
+        Ok(read)
     }
 }
 
@@ -205,7 +211,7 @@ fn decode(text: &mut Vec<u8>, to: &mut Vec<u8>) -> Result<(), Trouble> {
     let whole = text.len() - text.len() % 4;
     for group in text.get(..whole).unwrap_or_default().chunks(4) {
         let mut three = [0; 3];
-        let length = BASE64.decode_mut(group, &mut three).map_err(|_| Trouble::Left)?;
+        let length = BASE64.decode_mut(group, &mut three).map_err(|_| Trouble::Garbled)?;
         to.extend_from_slice(three.get(..length).unwrap_or_default());
     }
     text.drain(..whole);

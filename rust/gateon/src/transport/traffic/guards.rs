@@ -30,8 +30,9 @@ pub fn admits(list: &Countries, atlas: Option<&Atlas>, ip: IpAddr) -> bool {
 /// Who comes from a country nobody may come from.
 pub fn abroad(atlas: Option<&Atlas>, ip: IpAddr) -> Finding {
     let country = atlas.and_then(|atlas| atlas.country(ip));
-    let country = country.as_ref().and_then(|code| std::str::from_utf8(code).ok()).unwrap_or(NOWHERE);
-    refused("geoip_block", "geofencing", Severity::Medium, format!("It came from {country}, from where nobody may come."))
+    let named = country.as_ref().and_then(|code| std::str::from_utf8(code).ok()).unwrap_or(NOWHERE);
+    let why = format!("It came from {named}, from where nobody may come.");
+    Finding { country, ..refused("geoip_block", "geofencing", Severity::Medium, why) }
 }
 
 /// The value of a parameter, if it has one.

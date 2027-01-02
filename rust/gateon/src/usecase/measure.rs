@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 //! How much is going on.
-//!
-//! What only the data plane can count is 0 until it counts it.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,6 +11,8 @@ use std::time::{Duration, Instant};
 use gateon_proto::v1;
 
 use super::control::Control;
+use super::marks::Mark;
+use super::plan::Plan;
 use crate::data::host::Usage;
 use crate::domain::balance::Backend;
 use crate::domain::certificate;
@@ -78,6 +78,39 @@ pub struct Measures {
     pub aims: BTreeMap<String, Vec<Aim>>,
     /// The certificates.
     pub expiries: Arc<Vec<Expiry>>,
+    /// What the traffic is served by, with what became of it.
+    pub plan: Arc<Plan>,
+    /// What was found in requests, and how often.
+    pub marks: Vec<(Mark, u64)>,
+    /// How often the configuration has changed.
+    pub changes: u64,
+}
+
+/// How many requests come in a second.
+#[derive(Debug, Default)]
+pub(super) struct Pace {
+    before: Option<(Instant, u64)>,
+    now: f64,
+}
+
+/// The least time a pace is taken over.
+const PACED: Duration = Duration::from_secs(1);
+
+impl Pace {
+    /// What it is when there have been `requests` at `at`.
+    #[expect(clippy::cast_precision_loss, reason = "shown with one digit")]
+    fn at(&mut self, at: Instant, requests: u64) -> f64 {
+        let Some((since, before)) = self.before else {
+            self.before = Some((at, requests));
+            return 0.0;
+        };
+        let passed = at.saturating_duration_since(since);
+        if passed >= PACED {
+            self.now = requests.saturating_sub(before) as f64 / passed.as_secs_f64();
+            self.before = Some((at, requests));
+        }
+        self.now
+    }
 }
 
 impl Control {
@@ -109,6 +142,33 @@ impl Control {
 
     /// All of it, as it is now.
     pub fn measures(&self) -> Measures {
-        Measures { usage: self.usage(), uptime: self.uptime(), aims: self.aims(), expiries: self.expiries() }
+        let plan = self.plan();
+        Measures {
+            usage: self.usage(),
+            uptime: self.uptime(),
+            aims: self.aims(),
+            expiries: self.expiries(),
+            marks: self.marks.all(),
+            changes: plan.changes,
+            plan,
+        }
+    }
+
+    /// How many requests have come in a second since somebody last asked.
+    pub fn pace(&self, requests: u64) -> f64 {
+        self.pace.lock().unwrap_or_else(PoisonError::into_inner).at(Instant::now(), requests)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pace_is_taken_over_a_second_at_least() {
+        let (mut pace, start) = (Pace::default(), Instant::now());
+        let after = |millis| start + Duration::from_millis(millis);
+        let all = [(0, 100), (500, 200), (2_000, 300), (2_100, 900), (4_000, 300)].map(|(at, n)| pace.at(after(at), n));
+        assert!(all.iter().zip([0.0, 0.0, 100.0, 100.0, 0.0]).all(|(is, was)| (is - was).abs() < 1e-9), "{all:?}");
     }
 }

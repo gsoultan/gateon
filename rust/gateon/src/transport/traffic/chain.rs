@@ -16,6 +16,8 @@ use super::notes::{Notes, refused};
 use super::outlet::After;
 use super::reply::Said;
 use super::screen::Eye;
+use super::tab::Tab;
+use crate::domain::cause::Cause;
 use crate::domain::claims::Claims;
 use crate::domain::policy::{
     Change, Coding, Compress, Cors, Counted, Headers, Proto, Rate, Reroute, Transform, Work, for_anybody,
@@ -60,6 +62,8 @@ pub struct Passage<'a> {
     pub owed: Option<Said>,
     /// What is to be known of it.
     pub told: Notes,
+    /// Where it is counted.
+    pub tab: &'a Tab,
     /// What its body takes of the memory there is for that.
     pub share: Option<Share<'a>>,
     /// The firewalls that are to see its answer.
@@ -83,15 +87,16 @@ fn seconds(wait: Duration) -> String {
 /// What a body that cannot be had is answered.
 pub fn no_body(trouble: &Trouble, draft: &Draft<'_>) -> Said {
     match trouble {
-        Trouble::TooLarge => Said::json(StatusCode::PAYLOAD_TOO_LARGE, draft.id, "request body too large"),
-        // When the client is still there, it sent a body that is none.
-        _ => Said::nothing(StatusCode::BAD_REQUEST),
+        Trouble::TooLarge => Said::json(StatusCode::PAYLOAD_TOO_LARGE, draft.id, "request body too large").because(Cause::Large),
+        // Nobody reads it, unless only half of the connection is gone.
+        Trouble::Left => Said::nothing(StatusCode::BAD_REQUEST).because(Cause::Left),
+        _ => Said::nothing(StatusCode::BAD_REQUEST).because(Cause::Malformed),
     }
 }
 
 impl<'a> Passage<'a> {
     /// A request that has passed nothing yet.
-    pub fn new(traffic: &'a Traffic, req: &'a Request<'a>, draft: Draft<'a>, body: Incoming) -> Self {
+    pub fn new((traffic, tab): (&'a Traffic, &'a Tab), req: &'a Request<'a>, draft: Draft<'a>, body: Incoming) -> Self {
         let (after, busy) = (Vec::new(), Vec::new());
         Self {
             traffic,
@@ -108,6 +113,7 @@ impl<'a> Passage<'a> {
             is_asking: false,
             owed: None,
             told: Notes::default(),
+            tab,
             share: None,
             eyes: Vec::new(),
             ears: Vec::new(),
@@ -136,7 +142,12 @@ impl<'a> Passage<'a> {
             && has("access-control-request-method")
             && chain.iter().any(answers);
         for link in chain {
-            self.pass(link).await?;
+            let cause = Cause::of(&link.policy.work);
+            let done = self.pass(link).await;
+            if let Some(owed) = &mut self.owed {
+                owed.cause.get_or_insert(cause);
+            }
+            done.map_err(|said| Said { cause: said.cause.or(Some(cause)), ..said })?;
         }
         self.baited();
         self.owed.take().map_or(Ok(()), Err)
@@ -258,7 +269,7 @@ impl<'a> Passage<'a> {
                 Some(busy) => self.busy.push(busy),
                 None if places.is_per_client => {
                     let why = "too many connections from this IP";
-                    return Err(Said::json(StatusCode::TOO_MANY_REQUESTS, self.draft.id, why));
+                    return Err(Said::json(StatusCode::TOO_MANY_REQUESTS, self.draft.id, why).because(Cause::Client));
                 }
                 None => return Err(Said::json(StatusCode::SERVICE_UNAVAILABLE, self.draft.id, "too many connections")),
             },
@@ -272,7 +283,7 @@ impl<'a> Passage<'a> {
             (Work::Cache(settings), Memory::Cache(cache)) if !settings.is_shared => self.cache = Some(cache),
             // What guards a route is not passed by because it is not there
             // yet.
-            _ => return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, super::NOT_AVAILABLE)),
+            _ => return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, super::NOT_AVAILABLE).because(Cause::Broken)),
         }
         Ok(())
     }
@@ -439,6 +450,13 @@ impl<'a> Passage<'a> {
             }
             None => Ok(1),
         }
+    }
+}
+
+impl Drop for Passage<'_> {
+    /// However it ends, this much came of its body.
+    fn drop(&mut self) {
+        self.tab.taken.set(self.body.seen());
     }
 }
 

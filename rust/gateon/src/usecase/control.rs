@@ -76,6 +76,10 @@ pub struct Control {
     pub(super) quota: super::quota::Quota,
     /// What was found out about requests.
     pub(super) found: super::threats::Found,
+    /// How often each thing was found.
+    pub(super) marks: super::marks::Marks,
+    /// How many requests there were when somebody last looked.
+    pub(super) pace: Mutex<super::measure::Pace>,
     /// Where its firewalls write what they decided.
     pub(super) ledgers: super::ledgers::Ledgers,
     /// What it learned from requests.
@@ -153,6 +157,8 @@ impl Control {
             holding: super::holding::Holding::default(),
             quota: super::quota::Quota::default(),
             found: super::threats::Found::default(),
+            marks: <_>::default(),
+            pace: <_>::default(),
             ledgers: <_>::default(),
             lessons: <_>::default(),
             mark: <_>::default(),

@@ -263,6 +263,7 @@ impl Control {
     /// Something was found about a request. `sighting` says in which, and is
     /// asked when it is the first of its kind in a while.
     pub fn witness(&self, finding: Finding, who: (Option<IpAddr>, &str), sighting: impl FnOnce(Finding) -> Sighting) {
+        self.marks.add(&finding, who.1);
         if self.is_new() {
             return;
         }

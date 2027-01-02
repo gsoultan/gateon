@@ -8,6 +8,7 @@ use kinetio_http::StatusCode;
 use super::chain::Passage;
 use super::notes::refused;
 use super::reply::Said;
+use crate::domain::cause::Cause;
 use crate::domain::multipart::is_form;
 use crate::domain::policy::Uploads;
 use crate::domain::threat::Severity;
@@ -27,7 +28,7 @@ fn said(status: StatusCode, why: &str) -> Said {
 }
 
 fn busy() -> Said {
-    said(StatusCode::SERVICE_UNAVAILABLE, "Security scan unavailable").with("Retry-After", "2")
+    said(StatusCode::SERVICE_UNAVAILABLE, "Security scan unavailable").with("Retry-After", "2").because(Cause::Busy)
 }
 
 impl Passage<'_> {
@@ -44,7 +45,7 @@ impl Passage<'_> {
         let largest = scan.and_then(|scan| scan.most).map_or(room.largest, |most| most.min(room.largest));
         match self.whole(largest).await? {
             Held::Whole => {}
-            Held::TooLarge => return Err(said(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large")),
+            Held::TooLarge => return Err(said(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large").because(Cause::Large)),
             Held::NoRoom if how.is_open => return Ok(()),
             Held::NoRoom => return Err(busy()),
         }

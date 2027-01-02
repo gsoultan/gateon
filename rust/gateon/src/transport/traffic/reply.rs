@@ -10,6 +10,7 @@ use kinetio_http::{HeaderList, Request, StatusCode};
 
 use super::filter::Place;
 use super::first;
+use crate::domain::cause::Cause;
 
 /// What a request is called.
 pub const REQUEST_ID: &str = "X-Request-Id";
@@ -63,6 +64,8 @@ pub struct Said {
     pub body: Cow<'static, [u8]>,
     /// Where it is one of those that have no end.
     pub drip: Option<Place>,
+    /// Why it is said, if it is no answer to what was asked.
+    pub cause: Option<Cause>,
 }
 
 const NO_SNIFFING: (&str, &str) = ("X-Content-Type-Options", "nosniff");
@@ -70,7 +73,7 @@ const NO_SNIFFING: (&str, &str) = ("X-Content-Type-Options", "nosniff");
 impl Said {
     /// Nothing but how it is.
     pub fn nothing(status: StatusCode) -> Self {
-        Self { status, headers: HeaderList::new(), body: Cow::Borrowed(b""), drip: None }
+        Self { status, headers: HeaderList::new(), body: Cow::Borrowed(b""), drip: None, cause: None }
     }
 
     /// Something in the gateway's own words.
@@ -95,6 +98,11 @@ impl Said {
         Self { body: Cow::Owned(body), ..Self::nothing(status) }
             .with("Content-Type", "application/json; charset=utf-8")
             .with(NO_SNIFFING.0, NO_SNIFFING.1)
+    }
+
+    /// For this reason.
+    pub fn because(self, cause: Cause) -> Self {
+        Self { cause: Some(cause), ..self }
     }
 
     /// With a header. One that cannot be sent is left out.

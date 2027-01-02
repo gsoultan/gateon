@@ -3,10 +3,9 @@
 
 //! How the gateway and its machine are doing, for people and for programs.
 
-use std::fmt::Write;
 use std::time::Duration;
 
-use beerus::{Ctx, Error, Result};
+use beerus::{Ctx, Result};
 use gateon_proto::v1;
 use kinetio_http::json::{ToJson, to_vec};
 use kinetio_http::{Request, Response};
@@ -14,6 +13,7 @@ use kinetio_http::{Request, Response};
 use super::answer;
 use super::api::{Access, Api, At, json, may, nothing};
 use super::caller::{self, Caller};
+use super::exposition;
 use super::gate::METRICS;
 use super::watch;
 use crate::domain::role::{Action, Resource};
@@ -154,27 +154,5 @@ async fn scrape(ctx: &Ctx, req: &Request<'_>, control: &std::sync::Arc<Control>)
         }
         None => may(control, Caller::in_ctx(ctx)?.signed_in()?, Action::Read, Resource::Diagnostics)?,
     }
-    control.run(|c| metrics(c).map_err(Error::internal)).await
-}
-
-fn metrics(control: &Control) -> std::result::Result<String, std::fmt::Error> {
-    let usage = control.usage();
-    let is_update = control.update_status().update_available;
-    let mut out = String::new();
-    let whole = |n: u64| n.to_string();
-    for (name, help, value) in [
-        ("uptime_seconds", "Seconds since the gateway was started.", control.uptime().to_string()),
-        ("threads", "Threads of the gateway.", whole(usage.threads)),
-        ("memory_alloc_bytes", "Memory the gateway has in use.", whole(usage.resident)),
-        ("cpu_usage_percent", "How busy the machine's processors are.", usage.cpu_percent.to_string()),
-        ("memory_usage_percent", "How much of the machine's memory is in use.", usage.memory_percent.to_string()),
-        ("storage_usage_bytes", "How much of the disk with the gateway's data is taken.", whole(usage.disk_used)),
-        ("storage_total_bytes", "The size of that disk.", whole(usage.disk_total)),
-        ("update_available", "Whether a newer release is known.", u8::from(is_update).to_string()),
-    ] {
-        writeln!(out, "# HELP gateon_{name} {help}\n# TYPE gateon_{name} gauge\ngateon_{name} {value}")?;
-    }
-    writeln!(out, "# HELP gateon_build_info The release that runs.\n# TYPE gateon_build_info gauge")?;
-    writeln!(out, "gateon_build_info{{version=\"{VERSION}\"}} 1")?;
-    Ok(out)
+    control.run(|c| Ok(exposition::text(c))).await
 }

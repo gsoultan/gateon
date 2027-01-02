@@ -27,6 +27,7 @@ pub(crate) fn finding(kind: &'static str, outcome: Outcome) -> Finding {
         outcome,
         is_of_backend: false,
         place: None,
+        country: None,
     }
 }
 

@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::net::IpAddr;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use beerus::Level;
 use kinetio::time::sleep;
@@ -24,9 +24,11 @@ use self::notes::refused;
 use self::outlet::{Head, Outlet};
 use self::reply::{Id, Said};
 use self::screen::Screen;
+use self::tab::{Counted, Tab};
 use super::caller;
 use crate::config;
 use crate::data::upstream::{Limits, Upstream};
+use crate::domain::cause::Cause;
 use crate::domain::fingerprint::ja4h;
 use crate::domain::path::{Path, Refused};
 use crate::domain::policy::Change;
@@ -71,6 +73,9 @@ mod screen;
 mod sight_tests;
 #[cfg(test)]
 mod socket_tests;
+mod tab;
+#[cfg(test)]
+mod tab_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -236,12 +241,12 @@ const HTTPS_ONLY: &str = "HTTPS required";
 /// # Errors
 /// What is answered where there is none.
 fn open(way: Option<&Arc<Way>>, is_secure: bool) -> Result<&Way, Said> {
-    let way = way.ok_or_else(|| Said::text(StatusCode::NOT_FOUND, "404 page not found\n"))?;
+    let way = way.ok_or_else(|| Said::text(StatusCode::NOT_FOUND, "404 page not found\n").because(Cause::Unrouted))?;
     if way.is_tls_only && !is_secure {
-        return Err(Said::text(StatusCode::FORBIDDEN, HTTPS_ONLY));
+        return Err(Said::text(StatusCode::FORBIDDEN, HTTPS_ONLY).because(Cause::Plain));
     }
     if way.broken.is_some() {
-        return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, NOT_AVAILABLE));
+        return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, NOT_AVAILABLE).because(Cause::Broken));
     }
     Ok(way)
 }
@@ -279,7 +284,7 @@ impl Sink for Trial<'_, '_> {
 fn sent_on(req: &Request<'_>, port: u16) -> Said {
     match onward::address(req.header("host").unwrap_or_default(), req.path(), req.query(), port) {
         Some(to) => Said::nothing(StatusCode::TEMPORARY_REDIRECT).with("Location", to),
-        None => Said::text(StatusCode::FORBIDDEN, HTTPS_ONLY),
+        None => Said::text(StatusCode::FORBIDDEN, HTTPS_ONLY).because(Cause::Plain),
     }
 }
 
@@ -321,12 +326,12 @@ impl<S: Service> Entrance<S> {
         (way.is_none() || is_api(&path.routed)) && self.is_open(&host_of(req))
     }
 
-    fn choose(&self, plan: &Plan, req: &Request<'_>, path: &Path<'_>) -> Option<Arc<Way>> {
+    fn choose<'p>(&self, plan: &'p Plan, req: &Request<'_>, path: &Path<'_>) -> Option<&'p Arc<Way>> {
         let host = req.header("host").unwrap_or_default();
         let host = target::split(host).map_or(host, |(name, _)| name);
         let header = |name: &str| first(req, name);
         let asked = Asked { method: req.method().as_str(), host, path: &path.routed, header: &header };
-        plan.entry(&self.door.id)?.choose(&asked).cloned()
+        plan.entry(&self.door.id)?.choose(&asked)
     }
 
     fn is_ours(&self, req: &Request<'_>) -> bool {
@@ -339,7 +344,7 @@ impl<S: Service> Entrance<S> {
         }
         let is_likely = PROBES.contains(&&*path.routed)
             || config::is_public(self.traffic.control.env(), self.traffic.control.config().management.as_ref());
-        is_likely && self.is_gates(req, &path, self.choose(&self.traffic.plan(), req, &path).as_ref())
+        is_likely && self.is_gates(req, &path, self.choose(&self.traffic.plan(), req, &path))
     }
 
     /// The path of a request that can be served, or what to answer.
@@ -384,55 +389,67 @@ impl<S: Service> Entrance<S> {
         self.traffic.fence(&self.traffic.plan(), client, print)
     }
 
-    async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
-        let (began, status) = (Instant::now(), Cell::new(0));
-        let id = Id::of(req, || self.traffic.name());
-        let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, &status, after);
+    /// The path of a request that somebody other than a route answers, if
+    /// none of them does.
+    ///
+    /// # Errors
+    /// What it is answered.
+    fn arrive<'a>(&self, req: &Request<'a>, plan: &Plan) -> Result<Path<'a>, Said> {
         // Before anything else: an authority looks from where it likes, and
         // without TLS.
         if let Some(proof) = self.proof(req) {
-            return outlet(Vec::new()).say(Said::text(StatusCode::OK, proof)).await;
+            return Err(Said::text(StatusCode::OK, proof));
         }
+        let client = || caller::address(req, &self.traffic.control);
         if let Some(why) = self.fence(req) {
-            let client = caller::address(req, &self.traffic.control);
-            self.traffic.witness(self.traffic.fenced(why, client), req, self.door.is_tls, (client, ""));
-            return outlet(Vec::new()).say(Said::text(StatusCode::FORBIDDEN, "Forbidden\n")).await;
+            self.traffic.witness(self.traffic.fenced(why, client()), req, self.door.is_tls, (client(), ""));
+            let cause = if matches!(why, Fence::Abroad) { Cause::Abroad } else { Cause::Blocked };
+            return Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n").because(cause));
         }
-        let path = match Self::read(req) {
-            Ok(path) => path,
-            Err((status, why)) => {
-                let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST);
-                return outlet(Vec::new()).say(Said::text(status, why)).await;
-            }
-        };
+        let path = Self::read(req).map_err(|(status, why)| {
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST);
+            Said::text(status, why).because(Cause::Malformed)
+        })?;
         if let Some(port) = self.onward(req) {
-            return outlet(Vec::new()).say(sent_on(req, port)).await;
+            return Err(sent_on(req, port));
         }
-        let plan = self.traffic.plan();
         if let Some(what) = plan.decoys.caught(&path.routed, |name| first(req, name)) {
-            let client = caller::address(req, &self.traffic.control);
-            let (said, finding) = self.traffic.decoyed(req, client, (&plan.decoys, &what));
-            self.traffic.witness(finding, req, self.door.is_tls, (client, ""));
-            return outlet(Vec::new()).say(said).await;
+            let (said, finding) = self.traffic.decoyed(req, client(), (&plan.decoys, &what));
+            self.traffic.witness(finding, req, self.door.is_tls, (client(), ""));
+            return Err(said.because(Cause::Trap));
         }
+        Ok(path)
+    }
+
+    async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
+        let plan = self.traffic.plan();
+        let entry = plan.entry(&self.door.id);
+        let counted = Counted::new(req, entry);
+        let (tab, id) = (&counted.tab, Id::of(req, || self.traffic.name()));
+        let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, tab, after);
+        let path = match self.arrive(req, &plan) {
+            Ok(path) => path,
+            Err(said) => return outlet(Vec::new()).say(said).await,
+        };
         let way = self.choose(&plan, req, &path);
+        way.into_iter().for_each(|way| counted.take(&way.tally));
         let is_secure = self.is_secure(req);
-        let way = match open(way.as_ref(), is_secure) {
+        let way = match open(way, is_secure) {
             Ok(open) => open,
             Err(said) => return outlet(Vec::new()).say(said).await,
         };
         let mut draft = Draft::new(req, path, &self.traffic.control);
         (draft.is_secure, draft.is_tls, draft.id) = (is_secure, self.door.is_tls, id);
-        let mut passage = Passage::new(&self.traffic, req, draft, Incoming::new(body, MOST_BODY));
+        let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, MOST_BODY));
         passage.bait(&plan);
         if let Err(said) = passage.enter(&way.chain).await {
             outlet(std::mem::take(&mut passage.after)).without_service().say(said).await;
-            return self.note(&passage, &way.id, began, &status);
+            return self.note(&passage, &way.id);
         }
-        let answering = plan.entry(&self.door.id).map_or(KEPT_FOR, |entry| entry.answering);
+        let answering = entry.map_or(KEPT_FOR, |entry| entry.answering);
         let outlet = outlet(std::mem::take(&mut passage.after));
         self.answer(&mut passage, way.pool.as_deref(), answering, (&way.id, outlet)).await;
-        self.note(&passage, &way.id, began, &status);
+        self.note(&passage, &way.id);
     }
 
     /// Answers from what is kept, or from the backend.
@@ -444,10 +461,14 @@ impl<S: Service> Entrance<S> {
         (route, mut outlet): (&str, Outlet<'_>),
     ) {
         // Only who gets through learns that.
-        let Some(pool) = pool else { return outlet.say(Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND)).await };
+        let Some(pool) = pool else {
+            return outlet.say(Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND).because(Cause::Down)).await;
+        };
         if let Some((cache, key)) = passage.cache.and_then(|cache| Some((cache, keep::key(passage.req, &passage.draft)?))) {
             let is_head = passage.draft.method() == "HEAD";
-            if let Some(stored) = cache.get(&key) {
+            let stored = cache.get(&key);
+            passage.tab.kept.set(Some(stored.is_some()));
+            if let Some(stored) = stored {
                 return keep::give(&stored, outlet.without_service(), is_head).await;
             }
             // One answer has to do for every client.
@@ -476,7 +497,8 @@ impl<S: Service> Entrance<S> {
     ) {
         let (answering, mut left) = limits;
         let mut screen = Screen::new(std::mem::take(&mut passage.eyes));
-        let Passage { draft, body, told, ears, req, is_answered, .. } = passage;
+        passage.tab.is_forwarded.set(true);
+        let Passage { draft, body, told, ears, req, is_answered, tab, .. } = passage;
         let ears = (!ears.is_empty()).then(|| Ears::new(&self.traffic, req, draft, ears, route));
         let listener = ears.as_ref().map(|ears| -> &dyn Listener { ears });
         let passing = draft.passing(answering, listener);
@@ -495,20 +517,25 @@ impl<S: Service> Entrance<S> {
                 Ok(trailers) => {
                     told.append(std::mem::take(&mut screen.told));
                     *is_answered = true;
+                    if tab.again.get().is_some() {
+                        tab.again.set(Some(!matches!(tab.status.get(), 502..=504)));
+                    }
                     return outlet.finish(trailers).await;
                 }
                 Err(trouble) => break trouble,
             }
             sleep(wait).await;
+            tab.again.set(Some(false));
             body.rewind();
             wait = (wait * 2).min(LONGEST_WAIT);
         };
         told.append(std::mem::take(&mut screen.told));
-        failed(&trouble, draft, &screen, outlet).await;
+        failed(&trouble, draft, (&screen, tab), outlet).await;
     }
 
     /// Writes down what came of a request, where the route asks for that.
-    fn note(&self, passage: &Passage<'_>, route: &str, began: Instant, status: &Cell<u16>) {
+    fn note(&self, passage: &Passage<'_>, route: &str) {
+        let status = passage.tab.status.get();
         passage.told.write(&self.traffic, passage.req, self.door.is_tls, (passage.draft.client, route));
         if let Some(bits) = passage.body.is_noise() {
             let about: [(&str, &dyn std::fmt::Display); 3] =
@@ -519,14 +546,14 @@ impl<S: Service> Entrance<S> {
             let odd = Finding { outcome: Outcome::Detected, ..odd };
             self.traffic.witness(odd, passage.req, self.door.is_tls, (passage.draft.client, route));
         }
-        self.learn(passage, route, status.get());
+        self.learn(passage, route, status);
         let Some(name) = passage.log else { return };
-        let (draft, took) = (&passage.draft, began.elapsed().as_micros() as f64 / 1000.0);
+        let (draft, took) = (&passage.draft, passage.tab.came.elapsed().as_micros() as f64 / 1000.0);
         let about: [(&str, &dyn std::fmt::Display); 7] = [
             ("route", &name.unwrap_or(&self.door.id)),
             ("method", &draft.method()),
             ("path", &passage.req.path()),
-            ("status", &status.get()),
+            ("status", &status),
             ("ms", &took),
             ("client", &draft.client),
             ("request_id", &draft.id),
@@ -550,24 +577,34 @@ impl<S: Service> Entrance<S> {
 }
 
 /// Ends an answer that did not come, or not whole.
-async fn failed(trouble: &Trouble, draft: &Draft<'_>, screen: &Screen<'_>, mut outlet: Outlet<'_>) {
+async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_>, &Tab), mut outlet: Outlet<'_>) {
+    let refusal = screen.refusal();
+    tab.cause.set(Some(match trouble {
+        _ if refusal.is_some() => Cause::Leak,
+        Trouble::NoBackend | Trouble::Lost(_) | Trouble::Unreached => Cause::Down,
+        Trouble::Silent => Cause::Silent,
+        Trouble::Ended(_) => Cause::Socket,
+        Trouble::TooLarge => Cause::Large,
+        Trouble::Garbled => Cause::Malformed,
+        Trouble::Left => Cause::Left,
+    }));
     if let Trouble::Ended(code) = *trouble {
         return outlet.hang_up(code).await;
     }
     if outlet.has_begun() {
         return outlet.abort();
     }
-    if let Some(said) = screen.refusal() {
+    if let Some(said) = refusal {
         return outlet.say(said).await;
     }
-    if matches!(trouble, Trouble::TooLarge | Trouble::Left) {
+    if matches!(trouble, Trouble::TooLarge | Trouble::Garbled | Trouble::Left) {
         outlet = outlet.without_service();
     }
     let said = match trouble {
         Trouble::NoBackend => Said::text(StatusCode::SERVICE_UNAVAILABLE, NO_BACKEND),
         Trouble::Lost(_) | Trouble::Unreached => Said::nothing(StatusCode::BAD_GATEWAY),
         Trouble::Silent | Trouble::Ended(_) => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
-        Trouble::TooLarge | Trouble::Left => chain::no_body(trouble, draft),
+        Trouble::TooLarge | Trouble::Garbled | Trouble::Left => chain::no_body(trouble, draft),
     };
     outlet.say(said).await;
 }

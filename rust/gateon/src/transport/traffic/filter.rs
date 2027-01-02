@@ -136,6 +136,11 @@ impl Filter {
         Self::Brotli(Box::new(Brotli { to, _place: place }), is_live)
     }
 
+    /// Whether it makes it smaller.
+    pub fn is_packing(&self) -> bool {
+        matches!(self, Self::Gzip(..) | Self::Brotli(..))
+    }
+
     /// Changes a piece.
     pub fn piece(&mut self, piece: &mut Vec<u8>) {
         match self {

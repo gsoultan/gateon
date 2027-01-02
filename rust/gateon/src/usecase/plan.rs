@@ -30,6 +30,7 @@ use crate::domain::fail::invalid;
 use crate::domain::geofence::Countries;
 use crate::domain::policy::{self, Work};
 use crate::domain::rule::{Asked, Rule};
+use crate::domain::tally::Tally;
 use crate::domain::target::{Scheme, Target};
 use crate::domain::trap::{self, Decoys};
 use crate::domain::{self, on_demand, routing, service};
@@ -137,11 +138,19 @@ pub struct Way {
     pub chain: Vec<Arc<Link>>,
     /// Why it cannot be served as it is written, if it cannot.
     pub broken: Option<String>,
+    /// What became of its requests, for as long as there is such a route.
+    pub tally: Arc<Tally>,
 }
 
 /// One entrypoint's routes.
 #[derive(Debug)]
 pub struct Served {
+    /// What people call it.
+    pub name: String,
+    /// What became of all requests that came to it.
+    pub all: Arc<Tally>,
+    /// What became of those that no route took.
+    pub astray: Arc<Tally>,
     ways: Vec<Arc<Way>>,
     /// Where what is no HTTP goes, on an entrypoint for that.
     pub stream: Option<Arc<Way>>,
@@ -176,6 +185,8 @@ pub struct Plan {
     pub changes: u64,
     entries: HashMap<String, Served>,
     pools: HashMap<String, Arc<Pool>>,
+    /// The service of each route, and what became of its requests.
+    tallies: BTreeMap<String, (String, Arc<Tally>)>,
     /// The middlewares where they are, by route and by their own id.
     links: HashMap<(String, String), Arc<Link>>,
     /// Which countries may reach this gateway at all, by which database.
@@ -215,6 +226,22 @@ impl Plan {
     /// The services.
     pub fn pools(&self) -> impl Iterator<Item = &Arc<Pool>> {
         self.pools.values()
+    }
+
+    /// The routes, each with the service it leads to and what became of its
+    /// requests.
+    pub fn tallies(&self) -> impl Iterator<Item = (&str, &str, &Tally)> {
+        self.tallies.iter().map(|(route, (service, tally))| (route.as_str(), service.as_str(), &**tally))
+    }
+
+    /// The entrypoints.
+    pub fn entries(&self) -> impl Iterator<Item = &Served> {
+        self.entries.values()
+    }
+
+    /// The middlewares where they are, by route and by their own id.
+    pub fn links(&self) -> impl Iterator<Item = (&(String, String), &Arc<Link>)> {
+        self.links.iter()
     }
 
     /// The database at `path`. One that has not changed is not read again.
@@ -300,6 +327,8 @@ impl Plan {
         plan.decoy(config);
         plan.reach(control, files, before);
         let (routes, middlewares) = (objects.all::<v1::Route>(), objects.all::<v1::Middleware>());
+        let tally = |id: &String| before.tallies.get(id).map(|(_, tally)| tally.clone()).unwrap_or_default();
+        plan.tallies = routes.iter().map(|(id, route)| (id.clone(), (route.service_id.clone(), tally(id)))).collect();
         let read: Vec<_> = routing::in_order(routes.values().map(AsRef::as_ref))
             .into_iter()
             .map(|route| (route, Rule::parse(&route.rule)))
@@ -334,12 +363,12 @@ impl Plan {
         let (options, tls) = (objects.all::<v1::TLSOption>(), config.tls.clone().unwrap_or_default());
         plan.wanted = on_demand::wanted(ways.iter().map(|(route, way)| (*route, way.rule.host())), &tls);
         plan.secured = Secured::read(&ways, &options, (&tls, &plan.wanted), files, &mut plan.troubles);
-        plan.enter(&ways, &objects.all::<v1::EntryPoint>());
+        plan.enter(&ways, &objects.all::<v1::EntryPoint>(), before);
         plan.engines = ground.engines.into_inner();
         plan
     }
 
-    fn enter(&mut self, ways: &[(&v1::Route, Arc<Way>)], entrypoints: &BTreeMap<String, Arc<v1::EntryPoint>>) {
+    fn enter(&mut self, ways: &[(&v1::Route, Arc<Way>)], entrypoints: &BTreeMap<String, Arc<v1::EntryPoint>>, before: &Self) {
         for (id, entrypoint) in entrypoints {
             let stream = |routes: &[(&v1::Route, Arc<Way>)], id: &str, entrypoint: &v1::EntryPoint| {
                 let kind = if entrypoint.r#type == Type::Udp { "udp" } else { "tcp" };
@@ -355,7 +384,9 @@ impl Plan {
             };
             let ways = ways.iter().filter(|(route, _)| is_here(route)).map(|(_, way)| way.clone()).collect();
             let answering = wait(entrypoint.write_timeout_ms).map_or(USUAL, Duration::from_millis);
-            self.entries.insert(id.clone(), Served { ways, stream, answering });
+            let name = if entrypoint.name.is_empty() { id.clone() } else { entrypoint.name.clone() };
+            let (all, astray) = before.entry(id).map(|known| (known.all.clone(), known.astray.clone())).unwrap_or_default();
+            self.entries.insert(id.clone(), Served { name, all, astray, ways, stream, answering });
         }
     }
 
@@ -424,7 +455,8 @@ impl Plan {
             self.troubles.push(format!("route {:?} turns everybody away: {why}", route.id));
         }
         let (id, pool) = (route.id.clone(), self.pools.get(&route.service_id).cloned());
-        Way { id, rule, is_tls_only: route.tls.is_some(), pool, chain, broken }
+        let tally = self.tallies.get(&id).map(|(_, tally)| tally.clone()).unwrap_or_default();
+        Way { id, rule, is_tls_only: route.tls.is_some(), pool, chain, broken, tally }
     }
 }
 

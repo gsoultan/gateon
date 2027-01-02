@@ -37,7 +37,7 @@ impl Severity {
 }
 
 /// What was done about it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Outcome {
     /// It was written down.
     #[default]
@@ -85,6 +85,8 @@ pub struct Finding {
     pub is_of_backend: bool,
     /// What the rules would have to leave alone for this to pass.
     pub place: Option<Place>,
+    /// The country it came from, where that is what was found.
+    pub country: Option<[u8; 2]>,
 }
 
 /// Where rules matched, as narrow as can be.

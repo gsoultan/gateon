@@ -50,6 +50,15 @@ impl Breaker {
         Self { settings, state: Mutex::new(State::Closed(Instant::now())), turn, seen, failed }
     }
 
+    /// How it is, in the word the dashboard has for it.
+    pub fn state(&self) -> &'static str {
+        match &*self.state.lock().unwrap_or_else(PoisonError::into_inner) {
+            State::Closed(_) => "closed",
+            State::Open(_) => "open",
+            State::Trying => "half-open",
+        }
+    }
+
     /// Lets a request on.
     ///
     /// # Errors

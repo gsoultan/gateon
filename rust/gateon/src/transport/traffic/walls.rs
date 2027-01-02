@@ -13,6 +13,7 @@ use super::chain::Passage;
 use super::notes::{points, refused};
 use super::reply::Said;
 use super::screen::Eye;
+use crate::domain::cause::Cause;
 use crate::domain::policy::Change;
 use crate::domain::suspicion::{MEASURED, SAMPLE, broken, hidden, is_forged, is_no_browser, is_noise};
 use crate::domain::threat::{Finding, Outcome, Place, Severity};
@@ -33,7 +34,7 @@ pub fn refusal(status: u16) -> Said {
 }
 
 fn busy() -> Said {
-    Said::text(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable\n").with("Retry-After", "2")
+    Said::text(StatusCode::SERVICE_UNAVAILABLE, "Service Unavailable\n").with("Retry-After", "2").because(Cause::Busy)
 }
 
 fn protocol(version: Version) -> &'static str {

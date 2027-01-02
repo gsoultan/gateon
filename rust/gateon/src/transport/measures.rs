@@ -13,8 +13,10 @@ use kinetio_http::json::{ToJson, to_string, to_vec};
 use super::accounts::id;
 use super::api::{Access, Api, At, nothing, number, text};
 use super::findings::Sighted;
+use super::flow::{self, Flow, Funnel, Middlewares, Routed};
 use super::watch;
 use crate::domain::audit;
+use crate::domain::cause::Cause;
 use crate::domain::fail::invalid;
 use crate::domain::role::{Action, Resource};
 use crate::usecase::{Aim, Control, Expiry, Measures, VERSION};
@@ -66,7 +68,7 @@ impl From<Aim> for Target {
 }
 
 /// Members in the order of their names.
-struct Keyed<T>(BTreeMap<String, T>);
+pub struct Keyed<T>(pub BTreeMap<String, T>);
 
 impl<T: ToJson> ToJson for Keyed<T> {
     fn write_json(&self, out: &mut Vec<u8>) {
@@ -83,8 +85,8 @@ impl<T: ToJson> ToJson for Keyed<T> {
     }
 }
 
-fn keyed(counts: &[&str]) -> Keyed<u64> {
-    Keyed(counts.iter().map(|name| ((*name).to_owned(), 0)).collect())
+fn keyed<const N: usize>(counts: [(&str, u64); N]) -> Keyed<u64> {
+    Keyed(counts.map(|(name, count)| (name.to_owned(), count)).into())
 }
 
 #[derive(ToJson)]
@@ -95,7 +97,7 @@ struct Limits {
 }
 
 /// The numbers at the top of the dashboard.
-#[derive(Default, ToJson)]
+#[derive(ToJson)]
 struct Totals {
     total_requests: u64,
     requests_per_second: f64,
@@ -116,21 +118,27 @@ fn counted(aims: &BTreeMap<String, Vec<Aim>>) -> (usize, usize) {
     (all().count(), all().filter(|aim| aim.is_alive).count())
 }
 
-impl From<&Measures> for Totals {
-    fn from(of: &Measures) -> Self {
+impl Totals {
+    fn of(of: &Measures, pace: impl FnOnce(u64) -> f64) -> Self {
         let (total_targets, healthy_targets) = counted(&of.aims);
+        let (flow, (open, half_open_circuits)) = (Flow::from(&*of.plan), flow::breakers(&of.plan));
         Self {
-            open_circuits: total_targets - healthy_targets,
+            total_requests: flow.requests,
+            requests_per_second: pace(flow.requests),
+            total_bandwidth_bytes: flow.taken + flow.sent,
+            total_errors: flow.errors,
+            active_connections: flow::connections(&of.plan),
+            half_open_circuits,
+            open_circuits: total_targets - healthy_targets + open,
             healthy_targets,
             total_targets,
             cpu_usage: of.usage.cpu_percent,
             memory_usage: of.usage.memory_percent,
-            ..Self::default()
         }
     }
 }
 
-#[derive(Default, ToJson)]
+#[derive(ToJson)]
 struct Golden {
     #[json(rename = "requestsTotal")]
     requests: u64,
@@ -168,41 +176,13 @@ struct Golden {
     targets: usize,
 }
 
-#[derive(Default, ToJson)]
-struct Middlewares {
-    #[json(rename = "cacheHits")]
-    hits: u64,
-    #[json(rename = "cacheMisses")]
-    misses: u64,
-    #[json(rename = "cacheHitRate")]
-    hit_rate: f64,
-    #[json(rename = "compressBytesIn")]
-    bytes_in: u64,
-    #[json(rename = "compressBytesOut")]
-    bytes_out: u64,
-    #[json(rename = "compressionRatio")]
-    ratio: f64,
-    #[json(rename = "turnstilePass")]
-    passed: u64,
-    #[json(rename = "turnstileFail")]
-    failed: u64,
-    #[json(rename = "hmacFailures")]
-    unsigned: u64,
-    #[json(rename = "retriesSuccess")]
-    retried: u64,
-    #[json(rename = "retriesFailure")]
-    gave_up: u64,
-    #[json(rename = "configReloads")]
-    reloads: u64,
-    #[json(rename = "cacheInvalidations")]
-    invalidations: u64,
-}
-
 /// A name and how often it was there.
 #[derive(ToJson)]
-struct Labeled {
-    label: String,
-    value: i64,
+pub struct Labeled {
+    /// The name.
+    pub label: String,
+    /// How often.
+    pub value: i64,
 }
 
 /// How many findings there were in an hour.
@@ -355,13 +335,44 @@ impl From<&Measures> for Machine {
     }
 }
 
-/// Everything the dashboard draws. Lists the data plane fills are left out
-/// while they are empty, as they always were.
+impl From<&Measures> for Golden {
+    fn from(of: &Measures) -> Self {
+        let (targets, healthy) = counted(&of.aims);
+        let (flow, (open, half_open)) = (Flow::from(&*of.plan), flow::breakers(&of.plan));
+        Self {
+            requests: flow.requests,
+            errors: flow.errors,
+            error_rate: flow.error_rate(),
+            average: flow.took.average(),
+            p50: flow.took.share(0.5),
+            p95: flow.took.share(0.95),
+            p99: flow.took.share(0.99),
+            in_flight: flow.running,
+            bytes_in: flow.taken,
+            bytes_out: flow.sent,
+            connections: flow::connections(&of.plan),
+            requests_today: 0,
+            bytes_today: 0,
+            open: targets - healthy + open,
+            half_open,
+            healthy,
+            targets,
+        }
+    }
+}
+
+/// Everything the dashboard draws.
 #[derive(ToJson)]
 struct Snapshot {
     #[json(rename = "goldenSignals")]
     golden: Golden,
+    #[json(rename = "routeMetrics")]
+    routes: Vec<Routed>,
     middleware: Middlewares,
+    #[json(rename = "protocolMetrics")]
+    protocols: Vec<Labeled>,
+    #[json(rename = "mitigationFunnel")]
+    funnel: Funnel,
     #[json(rename = "tlsCertificates")]
     certificates: Vec<Ending>,
     targets: Vec<Aimed>,
@@ -377,15 +388,17 @@ struct Snapshot {
 
 fn snapshot(control: &Control) -> Snapshot {
     let of = control.measures();
-    let (targets, healthy) = counted(&of.aims);
     let aimed = |(route, aims): (&String, &Vec<Aim>)| {
         let one =
             |aim: &Aim| Aimed { route: route.clone(), target: aim.url.clone(), healthy: aim.is_alive, connections: aim.open };
         aims.iter().map(one).collect::<Vec<_>>()
     };
     Snapshot {
-        golden: Golden { open: targets - healthy, healthy, targets, ..Golden::default() },
-        middleware: Middlewares::default(),
+        golden: Golden::from(&of),
+        routes: flow::routed(&of.plan),
+        middleware: Middlewares::from(&of),
+        protocols: flow::protocols(&of.plan),
+        funnel: Funnel::from(&*of.plan),
         certificates: of.expiries.iter().map(ending).collect(),
         targets: of.aims.iter().flat_map(aimed).collect(),
         suspicious: 0,
@@ -416,12 +429,14 @@ pub fn bind(api: &mut Api) {
 fn numbers(api: &mut Api) {
     api.op("GetTotals", READ)
         .rest("GET /v1/diag/agg-stats", nothing)
-        .run_json(async |at: At, (): ()| Ok(to_vec(&Totals::from(&at.run(|c| Ok(c.measures())).await?))));
-    api.op("GetLimitStats", READ).rest("GET /v1/diag/limit-stats", nothing).run_json(async |_: At, (): ()| {
+        .run_json(async |at: At, (): ()| at.run(|c| Ok(to_vec(&Totals::of(&c.measures(), |n| c.pace(n))))).await);
+    api.op("GetLimitStats", READ).rest("GET /v1/diag/limit-stats", nothing).run_json(async |at: At, (): ()| {
+        let plan = at.control.plan();
+        let of = |cause| flow::refused_for(&plan, cause);
         Ok(to_vec(&Limits {
-            rate_limit_rejected: keyed(&["local", "redis"]),
-            inflight_rejected: keyed(&["max_connections", "max_connections_per_ip"]),
-            buffering_rejected: keyed(&["max_request_body_bytes"]),
+            rate_limit_rejected: keyed([("local", of(Cause::Rate)), ("redis", 0)]),
+            inflight_rejected: keyed([("max_connections", of(Cause::Crowd)), ("max_connections_per_ip", of(Cause::Client))]),
+            buffering_rejected: keyed([("max_request_body_bytes", of(Cause::Large))]),
         }))
     });
     let none = async |_: At, (): ()| Ok(b"[]".to_vec());
