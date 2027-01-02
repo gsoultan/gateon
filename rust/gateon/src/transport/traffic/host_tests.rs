@@ -115,7 +115,9 @@ fn a_host_of_a_whole_domain_has_the_terms_of_that_domain() -> Result<()> {
         let mut all = host("all", "Host(`*.example.com`)", true);
         all.tls.get_or_insert_default().option_id = "known".into();
         control.save_object(all, true)?;
-        assert!(presented(&control, "x.example.com")?.is_none(), "until it can be held to them it is not served");
+        assert_eq!(presented(&control, "x.example.com")?, held);
+        control.delete_object::<v1::TLSOption>("known")?;
+        assert!(presented(&control, "x.example.com")?.is_none(), "nobody knows what would have been asked");
         Ok(())
     })
 }

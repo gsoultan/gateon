@@ -67,14 +67,14 @@ impl Notes {
     }
 
     /// Writes all of it down: about a request of `client` for this route.
-    pub(super) fn write(&self, traffic: &Traffic, req: &Request<'_>, is_tls: bool, (client, route): (IpAddr, &str)) {
+    pub(super) fn write(&self, traffic: &Traffic, req: &Request<'_>, (client, route): (IpAddr, &str)) {
         for (what, why) in &self.told {
             traffic.control.log_of_request(Level::Warn, what, &[("path", &req.path()), ("why", why)]);
         }
         let about = About { route, method: req.method().as_str(), target: req.target(), client };
         self.noted.iter().for_each(|entry| entry.write(&about));
         for finding in &self.found {
-            traffic.witness(finding.clone(), req, is_tls, (client, route));
+            traffic.witness(finding.clone(), req, (client, route));
         }
     }
 }
@@ -133,10 +133,10 @@ fn headers(req: &Request<'_>) -> String {
 
 impl Traffic {
     /// Keeps a finding for the dashboard.
-    pub(super) fn witness(&self, finding: Finding, req: &Request<'_>, is_tls: bool, (ip, route): (IpAddr, &str)) {
+    pub(super) fn witness(&self, finding: Finding, req: &Request<'_>, (ip, route): (IpAddr, &str)) {
         let client = (!finding.is_of_backend).then_some(ip);
         self.control.witness(finding, (client, route), |mut finding| {
-            let print = client.and_then(|_| draft::print(req, &self.control, is_tls)).unwrap_or_default();
+            let print = client.map(|_| draft::print(req, &self.control)).unwrap_or_default();
             if client.is_none() {
                 finding.details.push_str(&format!(" It was in the answer to {ip}."));
             }
@@ -162,7 +162,7 @@ impl Traffic {
 
     /// Looks at a request that is over once more: whether it got through
     /// after others like it did not, and whether the worker is to be asked.
-    pub(super) fn look_back(&self, passage: &Passage<'_>, route: &str, is_tls: bool) {
+    pub(super) fn look_back(&self, passage: &Passage<'_>, route: &str) {
         let (req, draft) = (passage.req, &passage.draft);
         let (client, went) = (draft.client, (route, draft.method(), &*draft.path.routed));
         if let Some(tried) = passage.tried {
@@ -172,14 +172,14 @@ impl Traffic {
             return;
         }
         if let Some(tries) = self.control.got_through(client, went) {
-            self.witness(found_a_way(tries), req, is_tls, (client, route));
+            self.witness(found_a_way(tries), req, (client, route));
         }
         if let Some(noticed) = &passage.noticed {
             let (path, query) = ((req.path(), went.2), req.query().unwrap_or_default());
             let taken = Taken { route, method: went.1, path, query };
             let headers = req.headers().iter().map(|header| (header.name, header.value));
             self.control.consult(noticed, &taken, headers, || Sighting {
-                print: draft::print(req, &self.control, is_tls).unwrap_or_default(),
+                print: draft::print(req, &self.control),
                 ..self.sighting(req, (client, route))
             });
         }

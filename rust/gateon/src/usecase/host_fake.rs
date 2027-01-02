@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use beerus::{Error, Result};
+use kinetio_http::tls::Hello;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -109,7 +110,14 @@ pub(crate) fn presented(control: &Arc<Control>, host: &str) -> Result<Option<Vec
     let config = builder.dangerous().with_custom_certificate_verifier(looker.clone()).with_no_client_auth();
     let name = ServerName::try_from(host.to_owned()).map_err(Error::internal)?;
     let mut client = ClientConnection::new(Arc::new(config), name).map_err(Error::internal)?;
-    let mut server = ServerConnection::new(Arc::new(control.server_tls()?)).map_err(Error::internal)?;
+    let mut wire = Vec::new();
+    client.write_tls(&mut wire)?;
+    // The framing of the one record that the greeting is in.
+    let greeting = Hello::parse(wire.get(5..).unwrap_or_default(), false).ok().flatten();
+    let choice = greeting.and_then(|hello| control.server_tls().map(|tls| tls.choose(&hello)).transpose());
+    let Some(choice) = choice.transpose()? else { return Ok(None) };
+    let mut server = ServerConnection::new(choice.for_quic(&[b"h2"])).map_err(Error::internal)?;
+    server.read_tls(&mut wire.as_slice())?;
     for _ in 0..4 {
         let mut wire = Vec::new();
         client.write_tls(&mut wire)?;

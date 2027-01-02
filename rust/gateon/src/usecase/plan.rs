@@ -23,7 +23,7 @@ use super::feeds::is_believed;
 use super::files::Files;
 use super::health::Check;
 use super::link::{Around, Atlas, Engine, Ground, Link};
-use super::secure::Secured;
+use super::secure::{Given, Secured};
 use super::store::{Server, server};
 use crate::config::Management;
 use crate::data::{WafException, WafRule};
@@ -150,6 +150,8 @@ pub struct Way {
     pub rule: Rule,
     /// Whether it is served over TLS only.
     pub is_tls_only: bool,
+    /// The set of TLS options it is served with, if not with the usual ones.
+    pub option: Option<String>,
     /// Where it leads; none when there is no such service.
     pub pool: Option<Arc<Pool>>,
     /// What is done to its requests on the way, in this order.
@@ -405,7 +407,8 @@ impl Plan {
         }
         let (options, tls) = (objects.all::<v1::TLSOption>(), config.tls.clone().unwrap_or_default());
         plan.wanted = on_demand::wanted(ways.iter().map(|(route, way)| (*route, way.rule.host())), &tls);
-        plan.secured = Secured::read(&ways, &options, (&tls, &plan.wanted), files, &mut plan.troubles);
+        let given = Given { options: &options, settings: &tls, wanted: &plan.wanted, files, before: &before.secured };
+        plan.secured = Secured::read(&ways, &given, &mut plan.troubles);
         plan.miss();
         plan.enter(&ways, &objects.all::<v1::EntryPoint>(), before);
         plan.engines = ground.engines.into_inner();
@@ -514,7 +517,8 @@ impl Plan {
         }
         let (id, pool) = (route.id.clone(), self.pools.get(&route.service_id).cloned());
         let tally = self.tallies.get(&id).map(|(_, tally)| tally.clone()).unwrap_or_default();
-        Way { id, rule, is_tls_only: route.tls.is_some(), pool, chain, broken, tally }
+        let option = route.tls.as_ref().map(|tls| tls.option_id.clone()).filter(|id| !id.is_empty());
+        Way { id, rule, is_tls_only: route.tls.is_some(), option, pool, chain, broken, tally }
     }
 }
 

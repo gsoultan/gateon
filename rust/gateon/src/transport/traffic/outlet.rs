@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use aws_lc_rs::hmac;
 use kinetio::time::sleep;
 use kinetio::yield_now;
 use kinetio_http::stream::ResponseWriter;
@@ -16,6 +17,7 @@ use super::filter::Filter;
 use super::keep::Keeper;
 use super::reply::{Id, REQUEST_ID, Said};
 use super::tab::Tab;
+use crate::domain::bound;
 use crate::domain::policy::{Change, Changes, Compress, Ruling, Transform};
 use crate::domain::socket::close;
 use crate::usecase::{Gone, Sink, Ticket, add};
@@ -45,6 +47,16 @@ pub enum After<'a> {
     Named(&'a str, &'a str),
     /// Sets a cookie, beside the backend's.
     Cookie(String),
+    /// Binds the session of this cookie, if it sets one, to the certificate
+    /// that the client showed.
+    Bound {
+        /// What the cookie is called.
+        cookie: &'a str,
+        /// What the proof is made with.
+        key: &'a hmac::Key,
+        /// The certificate.
+        shown: &'a [u8],
+    },
     /// Puts something in a page that nobody sees.
     Lure(String),
     /// Has pages for errors.
@@ -90,6 +102,15 @@ impl Head {
     pub fn kind(&self) -> String {
         let kind = self.headers.get("content-type").unwrap_or_default();
         kind.split(';').next().unwrap_or_default().trim().to_ascii_lowercase()
+    }
+
+    /// Binds the session it begins, if it does, to a certificate.
+    fn bind(&mut self, (cookie, key): (&str, &hmac::Key), shown: &[u8]) {
+        let set = self.headers.iter().filter(|(name, _)| name.eq_ignore_ascii_case("set-cookie"));
+        let beside: Vec<_> = set.filter_map(|(_, line)| bound::beside(line, key, cookie, shown)).collect();
+        for cookie in beside {
+            let _ = self.headers.insert("Set-Cookie", cookie);
+        }
     }
 
     fn change(&mut self, changes: &Changes) {
@@ -254,6 +275,7 @@ impl<'a> Outlet<'a> {
                 let _ = head.headers.insert(name.to_owned(), value.to_owned());
             }
             After::Cookie(cookie) => drop(head.headers.insert("Set-Cookie", cookie)),
+            After::Bound { cookie, key, shown } => head.bind((cookie, key), shown),
             After::Lure(lure) => {
                 let is_plain = head.headers.get("content-encoding").is_none();
                 if head.status == StatusCode::OK && is_plain && head.kind() == "text/html" {

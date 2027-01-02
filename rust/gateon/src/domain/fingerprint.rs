@@ -3,10 +3,89 @@
 
 //! What a client can be told by, whatever it says it is.
 
+use aws_lc_rs::digest::{SHA256, digest};
+use data_encoding::HEXLOWER;
+
 /// The beginning of the SHA-256 of the names of the headers that are there,
 /// each with a comma after it: of none, of `Accept-Language`, of
 /// `User-Agent`, and of both.
 const NAMES: [&[u8; 12]; 4] = [b"e3b0c44298fc", b"875249ece077", b"494aa2c544e1", b"7e33b58890ac"];
+
+/// The extensions that say where a client wants to go and what it will speak
+/// there. They are not the same for every host, and are only counted.
+const SERVER_NAME: u16 = 0;
+const PROTOCOLS: u16 = 16;
+
+/// What a client says first in a handshake.
+#[derive(Clone, Debug)]
+pub struct Greeting<'a> {
+    /// Whether it came over QUIC.
+    pub is_quic: bool,
+    /// The newest version it speaks.
+    pub version: u16,
+    /// The cipher suites.
+    pub suites: Vec<u16>,
+    /// The extensions.
+    pub extensions: Vec<u16>,
+    /// The protocol it would like most.
+    pub protocol: Option<&'a [u8]>,
+    /// The schemes of signatures, in its order.
+    pub schemes: Vec<u16>,
+}
+
+/// Whether a number means nothing. A browser draws some of these for every
+/// connection (RFC 8701), and would be another client every time.
+pub fn is_grease(number: u16) -> bool {
+    let [high, low] = number.to_be_bytes();
+    high == low && low & 0x0f == 0x0a
+}
+
+/// The beginning of the SHA-256 of numbers, and of others after those.
+fn hashed(numbers: &[u16], others: &[u16]) -> String {
+    if numbers.is_empty() && others.is_empty() {
+        return "0".repeat(12);
+    }
+    let list = |numbers: &[u16]| numbers.iter().map(|n| format!("{n:04x}")).collect::<Vec<_>>().join(",");
+    let tail = if others.is_empty() { String::new() } else { format!("_{}", list(others)) };
+    let hash = digest(&SHA256, format!("{}{tail}", list(numbers)).as_bytes());
+    HEXLOWER.encode(hash.as_ref().get(..6).unwrap_or_default())
+}
+
+/// The first and the last letter of a protocol. One that has others there,
+/// which could be anything, is told by its bytes.
+fn ends(protocol: &[u8]) -> [char; 2] {
+    let (Some(first), Some(last)) = (protocol.first(), protocol.last()) else { return ['0'; 2] };
+    if first.is_ascii_alphanumeric() && last.is_ascii_alphanumeric() {
+        return [char::from(*first), if protocol.len() == 1 { '0' } else { char::from(*last) }];
+    }
+    let digit = |half: u8| char::from_digit(half.into(), 16).unwrap_or('0');
+    [digit(first >> 4), digit(last & 0x0f)]
+}
+
+/// The JA4 of a client, as its authors define it, so that it is the one
+/// others know it by.
+pub fn ja4(mut greeting: Greeting<'_>) -> String {
+    [&mut greeting.suites, &mut greeting.extensions, &mut greeting.schemes]
+        .into_iter()
+        .for_each(|all| all.retain(|n| !is_grease(*n)));
+    let Greeting { is_quic, version, mut suites, mut extensions, protocol, schemes } = greeting;
+    let version = match version {
+        0x0304 => "13",
+        0x0303 => "12",
+        0x0302 => "11",
+        0x0301 => "10",
+        0x0300 => "s3",
+        _ => "00",
+    };
+    let way = if is_quic { 'q' } else { 't' };
+    let to = if extensions.contains(&SERVER_NAME) { 'd' } else { 'i' };
+    let (many, more) = (suites.len().min(99), extensions.len().min(99));
+    let [first, last] = ends(protocol.unwrap_or_default());
+    suites.sort_unstable();
+    extensions.retain(|n| ![SERVER_NAME, PROTOCOLS].contains(n));
+    extensions.sort_unstable();
+    format!("{way}{version}{to}{many:02}{more:02}{first}{last}_{}_{}", hashed(&suites, &[]), hashed(&extensions, &schemes))
+}
 
 /// How long a JA4 is.
 const JA4: usize = 36;
@@ -81,9 +160,74 @@ pub fn apart(joined: &str) -> (&str, &str) {
 
 #[cfg(test)]
 mod tests {
-    use aws_lc_rs::digest::{SHA256, digest};
-
     use super::*;
+
+    /// The client in the definition of JA4, which draws this number.
+    fn browser(drawn: u16) -> Greeting<'static> {
+        Greeting {
+            is_quic: false,
+            version: 0x0304,
+            suites: vec![
+                drawn, 0x1301, 0x1302, 0x1303, 0xc02b, 0xc02f, 0xc02c, 0xc030, 0xcca9, 0xcca8, 0xc013, 0xc014, 0x009c, 0x009d,
+                0x002f, 0x0035,
+            ],
+            extensions: vec![
+                drawn,
+                0x0000,
+                0x0017,
+                0xff01,
+                0x000a,
+                0x000b,
+                0x0023,
+                0x0010,
+                0x0005,
+                0x000d,
+                0x0012,
+                0x0033,
+                0x002d,
+                0x002b,
+                0x001b,
+                0x0015,
+                0x4469,
+                drawn ^ 0x1010,
+            ],
+            protocol: Some(b"h2"),
+            schemes: vec![drawn, 0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601],
+        }
+    }
+
+    #[test]
+    fn a_client_is_known_by_what_everybody_knows_it_by() {
+        for drawn in [0x0a0a, 0x1a1a, 0xfafa] {
+            assert_eq!(ja4(browser(drawn)), "t13d1516h2_8daaf6152771_e5627efa2ab1", "{drawn:x}");
+        }
+        assert!(is_ja4(&ja4(browser(0x2a2a))) && !is_grease(0x0a1a) && !is_grease(0x1313));
+        let quic = ja4(Greeting { is_quic: true, protocol: Some(b"h3"), ..browser(0x0a0a) });
+        assert_eq!(quic, "q13d1516h3_8daaf6152771_e5627efa2ab1");
+    }
+
+    #[test]
+    fn what_a_client_leaves_out_has_its_own_place() {
+        let bare = Greeting {
+            is_quic: false,
+            version: 0x0303,
+            suites: Vec::new(),
+            extensions: Vec::new(),
+            protocol: None,
+            schemes: Vec::new(),
+        };
+        assert_eq!(ja4(bare.clone()), "t12i000000_000000000000_000000000000");
+        let (listed, known) =
+            (Greeting { suites: vec![0xc02f, 0x1301], extensions: vec![0x2b, 0x0a], ..bare.clone() }, |of: &str| {
+                HEXLOWER.encode(digest(&SHA256, of.as_bytes()).as_ref().get(..6).unwrap_or_default())
+            });
+        assert_eq!(ja4(listed), format!("t12i020200_{}_{}", known("1301,c02f"), known("000a,002b")));
+        // A client could write anything there, and it is cut by place.
+        for (protocol, shown) in [(&b"_"[..], "5f"), (b"\xff\xfe", "fe"), (b"x", "x0"), (b"http/1.1", "h1"), (b"", "00")] {
+            let all = ja4(Greeting { protocol: Some(protocol), suites: vec![1; 120], ..bare.clone() });
+            assert!(is_ja4(&all) && all.starts_with(&format!("t12i9900{shown}_")), "{all}");
+        }
+    }
 
     #[test]
     fn a_request_is_told_as_it_always_was() {

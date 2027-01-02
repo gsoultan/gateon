@@ -21,6 +21,7 @@ use crate::domain::cause::Cause;
 use crate::domain::claims::Claims;
 use crate::domain::policy::{Change, Coding, Compress, Cors, Counted, Headers, Proto, Reroute, Transform, Work, for_anybody};
 use crate::domain::rule::Asked;
+use crate::domain::shown_certificate::told;
 use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::usecase::{Busy, Cache, Held, Incoming, Lesson, Link, Memory, Noticed, Rate, Share, Trouble, Wall, Who};
 
@@ -206,7 +207,7 @@ impl<'a> Passage<'a> {
             (Work::Forward(how), Memory::Asked(asked)) => self.forwarded(how, asked).await?,
             (Work::Login(_), Memory::Login(login)) => self.signed_in(login).await?,
             (Work::Signature(how), Memory::Key(key)) => self.signed(how, key).await?,
-            (Work::Binding(how), _) => self.bound(how)?,
+            (Work::Binding(how), Memory::Key(key)) => self.bound(&how.cookie, key)?,
             (Work::Countries(countries), Memory::Atlas(atlas)) => {
                 if !admits(&countries.list, atlas.as_deref(), self.draft.client) {
                     self.told.find(abroad(atlas.as_deref(), self.draft.client));
@@ -215,9 +216,11 @@ impl<'a> Passage<'a> {
                 return Ok(());
             }
             (Work::Rules(rules), Memory::Steps(steps)) => self.ruled(rules, *steps)?,
-            // No client shows a certificate here, and none may say it did.
-            (Work::Certificate(_), _) => {
-                self.draft.set_named("X-Forwarded-Client-Cert", Change::Remove);
+            (Work::Certificate(wanted), _) => {
+                // Whatever the client says it showed.
+                let shown = self.certificate().zip(draft::met(self.req));
+                let told = shown.and_then(|(shown, met)| told(shown, met.is_checked, wanted));
+                self.draft.set_named("X-Forwarded-Client-Cert", told.map_or(Change::Remove, Change::Set));
                 return Ok(());
             }
             _ => return self.watched(link).await,

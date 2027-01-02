@@ -212,9 +212,8 @@ impl<'a> Passage<'a> {
         self.decided(wall, &seen, &decision)?;
         if !how.is_narrow() {
             self.draft.set("X-Gateon-Reputation", Change::Set(format!("{reputation:.0}")));
-            if let Some(print) = draft::print(self.req, control, self.draft.is_tls) {
-                self.draft.set("X-Gateon-Fingerprint", Change::Set(apart(&print).1.to_owned()));
-            }
+            let print = draft::print(self.req, control);
+            self.draft.set("X-Gateon-Fingerprint", Change::Set(apart(&print).1.to_owned()));
         }
         if how.socket.is_some() && self.draft.is_upgrade {
             // What is packed could not be read.

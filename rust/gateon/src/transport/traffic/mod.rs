@@ -93,6 +93,8 @@ mod tab;
 mod tab_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tls_tests;
 mod traced;
 #[cfg(test)]
 mod traced_tests;
@@ -296,6 +298,10 @@ const NOT_AVAILABLE: &str = "this route is not available\n";
 /// What is answered when the backend has enough to do.
 const BUSY: &str = "service busy, retry shortly\n";
 
+/// What is answered to who shook hands for another host, which may ask for
+/// less.
+const MISDIRECTED: &str = "Misdirected Request\n";
+
 /// What is answered to who comes without TLS and has to.
 const HTTPS_ONLY: &str = "HTTPS required";
 
@@ -303,10 +309,16 @@ const HTTPS_ONLY: &str = "HTTPS required";
 ///
 /// # Errors
 /// What is answered where there is none.
-fn open(way: Option<&Arc<Way>>, is_secure: bool) -> Result<&Way, Said> {
+fn open(way: Option<&Arc<Way>>, is_secure: bool, is_met: impl Fn(&str) -> bool) -> Result<&Way, Said> {
     let way = way.ok_or_else(|| Said::text(StatusCode::NOT_FOUND, "404 page not found\n").because(Cause::Unrouted))?;
     if way.is_tls_only && !is_secure {
         return Err(Said::text(StatusCode::FORBIDDEN, HTTPS_ONLY).because(Cause::Plain));
+    }
+    if way.option.as_deref().is_some_and(|option| !is_met(option)) {
+        // A browser comes again over a connection of its own.
+        return Err(
+            Said::text(StatusCode::from_u16(421).unwrap_or(StatusCode::BAD_REQUEST), MISDIRECTED).because(Cause::Misdirected)
+        );
     }
     if way.broken.is_some() {
         return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, NOT_AVAILABLE).because(Cause::Broken));
@@ -448,7 +460,7 @@ impl<S: Service> Entrance<S> {
     /// Why who sends it is turned away whatever it is, if they are.
     fn fence(&self, req: &Request<'_>) -> Option<Fence> {
         let client = caller::address(req, &self.traffic.control);
-        let print = || draft::print(req, &self.traffic.control, self.door.is_tls);
+        let print = || Some(draft::print(req, &self.traffic.control));
         self.traffic.fence(&self.traffic.plan(), client, print)
     }
 
@@ -465,7 +477,7 @@ impl<S: Service> Entrance<S> {
         }
         let client = || caller::address(req, &self.traffic.control);
         if let Some(why) = self.fence(req) {
-            self.traffic.witness(self.traffic.fenced(why, client()), req, self.door.is_tls, (client(), ""));
+            self.traffic.witness(self.traffic.fenced(why, client()), req, (client(), ""));
             let cause = if matches!(why, Fence::Abroad) { Cause::Abroad } else { Cause::Blocked };
             return Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n").because(cause));
         }
@@ -478,7 +490,7 @@ impl<S: Service> Entrance<S> {
         }
         if let Some(what) = plan.decoys.caught(&path.routed, |name| first(req, name)) {
             let (said, finding) = self.traffic.decoyed(req, client(), (&plan.decoys, &what));
-            self.traffic.witness(finding, req, self.door.is_tls, (client(), ""));
+            self.traffic.witness(finding, req, (client(), ""));
             return Err(said.because(Cause::Trap));
         }
         Ok(path)
@@ -489,7 +501,7 @@ impl<S: Service> Entrance<S> {
         let entry = plan.entry(&self.door.id);
         let counted = Counted::new(req, entry, &self.traffic.crowd);
         let (tab, id) = (&counted.tab, Id::of(req, || self.traffic.name()));
-        self.traffic.may_trace(&plan, tab, self.door.is_tls);
+        self.traffic.may_trace(&plan, tab);
         let diary = Diary::new(&self.traffic, (req, id), tab, entry);
         let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, tab, after);
         let path = match self.arrive(req, &plan) {
@@ -506,7 +518,9 @@ impl<S: Service> Entrance<S> {
             counted.take(&way.tally, self.traffic.crowd.place(req.header("host").unwrap_or_default(), &path.routed))
         });
         let is_secure = self.is_secure(req);
-        let way = match open(way, is_secure) {
+        // Where a proxy ended TLS, it was for that to ask for more.
+        let is_met = |option: &str| !self.door.is_tls || plan.secured.is_met(option, draft::met(req));
+        let way = match open(way, is_secure, is_met) {
             Ok(open) => open,
             Err(said) => {
                 counted.from(caller::address(req, &self.traffic.control));
@@ -514,7 +528,7 @@ impl<S: Service> Entrance<S> {
             }
         };
         let mut draft = Draft::new(req, path, &self.traffic.control);
-        (draft.is_secure, draft.is_tls, draft.id) = (is_secure, self.door.is_tls, id);
+        (draft.is_secure, draft.id) = (is_secure, id);
         counted.from(draft.client);
         let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, MOST_BODY));
         passage.bait(&plan);
@@ -622,7 +636,7 @@ impl<S: Service> Entrance<S> {
     /// Writes down what came of a request, where the route asks for that.
     fn note(&self, passage: &Passage<'_>, route: &str) {
         let status = passage.tab.status.get();
-        passage.told.write(&self.traffic, passage.req, self.door.is_tls, (passage.draft.client, route));
+        passage.told.write(&self.traffic, passage.req, (passage.draft.client, route));
         if let Some(bits) = passage.body.is_noise() {
             let about: [(&str, &dyn std::fmt::Display); 3] =
                 [("client", &passage.draft.client), ("path", &passage.req.path()), ("bits_per_byte", &bits)];
@@ -630,10 +644,10 @@ impl<S: Service> Entrance<S> {
             let why = format!("It says to send a text, and what it sent is as even as noise: {bits:.2} bits for a byte.");
             let odd = refused("high_entropy_payload", "advanced", Severity::Medium, why);
             let odd = Finding { outcome: Outcome::Detected, ..odd };
-            self.traffic.witness(odd, passage.req, self.door.is_tls, (passage.draft.client, route));
+            self.traffic.witness(odd, passage.req, (passage.draft.client, route));
         }
         self.learn(passage, route, status);
-        self.traffic.look_back(passage, route, self.door.is_tls);
+        self.traffic.look_back(passage, route);
     }
 
     /// Learns from a request that the backend itself answered, and did not

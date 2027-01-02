@@ -16,9 +16,9 @@ use crate::domain::certificate::{built_ins, judge, pair};
 use crate::scratch;
 
 /// Certificate and key, as PEM.
-struct Made(String, String);
+pub(crate) struct Made(pub(crate) String, pub(crate) String);
 
-fn made(name: &str, years: (i32, i32), by: Option<&Issuer<'_, KeyPair>>) -> Result<Made> {
+pub(crate) fn made(name: &str, years: (i32, i32), by: Option<&Issuer<'_, KeyPair>>) -> Result<Made> {
     let mut params = CertificateParams::new(vec![name.to_owned()]).map_err(Error::internal)?;
     params.distinguished_name.push(DnType::CommonName, name);
     (params.not_before, params.not_after) = (date_time_ymd(years.0, 1, 1), date_time_ymd(years.1, 1, 1));
@@ -30,7 +30,7 @@ fn made(name: &str, years: (i32, i32), by: Option<&Issuer<'_, KeyPair>>) -> Resu
     Ok(Made(certificate.map_err(Error::internal)?.pem(), key.serialize_pem()))
 }
 
-fn authority(name: &str) -> Result<(Issuer<'static, KeyPair>, String)> {
+pub(crate) fn authority(name: &str) -> Result<(Issuer<'static, KeyPair>, String)> {
     let mut params = CertificateParams::default();
     params.distinguished_name.push(DnType::CommonName, name);
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);

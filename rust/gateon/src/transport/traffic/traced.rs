@@ -35,8 +35,7 @@ pub struct Notebook {
 impl Traffic {
     /// Begins with a request that may be traced. Of those that go well it is
     /// one in so many; one that does not is traced whenever any is.
-    pub(super) fn may_trace(&self, plan: &Plan, tab: &Tab, is_tls: bool) {
-        tab.is_tls.set(is_tls);
+    pub(super) fn may_trace(&self, plan: &Plan, tab: &Tab) {
         let Some(rate) = plan.one_traced_in else { return };
         let book = &self.notebook;
         let count = book.untraced.get() + 1;
@@ -52,7 +51,7 @@ impl Traffic {
         if is_wanted {
             let client = caller::address(req, &self.control);
             let took = tab.micros();
-            let print = draft::print(req, &self.control, tab.is_tls.get());
+            let print = draft::print(req, &self.control);
             let header = |name: &str| super::first(req, name).unwrap_or_default();
             let traced = Traced {
                 at: audit::now() - i64::try_from(took).unwrap_or(0),
@@ -69,7 +68,7 @@ impl Traffic {
                 target: req.target(),
                 agent: header("user-agent"),
                 referer: header("referer"),
-                print: print.as_deref().unwrap_or_default(),
+                print: &print,
             };
             let mut notes = book.notes.borrow_mut();
             traced.note(&mut notes, req.headers().iter().map(|header| (header.name, header.value)), &answered);

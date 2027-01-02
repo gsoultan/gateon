@@ -93,7 +93,11 @@ impl Line {
         if out.is_empty() { Ok(()) } else { self.tcp.write_all(out).await.0.map_err(failed) }
     }
 
-    pub(super) async fn send(&mut self, data: Vec<u8>) -> Result<()> {
+    /// Sends this.
+    ///
+    /// # Errors
+    /// When the connection is over.
+    pub async fn send(&mut self, data: Vec<u8>) -> Result<()> {
         let Some(tls) = &mut self.tls else { return self.tcp.write_all(data).await.0.map_err(failed) };
         if !tls.write(&data) {
             return Err(failed("the TLS connection is closed"));
@@ -102,7 +106,10 @@ impl Line {
     }
 
     /// Adds what comes next to `to`. False once nothing more will.
-    pub(super) async fn receive(&mut self, to: &mut Vec<u8>) -> Result<bool> {
+    ///
+    /// # Errors
+    /// When the connection breaks, or what comes is no TLS.
+    pub async fn receive(&mut self, to: &mut Vec<u8>) -> Result<bool> {
         // What came with the goodbye was added the last time.
         if self.tls.as_ref().is_some_and(Connection::peer_closed) {
             return Ok(false);

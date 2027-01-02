@@ -12,12 +12,14 @@ use kinetio_http::StatusCode;
 
 use super::chain::{Passage, no_body};
 use super::notes::refused;
+use super::outlet::After;
 use super::reply::Said;
 use crate::domain::claims::Claims;
 use crate::domain::expression::Sight;
 use crate::domain::geofence::{Countries, NOWHERE};
-use crate::domain::policy::{Auth, Binding, Change, Rule, Shows, Signature};
+use crate::domain::policy::{Auth, Change, Rule, Shows, Signature};
 use crate::domain::threat::{Finding, Severity};
+use crate::domain::{bound, secret};
 use crate::transport::caller::SESSIONS;
 use crate::usecase::{Atlas, Body, Caller, Trouble, Who};
 
@@ -216,13 +218,37 @@ impl<'a> Passage<'a> {
         Ok(())
     }
 
-    /// Passes `tls_binding`. A session that belongs to a certificate is no
-    /// good without one.
-    pub(super) fn bound(&self, how: &Binding) -> Result<(), Said> {
-        match cookies(super::first(self.req, "cookie"), &how.cookie).next() {
-            Some(_) => Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n")),
-            None => Ok(()),
+    /// The certificate that the client showed this gateway, and has the key
+    /// to.
+    pub(super) fn certificate(&self) -> Option<&'a [u8]> {
+        self.req.tls()?.certificates.first().map(Vec::as_slice)
+    }
+
+    /// Passes `tls_binding`. A session that began with a certificate is no
+    /// good without that one.
+    pub(super) fn bound(&mut self, cookie: &'a str, key: &'a hmac::Key) -> Result<(), Said> {
+        let (line, beside) = (super::first(self.req, "cookie"), bound::name(cookie));
+        let (sessions, proofs) = (cookies(line, cookie).collect::<Vec<_>>(), cookies(line, &beside).collect::<Vec<_>>());
+        let refused = |why: &str| refused("tls_binding_mismatch", "auth", Severity::High, why);
+        let found = match (self.certificate(), sessions.as_slice(), proofs.as_slice()) {
+            (_, [], _) => None,
+            (None, ..) => Some(refused("It brought a session and showed no certificate, and a session belongs to one.")),
+            (Some(_), [_], []) => Some(refused("It brought a session that belongs to no certificate.")),
+            (Some(shown), [session], [proof]) => (!secret::is_same(&bound::proof(key, cookie, (shown, session)), proof))
+                .then(|| refused("It brought a session that belongs to another certificate.")),
+            // Which of them the backend would read is not known. A browser
+            // sends two after the path of a cookie has changed, which is no
+            // attack.
+            (Some(_), ..) => {
+                Some(Finding { score: 0.0, ..refused("It brought a session, or what it belongs to, more than once.") })
+            }
+        };
+        if let Some(shown) = self.certificate() {
+            self.after.push(After::Bound { cookie, key, shown });
         }
+        let Some(found) = found else { return Ok(()) };
+        self.told.find(found);
+        Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n"))
     }
 }
 

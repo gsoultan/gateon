@@ -229,6 +229,7 @@ impl Link {
             Work::Cache(cache) => Memory::Cache(Cache::new(cache, &name)),
             Work::Auth(auth) => Caller::new(auth, around)?.map_or(Memory::None, Memory::Caller),
             Work::Signature(how) => Memory::Key(hmac::Key::new(hmac::HMAC_SHA256, reveal(&how.secret)?.as_bytes())),
+            Work::Binding(how) => Memory::Key(hmac::Key::new(hmac::HMAC_SHA256, reveal(&how.secret)?.as_bytes())),
             Work::Countries(countries) => Memory::Atlas((around.atlas)(countries.database.as_deref())),
             Work::Forward(forward) => Memory::Asked(Box::new(Asked::new(&forward.at, forward.is_unverified, around.files)?)),
             Work::Login(login) => {

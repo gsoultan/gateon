@@ -13,7 +13,7 @@ mod updates;
 
 #[cfg(test)]
 pub use env::Files;
-pub use env::{Env, RedisEnv, Registries, WafEnv};
+pub use env::{Env, RedisEnv, Registries, TrafficEnv, WafEnv};
 pub use events::{Collector, EventEnv};
 pub use global::Globals;
 pub use management::{Management, PORT, is_public};

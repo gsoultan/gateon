@@ -119,6 +119,9 @@ impl Files {
 /// Of how many requests one is written down.
 const LINES_ONE_IN: &str = "GATEON_ACCESS_LOG_SAMPLE_RATE";
 
+/// How long a client may take to agree on TLS.
+const HANDSHAKE: &str = "GATEON_ENTRYPOINT_HANDSHAKE_TIMEOUT";
+
 /// How many requests one backend works on at once.
 const AT_BACKENDS: &str = "GATEON_BACKEND_MAX_INFLIGHT";
 /// How long a request waits for its turn at one.
@@ -134,6 +137,8 @@ pub struct TrafficEnv {
     /// How long neither side of a connection that is no HTTP may say
     /// anything.
     pub quiet_relay: Option<Duration>,
+    /// How long a client may take to agree on TLS.
+    pub handshake: Duration,
     /// The longest head of a request in bytes, and the most requests that a
     /// connection may have open at once.
     pub heads: (Option<usize>, Option<usize>),
@@ -286,6 +291,8 @@ impl TrafficEnv {
             longest_stream: bound("GATEON_STREAM_MAX_LIFETIME", LONGEST_STREAM)?,
             quiet_stream: bound("GATEON_STREAM_IDLE_TIMEOUT", QUIET_STREAM)?,
             quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
+            handshake: bound(HANDSHAKE, Duration::from_secs(5))?
+                .ok_or_else(|| invalid(format!("{HANDSHAKE} must be more than 0: a client that says nothing would stay")))?,
             heads: (bytes("GATEON_MAX_HEADER_BYTES")?, most("GATEON_H2_MAX_CONCURRENT_STREAMS")?),
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
             most_lines: text("GATEON_ACCESS_LOG_MAX_PER_SECOND")?.map(|most| lines(&most)).transpose()?,
@@ -664,6 +671,7 @@ mod tests {
         let set = [
             ("GATEON_PPROF_ADDR", "x"),
             ("GATEON_MAX_HEADER_BYTES", "4096"),
+            ("GATEON_ENTRYPOINT_HANDSHAKE_TIMEOUT", "3s"),
             ("GATEON_MAX_CONN_PER_IP", "5"),
             ("GATEON_TLS_EMAIL", "a@a.example"),
             ("GATEON_SESSION_KEY", "x"),
@@ -671,7 +679,10 @@ mod tests {
         ];
         let env = env(&set, &[])?;
         assert_eq!(env.start.unread, ["GATEON_MAX_CONN_PER_IP", "GATEON_PPROF_ADDR"]);
-        assert_eq!(env.traffic.heads, (Some(4096), None));
+        assert_eq!((env.traffic.heads, env.traffic.handshake), ((Some(4096), None), Duration::from_secs(3)));
+        for (time, is_taken) in [("0", false), ("0s", false), ("soon", false), ("1s", true)] {
+            assert_eq!(self::env(&[(HANDSHAKE, time)], &[]).is_ok(), is_taken, "{time}");
+        }
         Ok(())
     }
 

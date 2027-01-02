@@ -19,7 +19,7 @@ use crate::domain::path::{Path, Refused};
 use crate::domain::policy::{Change, Changes};
 use crate::domain::source::class;
 use crate::transport::caller::{self, SESSIONS};
-use crate::usecase::{Body, Control, Heading, Listener, Passing, Who};
+use crate::usecase::{Body, Control, Heading, Listener, Met, Passing, Who};
 
 /// A request as it will be sent.
 pub struct Draft<'a> {
@@ -28,8 +28,6 @@ pub struct Draft<'a> {
     pub(super) body: Body,
     pub(super) is_upgrade: bool,
     pub(super) is_secure: bool,
-    /// Whether the client speaks TLS with this gateway itself.
-    pub(super) is_tls: bool,
     pub(super) id: Id<'a>,
     /// Whether the bearer it brings is the gateway's own.
     pub(super) has_credential: bool,
@@ -66,7 +64,6 @@ impl<'a> Draft<'a> {
             body,
             is_upgrade,
             is_secure: false,
-            is_tls: false,
             id: Id::Ours(0),
             has_credential: bearer.is_some_and(|token| control.is_credential(token)),
             client: caller::address(req, control),
@@ -284,23 +281,32 @@ impl<'a> Draft<'a> {
         if let Some(host) = self.req.header("host") {
             put("X-Forwarded-Host", &[host.as_bytes()]);
         }
-        if let Some(shown) = shown(self.req, self.is_tls) {
-            put("X-Gateon-Ja4", &[&ja4h(&shown)]);
-        }
+        put("X-Gateon-Ja4", &[&ja4h(&shown(self.req))]);
     }
 }
 
-/// The fingerprint of the client: of its TLS, if a proxy in front that is
-/// trusted ended that and says what it saw, and of its request.
-pub fn print(req: &Request<'_>, control: &Control, is_tls: bool) -> Option<String> {
-    Some(joined(seen_ahead(req, control), &ja4h(&shown(req, is_tls)?)))
+/// What is known of the client since its handshake, if it speaks TLS with this
+/// gateway itself.
+pub fn met<'a>(req: &Request<'a>) -> Option<&'a Met> {
+    req.tls()?.mark()
 }
 
-/// What a trusted proxy says of the client's TLS. Anybody else would choose
-/// who they are, and so would a client whose header was added to.
-fn seen_ahead<'a>(req: &Request<'a>, control: &Control) -> Option<&'a str> {
+/// The fingerprint of the client: of its TLS, and of its request.
+pub fn print(req: &Request<'_>, control: &Control) -> String {
+    joined(seen(req, control), &ja4h(&shown(req)))
+}
+
+/// What the client's TLS can be told by. Where a proxy in front that is
+/// trusted ended that it is what this one says it saw, and nothing if it
+/// does not: its own TLS is that of all clients. Anybody else who says it
+/// would choose who they are, and so would a client whose header was added
+/// to.
+fn seen<'a>(req: &Request<'a>, control: &Control) -> Option<&'a str> {
+    if !caller::is_by_proxy(req, control) {
+        return met(req).map(|met| met.ja4.as_str());
+    }
     let mut said = req.headers().iter().filter(|h| h.name.eq_ignore_ascii_case("x-ja4-fingerprint"));
-    let only = said.next().filter(|_| said.next().is_none() && caller::is_by_proxy(req, control))?;
+    let only = said.next().filter(|_| said.next().is_none())?;
     std::str::from_utf8(only.value).ok().filter(|ja4| is_ja4(ja4))
 }
 
@@ -309,20 +315,20 @@ fn seen_ahead<'a>(req: &Request<'a>, control: &Control) -> Option<&'a str> {
 /// known of their TLS counts.
 pub fn build(req: &Request<'_>, control: &Control, client: IpAddr, of_tls: bool) -> Who {
     let http = ja4h(&looks(req, [b'0'; 2]));
-    let all = joined(seen_ahead(req, control).filter(|_| of_tls), &http);
+    let all = joined(seen(req, control).filter(|_| of_tls), &http);
     Who::known_by(&format!("{}|{}", class(&all), neighbourhood(client)))
 }
 
-/// What the client can be told by. Over TLS and HTTP/1.1 it is not
-/// known whether that was agreed on, and nothing is said.
-pub fn shown<'a>(req: &Request<'a>, is_tls: bool) -> Option<Shown<'a>> {
-    let protocol = match (req.version(), is_tls) {
-        (Version::Http2, true) => *b"h2",
-        (Version::Http3, _) => *b"h3",
-        (_, true) => return None,
+/// What the client can be told by.
+fn shown<'a>(req: &Request<'a>) -> Shown<'a> {
+    let is_agreed = met(req).is_some_and(|met| met.is_agreed);
+    let protocol = match req.version() {
+        Version::Http2 if is_agreed => *b"h2",
+        Version::Http3 => *b"h3",
+        Version::Http11 | Version::Http10 if is_agreed => *b"h1",
         _ => *b"00",
     };
-    Some(looks(req, protocol))
+    looks(req, protocol)
 }
 
 fn looks<'a>(req: &Request<'a>, protocol: [u8; 2]) -> Shown<'a> {

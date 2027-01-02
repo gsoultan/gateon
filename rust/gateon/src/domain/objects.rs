@@ -12,6 +12,7 @@ use super::rule::Rule;
 use super::withheld;
 
 const VERSIONS: [&str; 2] = ["TLS1.2", "TLS1.3"];
+const PROTOCOLS: [&str; 3] = ["h2", "http/1.1", "h3"];
 const CLIENT_AUTH: [&str; 5] =
     ["NoClientCert", "RequestClientCert", "RequireAnyClientCert", "VerifyClientCertIfGiven", "RequireAndVerifyClientCert"];
 
@@ -64,6 +65,9 @@ pub fn check_tls_option(option: &TLSOption) -> Result<()> {
     {
         return Err(invalid("minTlsVersion is newer than maxTlsVersion, which leaves no version to speak"));
     }
+    if let Some(protocol) = option.alpn_protocols.iter().find(|p| !PROTOCOLS.contains(&p.trim())) {
+        return Err(invalid(format!("alpnProtocols has {protocol:?}; this gateway speaks {}", PROTOCOLS.join(" and "))));
+    }
     let auth = option.client_auth_type.as_str();
     if !auth.is_empty() && !CLIENT_AUTH.contains(&auth) {
         return Err(invalid(format!("clientAuthType is {auth:?}; it is one of {}", CLIENT_AUTH.join(", "))));
@@ -94,5 +98,7 @@ mod tests {
             };
             assert_eq!(check_tls_option(&option).is_ok(), is_allowed, "{least:?} {most:?} {auth:?}");
         }
+        let of = |protocol: &str| TLSOption { alpn_protocols: vec!["h2".into(), protocol.into()], ..TLSOption::default() };
+        assert!(check_tls_option(&of("http/1.1")).is_ok() && check_tls_option(&of("grpc-exp")).is_err());
     }
 }

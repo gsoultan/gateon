@@ -21,7 +21,7 @@ use std::path::{Component, Path};
 use beerus::{Error, Result};
 use gateon_proto::v1::Middleware;
 
-pub use access::{Auth, Binding, Forward, Issuer, Keys as KeyList, Login, Rule, Shows, Signature, Users, listed};
+pub use access::{Auth, Certificate, Forward, Issuer, Keys as KeyList, Login, Rule, Shows, Signature, Users, listed};
 pub use cross::{Refusal, Ruling};
 pub use everywhere::{check_everywhere, decoys, everywhere};
 pub use fields::{Secret, Url, duration, is_token};

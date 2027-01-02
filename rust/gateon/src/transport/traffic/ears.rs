@@ -85,7 +85,7 @@ impl<'a> Ears<'a> {
             ..refused(FORM, "protocol", Severity::Medium, format!("{WHERE}{why}."))
         });
         told.push(("what came over a WebSocket is odd", why.to_owned()));
-        told.write(self.traffic, self.req, self.draft.is_tls, (self.draft.client, self.route));
+        told.write(self.traffic, self.req, (self.draft.client, self.route));
         if code.is_some() {
             self.traffic.control.fault(self.draft.client, Fault::Oddity, ODD);
         }
@@ -140,7 +140,7 @@ impl<'a> Ears<'a> {
             let what = if decision.is_blocked() { "refused" } else { "would have refused" };
             told.push(("the firewall read a WebSocket message", format!("it {what} it: {}", finding(decision))));
         }
-        told.write(self.traffic, self.req, self.draft.is_tls, (self.draft.client, self.route));
+        told.write(self.traffic, self.req, (self.draft.client, self.route));
         if !decision.is_blocked() {
             return Ok(());
         }

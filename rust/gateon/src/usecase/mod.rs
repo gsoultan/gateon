@@ -73,6 +73,7 @@ mod setup;
 mod store;
 mod study;
 mod system;
+mod terms;
 mod threats;
 mod throng;
 #[cfg(test)]
@@ -122,6 +123,7 @@ pub use rules::Wanted;
 pub use running::{Running, Traffic as RouteTraffic};
 pub use store::Store;
 pub use system::VERSION;
+pub use terms::Met;
 pub use threats::Threat;
 pub use throng::Counts;
 pub use tokens::is_api_token;
@@ -133,7 +135,7 @@ mod assistant_tests;
 #[cfg(test)]
 mod block_tests;
 #[cfg(test)]
-mod certificate_tests;
+pub(crate) mod certificate_tests;
 #[cfg(test)]
 mod diagnose_tests;
 #[cfg(test)]

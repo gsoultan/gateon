@@ -133,6 +133,8 @@ causes! {
     Malformed: Other, "malformed", None;
     /// It came without TLS.
     Plain: Other, "https_required", None;
+    /// Its connection was made for a host that asks for something else.
+    Misdirected: Other, "misdirected", None;
     /// Its route cannot be served as it is written.
     Broken: Other, "route_not_available", None;
     /// The backend cannot be reached, or there is none.

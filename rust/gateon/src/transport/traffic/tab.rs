@@ -53,8 +53,6 @@ pub struct Tab {
     pub again: Cell<Option<bool>>,
     /// Whether it showed that a person sent it.
     pub is_vouched: Cell<bool>,
-    /// Whether it came over TLS.
-    pub is_tls: Cell<bool>,
     /// When it came to each [`Stop`], in microseconds after it came.
     pub stops: [Cell<Option<u64>>; 4],
     /// Whether it is traced however it ends, and the headers of its answer;
@@ -89,7 +87,6 @@ impl Tab {
             packed: Cell::new((0, 0)),
             again: Cell::new(None),
             is_vouched: Cell::new(false),
-            is_tls: Cell::new(false),
             stops: Default::default(),
             traced: RefCell::new(None),
         }
