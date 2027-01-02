@@ -217,7 +217,7 @@ impl Control {
                 ));
             }
             apart.tried = Some(Instant::now());
-            apart.lines = Some(Lines::new(Db::open_trail(&place)?));
+            apart.lines = Some(Lines::new(Db::open_trail(&place, self)?));
         }
         apart.lines.clone().ok_or_else(|| Error::internal_msg("the audit trail was opened and is not there"))
     }
@@ -229,7 +229,7 @@ impl Control {
     pub(super) fn try_trail(&self, config: &v1::GlobalConfig) -> Result<()> {
         match Place::of_trail(config.audit.as_ref(), config.auth.as_ref(), &self.env.data_dir)? {
             Some(place) => {
-                let opened = Db::open_trail(&place).map(drop);
+                let opened = Db::open_trail(&place, self).map(drop);
                 opened.map_err(|e| fail::invalid(format!("audit: the database {place} cannot be used: {}", e.message)))
             }
             None => Ok(()),

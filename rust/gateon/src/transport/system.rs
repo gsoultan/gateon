@@ -74,17 +74,21 @@ fn updates(api: &mut Api) {
         Ok(v1::CheckForUpdateResponse { status: status(&at) })
     });
     let replace = Access::Administrator(Action::Write, Resource::Global);
-    api.op("InstallUpdate", replace)
-        .rest("POST /v1/update/install", json)
-        .run_rest(async |at: At, _: v1::InstallUpdateRequest| at.control.replace_release());
-    api.op("InstallUpdate", replace).run(async |at: At, _: v1::InstallUpdateRequest| {
-        at.control.replace_release().map(|status| v1::InstallUpdateResponse { status: Some(status) })
+    let install = async |at: At, asked: v1::InstallUpdateRequest| {
+        let note = at.says("install_update", "global", String::new());
+        at.run(move |c| c.install_release(&asked.version, note).map(|()| c.update_status())).await
+    };
+    api.op("InstallUpdate", replace).rest("POST /v1/update/install", json).run_rest(install);
+    api.op("InstallUpdate", replace).run(async move |at: At, asked: v1::InstallUpdateRequest| {
+        install(at, asked).await.map(|status| v1::InstallUpdateResponse { status: Some(status) })
     });
-    api.op("RollbackUpdate", replace)
-        .rest("POST /v1/update/rollback", json)
-        .run_rest(async |at: At, _: v1::RollbackUpdateRequest| at.control.replace_release());
-    api.op("RollbackUpdate", replace).run(async |at: At, _: v1::RollbackUpdateRequest| {
-        at.control.replace_release().map(|status| v1::RollbackUpdateResponse { status: Some(status) })
+    let roll_back = async |at: At, asked: v1::RollbackUpdateRequest| {
+        let note = at.says("rollback_update", "global", String::new());
+        at.run(move |c| c.roll_back(&asked.version, note).map(|()| c.update_status())).await
+    };
+    api.op("RollbackUpdate", replace).rest("POST /v1/update/rollback", json).run_rest(roll_back);
+    api.op("RollbackUpdate", replace).run(async move |at: At, asked: v1::RollbackUpdateRequest| {
+        roll_back(at, asked).await.map(|status| v1::RollbackUpdateResponse { status: Some(status) })
     });
 }
 

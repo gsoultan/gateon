@@ -292,7 +292,7 @@ mod tests {
     fn each(check: impl Fn(&Users) -> Result<()>) -> Result<()> {
         let dir = scratch::Dir::new()?;
         for place in scratch::databases(dir.path())? {
-            let users = Users::new(Db::open(&place)?);
+            let users = Users::new(Db::open(&place, &())?);
             check(&users).map_err(|e| Error::internal_msg(format!("{place:?}: {e}")))?;
         }
         Ok(())

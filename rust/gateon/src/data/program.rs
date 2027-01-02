@@ -58,6 +58,8 @@ pub struct Run<'a> {
     pub patience: Duration,
     /// A directory of the gateway's own, for what it says.
     pub dir: &'a Path,
+    /// What its environment says besides.
+    pub told: &'a [(&'static str, String)],
 }
 
 /// A program that is stopped when nobody waits for it any more.
@@ -97,6 +99,7 @@ impl Run<'_> {
         // The gateway's own variables have secrets in them.
         command.args(self.args).env_clear().env("PATH", self.path).env("LC_ALL", "C").current_dir("/");
         command.envs(PASSED.iter().filter_map(|name| Some((name, std::env::var_os(name)?))));
+        command.envs(self.told.iter().map(|(name, value)| (name, value)));
         command.stdout(said.try_clone()?).stderr(said.try_clone()?);
         command.stdin(if self.input.is_some() { Stdio::piped() } else { Stdio::null() });
         let mut running = Running(command.spawn()?);
@@ -149,7 +152,7 @@ pub mod tests {
         script(dir, "it", text)?;
         let args = ["a b".to_owned()];
         let path = dir.as_os_str().to_owned();
-        let run = Run { path: &path, program: "it", args: &args, input: Some("in\n"), patience, dir };
+        let run = Run { path: &path, program: "it", args: &args, input: Some("in\n"), patience, dir, told: &[] };
         kinetio::block_on(run.wait(&|| is_over))
     }
 
@@ -164,7 +167,7 @@ pub mod tests {
         let said = run(dir.path(), much, long, false)?.said;
         assert!(said.len() <= 16 * 1024 && said.len() > 16_000 && said.ends_with("end"));
         let path = dir.path().as_os_str().to_owned();
-        let missing = Run { path: &path, program: "that", args: &[], input: None, patience: long, dir: dir.path() };
+        let missing = Run { path: &path, program: "that", args: &[], input: None, patience: long, dir: dir.path(), told: &[] };
         assert!(kinetio::block_on(missing.wait(&|| false)).is_err_and(|e| e.code == Code::NOT_FOUND));
         Ok(())
     }

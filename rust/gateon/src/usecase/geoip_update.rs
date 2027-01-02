@@ -4,17 +4,16 @@
 //! Newer GeoIP databases, from MaxMind.
 
 use std::fs::{self, File};
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use beerus::{Code, Error, Result};
-use flate2::read::GzDecoder;
 
 use super::control::Control;
 use super::system::GEOIP;
+use crate::data::package;
 use crate::data::remote::fetch;
 use crate::domain::fail::{self, invalid};
 use crate::domain::form::encoded;
@@ -25,14 +24,10 @@ const MAXMIND: &str = "https://download.maxmind.com/app/geoip_download";
 const EDITIONS: [&str; 3] = ["GeoLite2-City", "GeoLite2-ASN", "GeoLite2-Country"];
 /// The largest archive, and the largest database in one.
 const MOST: (usize, u64) = (96 * 1024 * 1024, 256 * 1024 * 1024);
-/// How many files an archive can have before the database.
-const MOST_FILES: usize = 64;
 const PATIENCE: Duration = Duration::from_secs(10 * 60);
 /// How soon it is tried again after it failed.
 const AGAIN: Duration = Duration::from_secs(6 * 60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-/// One record of a tar archive.
-const BLOCK: u64 = 512;
 
 /// Where a database is while it arrives. However that ends, it is not left
 /// there, and the next one may begin.
@@ -72,36 +67,12 @@ fn no_archive(why: impl std::fmt::Display) -> Error {
     Error::new(Code::UNAVAILABLE, format!("what was downloaded is no archive with a database in it: {why}"))
 }
 
-/// The size in a tar header, which is in octal digits.
-fn size(header: &[u8]) -> Option<u64> {
-    let digits = std::str::from_utf8(header.get(124..136)?).ok()?;
-    u64::from_str_radix(digits.trim_matches(['\0', ' ']), 8).ok()
-}
-
-/// Writes the database in an archive to `path`. The archive's own names are
-/// never one of this host's.
+/// Writes the database in an archive to `path`.
 fn unpack(archive: &[u8], path: &Path) -> Result<()> {
-    let mut archive = GzDecoder::new(archive);
-    let mut header = [0; 512];
-    for _ in 0..MOST_FILES {
-        archive.read_exact(&mut header).map_err(no_archive)?;
-        let size = size(&header).ok_or_else(|| no_archive("a file has no size"))?;
-        let name = header.split(|b| *b == 0).next().unwrap_or_default();
-        if size > MOST.1 {
-            return Err(no_archive("a file is too large"));
-        }
-        if name.ends_with(b".mmdb") {
-            path.parent().map_or(Ok(()), fs::create_dir_all)?;
-            let mut file = File::create(path)?;
-            let written = io::copy(&mut archive.by_ref().take(size), &mut file).map_err(no_archive)?;
-            if written != size {
-                return Err(no_archive("it ends within the database"));
-            }
-            return Ok(file.sync_all()?);
-        }
-        io::copy(&mut archive.by_ref().take(size.next_multiple_of(BLOCK)), &mut io::sink()).map_err(no_archive)?;
-    }
-    Err(no_archive("there is none among its files"))
+    path.parent().map_or(Ok(()), fs::create_dir_all)?;
+    let mut file = File::create(path)?;
+    package::unpack(archive, |name| name.ends_with(b".mmdb"), MOST.1, &mut file).map_err(no_archive)?;
+    Ok(file.sync_all()?)
 }
 
 /// When it was last tried by itself.
@@ -179,48 +150,23 @@ impl Control {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
-    use flate2::Compression;
-    use flate2::write::GzEncoder;
     use gateon_proto::v1::{GeoIPConfig, GlobalConfig};
 
     use super::*;
+    use crate::data::package::tests::packed;
     use crate::scratch;
     use crate::usecase::first_run_tests::env;
-
-    fn packed(files: &[(&str, &[u8])]) -> Result<Vec<u8>> {
-        let mut out = GzEncoder::new(Vec::new(), Compression::fast());
-        for (name, content) in files {
-            let mut header = [0; 512];
-            let size = format!("{:011o}", content.len());
-            for (at, byte) in name.bytes().enumerate().chain((124..).zip(size.bytes())) {
-                header.get_mut(at).into_iter().for_each(|to| *to = byte);
-            }
-            out.write_all(&header)?;
-            out.write_all(content)?;
-            out.write_all(&vec![0; content.len().next_multiple_of(512) - content.len()])?;
-        }
-        out.write_all(&[0; 1024])?;
-        Ok(out.finish()?)
-    }
 
     #[test]
     fn the_database_in_an_archive_is_found() -> Result<()> {
         let dir = scratch::Dir::new()?;
         let path = dir.path().join("geoip/new");
-        let long = vec![7; 1500];
-        let good = packed(&[("G_1/", b""), ("G_1/LICENSE.txt", &[1; 513]), ("../../G_1/GeoLite2-City.mmdb", &long)])?;
-        unpack(&good, &path)?;
+        let (file, long) = (b'0', vec![7; 1500]);
+        let good =
+            [(b'5', "G_1/", &b""[..]), (file, "G_1/LICENSE.txt", &[1; 513]), (file, "../../G_1/GeoLite2-City.mmdb", &long)];
+        unpack(&packed(&good)?, &path)?;
         assert_eq!(fs::read(&path)?, long);
-        // Packed whole, of an archive that was not.
-        let mut short = Vec::new();
-        GzDecoder::new(packed(&[("x.mmdb", &long)])?.as_slice()).read_to_end(&mut short)?;
-        let mut again = GzEncoder::new(Vec::new(), Compression::fast());
-        again.write_all(short.get(..1000).unwrap_or_default())?;
-        assert!(unpack(&again.finish()?, &path).is_err_and(|e| e.message.contains("ends within")));
-        let (half, _) = good.split_at(good.len() / 2);
-        for bad in [b"no gzip".to_vec(), Vec::new(), half.to_vec(), packed(&[("LICENSE.txt", b"x")])?, packed(&[])?] {
+        for bad in [b"no gzip".to_vec(), packed(&[(file, "LICENSE.txt", b"x")])?] {
             assert!(unpack(&bad, &path).is_err_and(|e| e.code == Code::UNAVAILABLE));
         }
         Ok(())

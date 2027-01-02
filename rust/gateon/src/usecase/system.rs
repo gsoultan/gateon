@@ -11,16 +11,11 @@ use gateon_proto::v1;
 
 use super::control::Control;
 use super::files::Files;
+use crate::config::VERSION;
 use crate::data::geoip::{self, Database};
 use crate::data::host::{Interface, Usage, default_interface, interfaces};
 use crate::domain::fail::invalid;
 use crate::domain::geofence::{Fence, fence};
-
-/// What this build is called.
-pub const VERSION: &str = match option_env!("GATEON_VERSION") {
-    Some(version) => version,
-    None => "dev",
-};
 
 /// The databases an upload can be, by what they are called in their kind,
 /// and the file each is kept in.

@@ -54,7 +54,7 @@ fn every_change_to_the_trail_shows() -> Result<()> {
     ] {
         let dir = scratch::Dir::new()?;
         for place in scratch::databases(dir.path())? {
-            let db = Db::open(&place)?;
+            let db = Db::open(&place, &())?;
             let lines = Lines::new(db.clone());
             for id in ["a", "b", "c", "d", "e"] {
                 add(&lines, id, 7)?;
@@ -74,7 +74,7 @@ fn every_change_to_the_trail_shows() -> Result<()> {
 fn gateways_that_share_a_trail_write_one_chain() -> Result<()> {
     let dir = scratch::Dir::new()?;
     for place in scratch::databases(dir.path())? {
-        let lines = Lines::new(Db::open(&place)?);
+        let lines = Lines::new(Db::open(&place, &())?);
         std::thread::scope(|scope| {
             let writers: Vec<_> = (0..8)
                 .map(|writer| {
@@ -94,7 +94,7 @@ fn gateways_that_share_a_trail_write_one_chain() -> Result<()> {
 fn a_change_waits_for_the_one_before_it() -> Result<()> {
     let dir = scratch::Dir::new()?;
     for place in scratch::databases(dir.path())? {
-        let db = Db::open(&place)?;
+        let db = Db::open(&place, &())?;
         let (lines, users) = (Lines::new(db.clone()), Users::new(db));
         for id in ["a", "b"] {
             users.add(&mut User { id: id.into(), username: id.into(), role: "admin".into(), ..User::default() })?;
@@ -113,7 +113,7 @@ fn a_change_waits_for_the_one_before_it() -> Result<()> {
 fn what_was_let_go_in_its_time_is_no_gap() -> Result<()> {
     let dir = scratch::Dir::new()?;
     for place in scratch::databases(dir.path())? {
-        let db = Db::open(&place)?;
+        let db = Db::open(&place, &())?;
         let lines = Lines::new(db.clone());
         for (id, at) in [("a", 10), ("b", 20), ("c", 30), ("d", 40)] {
             add(&lines, id, at)?;

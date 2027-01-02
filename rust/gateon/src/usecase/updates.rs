@@ -6,17 +6,13 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use beerus::{Code, Error, Result};
-use gateon_proto::v1::{
-    InstallKind, UpdateCheckState, UpdateConfig, UpdateFailure, UpdateSignature, UpdateStatus, UpgradeBlocker, UpgradeStatus,
-};
+use beerus::{Code, Result};
+use gateon_proto::v1::{UpdateCheckState, UpdateConfig, UpdateFailure, UpdateSignature, UpdateStatus};
 
-use super::VERSION;
 use super::accounts::now;
 use super::control::Control;
 use crate::data::remote::fetch;
-use crate::domain::fail::NOT_READY;
-use crate::domain::release::{Automatic, MOST_LIST, MOST_SIGNATURE, Version, is_signed, keys, listed, written};
+use crate::domain::release::{Automatic, MOST_LIST, MOST_SIGNATURE, Version, is_signed, listed};
 use crate::domain::settings::is_source;
 
 /// Where the releases are.
@@ -62,8 +58,16 @@ impl Updates {
     }
 }
 
+/// Where the releases are that `named` names, if it names anything.
+pub fn release_source(named: &str) -> &str {
+    Some(named.trim().trim_end_matches('/')).filter(|named| !named.is_empty()).unwrap_or(SOURCE)
+}
+
 /// Asks for the newest release at `source`.
-async fn look(source: &str, keys: &[Vec<u8>]) -> Result<(Version, UpdateSignature), UpdateFailure> {
+///
+/// # Errors
+/// What is wrong with what is there.
+pub async fn newest(source: &str, keys: &[Vec<u8>]) -> Result<(Version, UpdateSignature), UpdateFailure> {
     if !is_source(source) {
         return Err(UpdateFailure::Source);
     }
@@ -87,8 +91,7 @@ impl Control {
     fn update_settings(&self) -> (UpdateConfig, String) {
         let config = self.config().update.clone().unwrap_or_default();
         let named = Some(config.source_url.trim()).filter(|url| !url.is_empty());
-        let source = named.or(self.env().updates.source.as_deref()).unwrap_or(SOURCE);
-        let source = source.trim_end_matches('/').to_owned();
+        let source = release_source(named.or(self.env().updates.source.as_deref()).unwrap_or_default()).to_owned();
         (config, source)
     }
 
@@ -96,8 +99,8 @@ impl Control {
     /// the release that is newer and was not known of.
     pub async fn check_for_update(&self) -> Option<String> {
         let (config, source) = self.update_settings();
-        let before = self.updates.of(&source);
-        let is_due = self.updates.with(|asked, _| {
+        let before = self.renewal.updates.of(&source);
+        let is_due = self.renewal.updates.with(|asked, _| {
             let was_just_done = before.is_some() && asked.is_some_and(|at| at.elapsed() < SOONEST.1);
             let is_due = !self.env().updates.is_off && !config.check_disabled && !was_just_done;
             if is_due {
@@ -108,11 +111,11 @@ impl Control {
         if !is_due {
             return None;
         }
-        let (latest, failure) = match look(&source, &keys()).await {
+        let (latest, failure) = match newest(&source, &self.env().updates.keys).await {
             Ok(latest) => (Some(latest), UpdateFailure::Unspecified),
             Err(failure) => (None, failure),
         };
-        self.updates.keep(Found { source: source.clone(), at: now(), failure, latest });
+        self.renewal.updates.keep(Found { source: source.clone(), at: now(), failure, latest });
         let was = before.and_then(|found| found.latest).map(|(version, _)| version.to_string());
         let status = self.update_status();
         Some(status.latest_version).filter(|latest| status.update_available && was.as_ref() != Some(latest))
@@ -121,9 +124,9 @@ impl Control {
     /// Asks when it is time to. Answers as [`Self::check_for_update`].
     pub async fn check_when_due(&self) -> Option<String> {
         let (_, source) = self.update_settings();
-        let is_known = self.updates.of(&source).is_some();
+        let is_known = self.renewal.updates.of(&source).is_some();
         let wait = self.env().updates.every;
-        let is_due = self.updates.with(|asked, _| match asked {
+        let is_due = self.renewal.updates.with(|asked, _| match asked {
             None => self.started.elapsed() >= SOONEST.0,
             // Somebody names another source: what is known is not of it.
             Some(at) => at.elapsed() >= if is_known { wait } else { SOONEST.1 },
@@ -131,46 +134,28 @@ impl Control {
         if is_due { self.check_for_update().await } else { None }
     }
 
-    /// Why this gateway cannot install a release by itself.
-    fn blocker(&self) -> UpgradeBlocker {
-        if self.env().updates.install != InstallKind::Systemd {
-            UpgradeBlocker::Orchestrated
-        } else if Version::read(VERSION).is_none() {
-            UpgradeBlocker::DevelopmentBuild
-        } else if keys().is_empty() {
-            UpgradeBlocker::NoKey
-        } else {
-            // The program that does it, as root, is not written yet.
-            UpgradeBlocker::NoHelper
-        }
+    /// What may be installed when nobody asks.
+    pub(super) fn automatic(&self) -> Automatic {
+        Automatic::of(&self.update_settings().0, self.env().updates.automatic)
     }
 
     /// What is known. Nobody is asked for it.
     pub fn update_status(&self) -> UpdateStatus {
         let (config, source) = self.update_settings();
         let env = &self.env().updates;
-        let automatic = Automatic::of(&config, env.automatic);
-        let running = Version::read(VERSION);
+        let running = Version::read(&env.running);
         let mut status = UpdateStatus {
-            current_version: VERSION.into(),
+            current_version: env.running.clone(),
             state: UpdateCheckState::Pending,
             install_kind: env.install,
             disabled_by_env: env.is_off,
             release_build: running.is_some(),
-            upgrade: Some(UpgradeStatus {
-                blocker: self.blocker(),
-                auto_install: automatic.is_on,
-                auto_install_by_env: automatic.is_pinned,
-                auto_install_scope: automatic.scope,
-                window_start: written(automatic.window.0),
-                window_end: written(automatic.window.1),
-                ..UpgradeStatus::default()
-            }),
+            upgrade: Some(self.upgrade_status(&self.automatic())),
             ..UpdateStatus::default()
         };
         if env.is_off || config.check_disabled {
             status.state = UpdateCheckState::Disabled;
-        } else if let Some(found) = self.updates.of(&source) {
+        } else if let Some(found) = self.renewal.updates.of(&source) {
             let is_good = found.failure == UpdateFailure::Unspecified;
             status.state = if is_good { UpdateCheckState::Ok } else { UpdateCheckState::Failed };
             (status.failure, status.checked_at) = (found.failure, found.at);
@@ -182,14 +167,6 @@ impl Control {
         }
         status.source_url = source;
         status
-    }
-
-    /// Installs a release, or puts the one before it back.
-    ///
-    /// # Errors
-    /// Always, until there is a program that does it.
-    pub fn replace_release(&self) -> Result<UpdateStatus> {
-        Err(Error::new(*NOT_READY, "this gateway cannot install a release itself; install it the way the gateway was installed"))
     }
 }
 
@@ -205,7 +182,7 @@ mod tests {
 
     fn look_at(pages: &[String], keys: &[Vec<u8>]) -> Result<Result<(String, UpdateSignature), UpdateFailure>> {
         let (addr, _) = server(pages)?;
-        let found = kinetio::block_on(look(&format!("http://{addr}/r"), keys));
+        let found = kinetio::block_on(newest(&format!("http://{addr}/r"), keys));
         Ok(found.map(|(version, signature)| (version.to_string(), signature)))
     }
 
@@ -225,7 +202,7 @@ mod tests {
         assert_eq!(look_at(&[page("", &list.replace("sbom", "x")), signature], &keys)?, Err(UpdateFailure::Signature));
         assert_eq!(look_at(&[none], &keys)?, Err(UpdateFailure::Unreachable));
         assert_eq!(look_at(&[page("", "<html>")], &[])?, Err(UpdateFailure::Malformed));
-        let found = kinetio::block_on(look("http://mirror.example/r", &[]));
+        let found = kinetio::block_on(newest("http://mirror.example/r", &[]));
         assert_eq!(found, Err(UpdateFailure::Source));
         Ok(())
     }
@@ -245,13 +222,13 @@ mod tests {
         assert_eq!(kinetio::block_on(control.check_for_update()), None);
         let status = control.update_status();
         assert_eq!((status.state, status.latest_version.as_str()), (UpdateCheckState::Ok, "9.8.7"));
-        assert_eq!(status.update_available, Version::read(VERSION).is_some());
+        assert!(!status.update_available);
         assert_eq!(status.release_notes_url, format!("{source}/tag/v9.8.7"));
         // Asked again at once, nobody is.
         kinetio::block_on(control.check_for_update());
         assert_eq!(control.update_status(), status);
         // A server that is down takes nothing back.
-        control.updates.with(|asked, _| *asked = None);
+        control.renewal.updates.with(|asked, _| *asked = None);
         kinetio::block_on(control.check_for_update());
         let status = control.update_status();
         assert_eq!((status.failure, status.latest_version.as_str()), (UpdateFailure::Unreachable, "9.8.7"));
@@ -268,7 +245,7 @@ mod tests {
             env.updates.is_off = by_env;
             let control = Control::open(env)?;
             kinetio::block_on(control.check_for_update());
-            assert!(control.updates.with(|asked, _| asked.is_none()));
+            assert!(control.renewal.updates.with(|asked, _| asked.is_none()));
             let status = control.update_status();
             assert_eq!((status.state, status.disabled_by_env, status.checked_at), (UpdateCheckState::Disabled, by_env, 0));
         }

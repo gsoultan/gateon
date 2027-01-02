@@ -3,7 +3,7 @@
 
 //! What the environment says of newer releases.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use beerus::Result;
@@ -11,10 +11,25 @@ use gateon_proto::v1::{InstallKind, UpdateScope};
 
 use crate::domain::fail::invalid;
 use crate::domain::policy::duration;
-use crate::domain::release::{Pinned, window};
+use crate::domain::release::{Pinned, keys, window};
 
 const USUAL: Duration = Duration::from_secs(24 * 60 * 60);
 const BOUNDS: (Duration, Duration) = (Duration::from_secs(60 * 60), Duration::from_secs(30 * 24 * 60 * 60));
+
+/// The directory of the program that is root.
+pub const STATE: &str = "/var/lib/gateon-upgrade";
+/// What `systemctl enable gateon-upgrade.path` makes. Whoever may not ask
+/// systemd can still see it.
+const WATCHER: &str = "/etc/systemd/system/multi-user.target.wants/gateon-upgrade.path";
+const PATIENCE: &str = "GATEON_UPGRADE_READY_TIMEOUT";
+/// How long a new gateway may take: when nobody says, at least, at the most.
+const ANSWERED: (Duration, Duration, Duration) = (Duration::from_secs(90), Duration::from_secs(15), Duration::from_secs(15 * 60));
+/// The release this is: `GATEON_VERSION` when it was built, as a release's
+/// build sets it.
+pub const VERSION: &str = match option_env!("GATEON_VERSION") {
+    Some(version) => version,
+    None => "dev",
+};
 
 /// What the environment says of newer releases.
 #[derive(Clone, Debug)]
@@ -29,6 +44,20 @@ pub struct UpdatesEnv {
     pub automatic: Pinned,
     /// What keeps the gateway running.
     pub install: InstallKind,
+    /// The release that runs.
+    pub running: String,
+    /// The release that was seen to run on what this one leaves, if one was.
+    pub compatible_with: String,
+    /// Whom releases are believed.
+    pub keys: Vec<Vec<u8>>,
+    /// Where the program that is root says how an upgrade stands.
+    pub state: PathBuf,
+    /// What is there when systemd starts that program for a request.
+    pub watcher: PathBuf,
+    /// How long a new gateway may take until it is there.
+    pub patience: Duration,
+    /// Whether a database is copied before it is changed.
+    pub keeps_copies: bool,
 }
 
 impl UpdatesEnv {
@@ -69,6 +98,15 @@ impl UpdatesEnv {
                 window: read(times, text(times)?, "two times such as 02:00-04:00", window)?,
             },
             install,
+            running: VERSION.into(),
+            compatible_with: option_env!("GATEON_COMPATIBLE_WITH").unwrap_or_default().into(),
+            keys: keys(),
+            state: STATE.into(),
+            watcher: WATCHER.into(),
+            patience: read(PATIENCE, text(PATIENCE)?, "a time such as 90s", duration)?
+                .unwrap_or(ANSWERED.0)
+                .clamp(ANSWERED.1, ANSWERED.2),
+            keeps_copies: yes_or_no("GATEON_MIGRATION_BACKUP")? != Some(false),
         })
     }
 
@@ -105,10 +143,15 @@ mod tests {
             ("GATEON_UPDATE_AUTO_INSTALL", "0"),
             ("GATEON_UPDATE_AUTO_SCOPE", "Minor"),
             ("GATEON_UPDATE_WINDOW", "01:00-02:30"),
+            ("GATEON_UPGRADE_READY_TIMEOUT", "2m"),
+            ("GATEON_MIGRATION_BACKUP", "no"),
         ];
+        assert!(usual.keeps_copies && usual.patience == ANSWERED.0);
         let said = env(&all, "")?;
         assert!(said.is_off && said.every == BOUNDS.0 && said.automatic.is_on == Some(false));
         assert_eq!((said.automatic.scope, said.automatic.window), (Some(UpdateScope::Minor), Some((60, 150))));
+        assert!(!said.keeps_copies && said.patience == Duration::from_secs(120));
+        assert_eq!(env(&[("GATEON_UPGRADE_READY_TIMEOUT", "1s")], "")?.patience, ANSWERED.1);
         for (name, _) in all {
             assert!(env(&[(name, "sometimes")], "").is_err_and(|e| e.message.contains(name)), "{name}");
         }

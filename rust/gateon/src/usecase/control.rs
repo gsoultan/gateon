@@ -56,8 +56,8 @@ pub struct Control {
     /// From where the Internet sees this host.
     pub(super) seen_from: super::public_address::Seen,
     pub(super) geoip_tried: super::geoip_update::Tried,
-    /// Whether there is a newer release.
-    pub(super) updates: super::updates::Updates,
+    /// Newer releases, and how this one came.
+    pub(super) renewal: super::installs::Renewal,
     pub(super) antivirus: super::antivirus::Antivirus,
     /// Where others are asked; the tests have their own.
     pub(super) services_at: Mutex<super::cloudflare::ServicesAt>,
@@ -160,7 +160,7 @@ impl Control {
             reached: Mutex::default(),
             seen_from: super::public_address::Seen::default(),
             geoip_tried: super::geoip_update::Tried::default(),
-            updates: super::updates::Updates::default(),
+            renewal: <_>::default(),
             antivirus: super::antivirus::Antivirus::default(),
             services_at: Mutex::default(),
             publishing: super::publish::Publishing::default(),
@@ -242,7 +242,7 @@ impl Control {
     fn reopen(&self) {
         let config = self.globals.get();
         let opened = Place::configured(config.auth.as_ref(), &self.env.data_dir)
-            .and_then(|place| Db::open(&place))
+            .and_then(|place| Db::open(&place, self))
             .and_then(|db| self.stand_in(db, config.auth.as_ref().map_or("", |a| &a.paseto_secret)));
         self.stand(opened.unwrap_or_else(|e| Standing::Down(e.message)));
     }

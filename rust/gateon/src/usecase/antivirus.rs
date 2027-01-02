@@ -248,6 +248,7 @@ impl Control {
             input: step.input.as_deref(),
             patience,
             dir: &env.data_dir,
+            told: &[],
         };
         run.wait(&|| self.antivirus.with(|state| state.scan.is_running && state.next.is_some())).await
     }

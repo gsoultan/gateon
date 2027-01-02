@@ -3,7 +3,7 @@
 
 //! The entrypoints, as places to listen at.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -105,7 +105,7 @@ fn everywhere() -> IpAddr {
 
 /// The entrypoints that are being listened at, by id.
 #[derive(Debug, Default)]
-pub struct Listened(Mutex<BTreeSet<String>>);
+pub struct Listened(Mutex<BTreeMap<String, bool>>);
 
 impl Control {
     /// The entrypoints, as they are now. A change to one is in
@@ -148,18 +148,22 @@ impl Control {
             .collect()
     }
 
-    /// Says whether an entrypoint is listened at.
+    /// Says whether an entrypoint is listened at, or why not has been told.
     pub fn set_listening(&self, id: &str, is_so: bool) {
-        let mut listened = self.listened.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if is_so {
-            listened.insert(id.to_owned());
-        } else {
-            listened.remove(id);
-        }
+        self.listened.0.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned(), is_so);
+    }
+
+    fn listening(&self, id: &str) -> Option<bool> {
+        self.listened.0.lock().unwrap_or_else(PoisonError::into_inner).get(id).copied()
     }
 
     /// Whether an entrypoint is listened at.
     pub fn is_listening(&self, id: &str) -> bool {
-        self.listened.0.lock().unwrap_or_else(PoisonError::into_inner).contains(id)
+        self.listening(id) == Some(true)
+    }
+
+    /// Whether it is known if it can be.
+    pub fn is_settled(&self, id: &str) -> bool {
+        self.listening(id).is_some()
     }
 }

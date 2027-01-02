@@ -17,7 +17,7 @@ use kinetio_http::Config;
 use crate::config::{Env, Management};
 use crate::listening::{Limit, Listening, Sweeper};
 use crate::transport::{self, Traffic};
-use crate::usecase::{Control, CopyLink, Door, Health, Outlet};
+use crate::usecase::{Control, CopyLink, Door, Health, Outlet, restore};
 
 /// A body that no operation streams is read by the gate, under a limit of its
 /// own; what arrives here has none.
@@ -31,6 +31,10 @@ const LEAST_BODY: usize = 16 * 1024;
 pub fn run() -> Result<()> {
     let env = Env::read()?;
     let workers = env.workers;
+    for database in restore(&env)? {
+        let about: [(&str, &dyn std::fmt::Display); 1] = [("database", &database)];
+        Logger::default().warn("the copy from before the upgrade is back; what was written since is next to it", &about);
+    }
     let control = Control::open(env)?;
     let log = control.logger();
     let management = Management::of(control.env(), control.config().management.as_ref())?;
@@ -76,7 +80,9 @@ pub fn run() -> Result<()> {
 
 /// Gives the core all that has to be done now and then.
 fn tended(app: App, control: &Arc<Control>, log: &Logger) -> App {
-    let all = [tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file, copy, report];
+    let all = [
+        tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file, copy, report, replace,
+    ];
     all.into_iter().fold(app, |app, job| app.server(job(control, log.clone()))).server(look(control, log))
 }
 
@@ -352,6 +358,23 @@ fn report(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("security-events", COPIED, work).logger(log)
+}
+
+/// How soon the program that installed this release hears that it is there,
+/// and how soon one that somebody asks for is fetched.
+const HEARD: Duration = Duration::from_millis(500);
+
+/// Does what the gateway has to do for an upgrade.
+fn replace(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, told) = (control.clone(), log.clone());
+    let work = async move |_: Ctx| {
+        if control.tell_arrival()? {
+            told.info("the upgrade knows that this release is there", &[("release", &control.env().updates.running)]);
+        }
+        control.tend_installs().await;
+        Ok(())
+    };
+    Job::new("upgrade", HEARD, work).logger(log)
 }
 
 /// How often the files of traces are seen to.

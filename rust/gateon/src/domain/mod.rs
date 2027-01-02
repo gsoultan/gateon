@@ -82,6 +82,7 @@ pub mod trace;
 pub mod traced;
 pub mod trap;
 pub mod trust;
+pub mod upgrade;
 pub mod upload;
 pub mod verdict;
 pub mod withheld;

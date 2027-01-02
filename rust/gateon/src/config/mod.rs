@@ -18,3 +18,4 @@ pub use events::{Collector, EventEnv};
 pub use global::Globals;
 pub use management::{Management, PORT, is_public};
 pub use sealed::seal;
+pub use updates::{UpdatesEnv, VERSION};

@@ -600,6 +600,17 @@ impl Env {
 }
 
 /// A variable's value as text; an empty one is not set.
+impl UpdatesEnv {
+    /// What the environment says of them, and nothing else of it: an upgrade
+    /// has to be possible where the gateway does not start.
+    ///
+    /// # Errors
+    /// As [`Self::from`].
+    pub fn read() -> Result<Self> {
+        Self::from(&|name| text(name, std::env::var_os(name)), &Self::is_there)
+    }
+}
+
 fn text(name: &str, value: Option<OsString>) -> Result<Option<String>> {
     let value = value.map(OsString::into_string).transpose();
     let value = value.map_err(|_| invalid(format!("{name} is not valid UTF-8")))?;

@@ -5,7 +5,9 @@
 //! gateway.
 
 mod ask;
+mod install;
 mod reset;
+mod upgrade;
 
 use std::process::ExitCode;
 
@@ -26,6 +28,15 @@ Without a command, gateon runs the gateway.
                                    give an administrator's account back to
                                    whoever has the host; run it as root while
                                    the gateway is stopped
+  install                          make this program a service of the host; root
+  uninstall                        undo that; the settings and the data stay
+  upgrade [--version VERSION] [--source URL] [--data-dir DIR]
+          [--allow-downgrade] [--yes]
+                                   install the newest release, or the named
+                                   one, and start it; root
+  upgrade --rollback [--restore-database] [--yes]
+                                   put back the release that the last upgrade
+                                   replaced; root
   help                             this
 
 URL is where the management API of a running gateway is, http://localhost:8080
@@ -88,6 +99,11 @@ fn done(words: &[String]) -> Result<()> {
         }
         "top" => ask::top(rest),
         "export-waf-corpus" => ask::sample(rest),
+        "install" => install::install(rest),
+        "uninstall" => install::uninstall(rest),
+        "upgrade" => upgrade::run(rest),
+        // What systemd starts, and nobody has to type.
+        "upgrade-helper" => upgrade::help(rest),
         "admin" => match rest.split_first() {
             Some((verb, rest)) if verb == "reset" => reset::run(rest),
             _ => Err(invalid("admin reset USERNAME is what there is")),
@@ -106,7 +122,11 @@ pub fn run(words: &[String]) -> ExitCode {
 
 fn told(words: &[String], e: &Error) -> ExitCode {
     let command = words.first().map_or("", String::as_str);
-    eprintln!("gateon {command}: {}", e.message);
+    match &e.cause {
+        // Who is at this terminal has the host, and nothing to hide from.
+        Some(cause) => eprintln!("gateon {command}: {cause}"),
+        None => eprintln!("gateon {command}: {}", e.message),
+    }
     if e.code == Code::INVALID {
         eprintln!("\n{USAGE}");
         return ExitCode::from(2);
@@ -139,7 +159,18 @@ mod tests {
 
     #[test]
     fn a_word_that_is_no_command_does_not_start_a_gateway() {
-        for said in ["upgrad", "--ui-path=x", "admin", "admin set ann", "admin reset", "top a b", "top --tok x"] {
+        for said in [
+            "upgrad",
+            "--ui-path=x",
+            "admin",
+            "admin set ann",
+            "admin reset",
+            "top a b",
+            "top --tok x",
+            "install now",
+            "uninstall --all",
+            "upgrade 2",
+        ] {
             assert!(done(&words(said)).is_err_and(|e| e.code == Code::INVALID), "{said}");
         }
         for said in ["version", "--version", "help", "-h"] {

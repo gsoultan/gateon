@@ -200,7 +200,7 @@ impl Control {
         if !is_named {
             place.confine(&self.env.data_dir)?;
         }
-        let db = Db::open(&place).map_err(|e| fail::invalid(format!("the database cannot be used: {}", e.message)))?;
+        let db = Db::open(&place, self).map_err(|e| fail::invalid(format!("the database cannot be used: {}", e.message)))?;
         Ok((Some(self.stand_in(db, key)?), is_new))
     }
 

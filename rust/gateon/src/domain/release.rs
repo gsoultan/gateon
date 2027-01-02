@@ -27,7 +27,7 @@ const KEYS: &str = include_str!("../../../../internal/selfupdate/release_keys.tx
 const NIGHT: (u32, u32) = (2 * 60, 4 * 60);
 
 /// Which release it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version([u32; 3]);
 
 impl Version {
@@ -40,6 +40,23 @@ impl Version {
         });
         let version = [parts.next()??, parts.next()??, parts.next()??];
         parts.next().is_none().then_some(Self(version))
+    }
+
+    /// What it has in common with all of the same major version.
+    pub fn major(self) -> u32 {
+        let Self([major, ..]) = self;
+        major
+    }
+
+    /// What it has in common with those that only mend it.
+    pub fn minor(self) -> [u32; 2] {
+        let Self([major, minor, _]) = self;
+        [major, minor]
+    }
+
+    /// The archive of it for this kind of machine.
+    pub fn archive(self, machine: &str) -> String {
+        format!("gateon_{self}_linux_{machine}.tar.gz")
     }
 }
 
@@ -96,6 +113,19 @@ pub fn listed(list: &[u8]) -> Result<Version> {
         }
     }
     found.map_or_else(|| refused("names no archive of the gateway"), Ok)
+}
+
+/// The sum that a list, which is one, gives for a file. A file that is on it
+/// twice has none.
+pub fn sum_of(list: &[u8], file: &str) -> Option<Vec<u8>> {
+    let lines = std::str::from_utf8(list).ok()?.lines();
+    let mut sums = lines.filter_map(|line| {
+        let (sum, name) = line.trim().split_once(' ')?;
+        let name = name.trim_start();
+        (name.strip_prefix('*').unwrap_or(name) == file).then_some(sum)
+    });
+    let sum = sums.next().filter(|_| sums.next().is_none())?;
+    HEXLOWER_PERMISSIVE.decode(sum.as_bytes()).ok()
 }
 
 /// A time of day, in minutes.
@@ -224,6 +254,17 @@ pub mod tests {
         ] {
             assert!(listed(bad.as_bytes()).is_err(), "{bad:.200}");
         }
+    }
+
+    #[test]
+    fn a_file_has_the_sum_the_list_gives_it() {
+        let list = list("1.2.3");
+        let sum_of = |file: &str| sum_of(list.as_bytes(), file);
+        let archive = |machine| Version::read("1.2.3").unwrap_or_default().archive(machine);
+        assert_eq!((sum_of(&archive("amd64")), sum_of(&archive("arm64"))), (Some(vec![0xab; 32]), Some(vec![0xab; 32])));
+        assert_eq!((sum_of(&archive("riscv64")), sum_of("")), (None, None));
+        let twice = list.clone() + &list;
+        assert_eq!(super::sum_of(twice.as_bytes(), "sbom.json"), None);
     }
 
     #[test]

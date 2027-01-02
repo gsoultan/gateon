@@ -87,6 +87,7 @@ impl<S: Service + 'static> Listening<S> {
                 Ok(listener) => return Some(listener),
                 Err(e) if !is_told => {
                     is_told = true;
+                    self.traffic.control().set_listening(&self.door.id, false);
                     let about: [(&str, &dyn std::fmt::Display); 3] =
                         [("entrypoint", &self.door.id), ("addr", &self.door.address), ("err", &e)];
                     self.log.error("an entrypoint cannot be listened at, and is tried again", &about);

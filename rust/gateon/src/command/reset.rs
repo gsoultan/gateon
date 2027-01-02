@@ -67,7 +67,7 @@ fn reset(env: Env, username: &str, may_create: bool) -> Result<Recovered> {
 
 /// Starts the program once more with the variables of `file` that are not
 /// set, as the unit would.
-fn take_environment(file: Option<&str>) -> Result<()> {
+pub(super) fn take_environment(file: Option<&str>) -> Result<()> {
     let text = match std::fs::read_to_string(file.unwrap_or(ENVIRONMENT)) {
         Ok(text) => text,
         Err(e) if e.kind() == ErrorKind::NotFound && file.is_none() => return Ok(()),

@@ -23,7 +23,7 @@ const HOME: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1));
 fn each(check: impl Fn(&Accounts) -> Result<()>) -> Result<()> {
     let dir = scratch::Dir::new()?;
     for place in scratch::databases(dir.path())? {
-        let mut accounts = Accounts::new(Db::open(&place)?, KEY, 2)?;
+        let mut accounts = Accounts::new(Db::open(&place, &())?, KEY, 2)?;
         accounts.clock = || NOW;
         check(&accounts).map_err(|e| Error::internal_msg(format!("{place:?}: {e}")))?;
     }
@@ -187,13 +187,13 @@ fn a_second_factor_comes_over_from_the_key_before() -> Result<()> {
     let dir = scratch::Dir::new()?;
     for place in scratch::databases(dir.path())? {
         let before = {
-            let mut accounts = Accounts::new(Db::open(&place)?, KEY, 2)?;
+            let mut accounts = Accounts::new(Db::open(&place, &())?, KEY, 2)?;
             accounts.clock = || NOW;
             accounts
         };
         let ann = enrolled(&before, "ann", "viewer")?;
         before.save(&user("new", "viewer"))?;
-        let mut accounts = Accounts::new(Db::open(&place)?, NEXT, 2)?;
+        let mut accounts = Accounts::new(Db::open(&place, &())?, NEXT, 2)?;
         accounts.clock = || NOW;
         assert!(accounts.settle_factors(Some("short")).is_err_and(|e| e.message.contains("GATEON_PREVIOUS_SESSION_KEY")));
         assert_eq!(accounts.settle_factors(None)?, (0, 1));

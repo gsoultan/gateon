@@ -119,7 +119,7 @@ mod tests {
     fn what_is_deleted_stays_deleted() -> Result<()> {
         let dir = scratch::Dir::new()?;
         for place in scratch::databases(dir.path())? {
-            let records = Records::new(Db::open(&place)?);
+            let records = Records::new(Db::open(&place, &())?);
             assert!(!records.has_begun("route")?);
             records.begin("route", &[("a".into(), "1".into()), ("b".into(), "2".into())])?;
             records.put("route", "a", "3")?;

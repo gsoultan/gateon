@@ -223,7 +223,7 @@ fn sign(held: &ServiceCa, revoked: &[InstanceCertificate]) -> Result<ServiceCa> 
 fn gateways_at_once_leave_nothing_off_the_list_and_renew_once() -> Result<()> {
     let dir = scratch::Dir::new()?;
     for place in scratch::databases(dir.path())? {
-        let gateways = (0..4).map(|_| Db::open(&place).map(Trust::new)).collect::<Result<Vec<_>>>()?;
+        let gateways = (0..4).map(|_| Db::open(&place, &()).map(Trust::new)).collect::<Result<Vec<_>>>()?;
         let at_once = |work: &(dyn Fn(usize, &Trust) -> Result<()> + Sync)| {
             std::thread::scope(|scope| {
                 let all: Vec<_> = gateways.iter().enumerate().map(|(i, trust)| scope.spawn(move || work(i, trust))).collect();
