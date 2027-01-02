@@ -95,7 +95,7 @@ pub enum Memory {
     /// How many requests there were.
     Rate(Box<Rate>),
     /// How many there are.
-    InFlight(InFlight),
+    InFlight(Box<InFlight>),
     /// How they went.
     Breaker(Breaker),
     /// What they were answered.
@@ -224,7 +224,7 @@ impl Link {
         let name = format!("{}:{}/{}:", around.route.len(), around.route, from.id);
         let memory = match &policy.work {
             Work::Rate(rate) => Memory::Rate(Box::new(Rate::new(rate, &name))),
-            Work::InFlight(most) => Memory::InFlight(InFlight::new(most)),
+            Work::InFlight(most) => Memory::InFlight(Box::new(InFlight::new(most))),
             Work::Breaker(breaker) => Memory::Breaker(Breaker::new(breaker.clone())),
             Work::Cache(cache) => Memory::Cache(Cache::new(cache, &name)),
             Work::Auth(auth) => Caller::new(auth, around)?.map_or(Memory::None, Memory::Caller),

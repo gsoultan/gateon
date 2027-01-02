@@ -34,8 +34,8 @@ impl Greeted {
         if hello.is_quic() || !hello.alpn().eq([SPOKEN]) {
             return None;
         }
-        let host = hello.server_name()?.to_ascii_lowercase();
-        self.0.read().unwrap_or_else(PoisonError::into_inner).get(&host).map(Choice::new)
+        let host = hello.server_name()?;
+        self.0.read().unwrap_or_else(PoisonError::into_inner).get(host).map(Choice::new)
     }
 }
 

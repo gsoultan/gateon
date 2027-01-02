@@ -352,6 +352,41 @@ fn a_request_in_flight_has_its_place_until_it_is_over() -> Result<()> {
 }
 
 #[test]
+fn one_client_has_its_limits_on_every_route_and_on_none() -> Result<()> {
+    let change = |env: &mut Env| (env.traffic.at_once, env.traffic.rate, env.traffic.most_body) = (Some(1), Some((1, 4)), 5);
+    with_env(
+        change,
+        |_| Ok(()),
+        &[],
+        async |to, _| {
+            let from = |ip: &str, path: &str| format!("POST {path}\nX-Forwarded-For: {ip}");
+            let (head, _) = ask(to, &from("192.0.2.1", "/r/a"), "123456").await?;
+            assert!(head.starts_with("http/1.1 413"), "{head}");
+            // What goes on is open as long as it does.
+            let talk = TcpStream::connect(to).await?;
+            let text =
+                "GET /r/a HTTP/1.1\r\nHost: a\r\nX-Forwarded-For: 192.0.2.1\r\nConnection: upgrade\r\nUpgrade: websocket\r\n\r\n";
+            talk.write_all(text.as_bytes().to_vec()).await.0?;
+            let (read, said) = talk.read(Vec::with_capacity(1024)).await;
+            assert!(read? > 0 && said.starts_with(b"HTTP/1.1 101"));
+            let (head, body) = ask(to, &from("192.0.2.1", "/r/a"), "").await?;
+            assert!(head.starts_with("http/1.1 429") && !head.contains("retry-after"), "{head}");
+            assert!(String::from_utf8_lossy(&body).contains("too many connections from this IP"));
+            let (head, _) = ask(to, &from("192.0.2.2", "/r/a"), "12345").await?;
+            assert!(head.starts_with("http/1.1 200"), "another one is not in its way: {head}");
+            drop(talk);
+            // A path that nobody serves counts like any other.
+            for status in ["404", "404", "404", "404", "429"] {
+                let (head, _) = ask(to, &from("192.0.2.3", "/nobody"), "").await?;
+                assert!(head.starts_with(&format!("http/1.1 {status}")), "{status} {head}");
+                assert_eq!(head.contains("\r\nretry-after: 1\r\n"), status == "429");
+            }
+            Ok(())
+        },
+    )
+}
+
+#[test]
 fn who_comes_without_tls_is_sent_on_as_long_as_that_is_set() -> Result<()> {
     let set = |is_on| v1::GlobalConfig {
         tls: Some(v1::TlsConfig { auto_redirect: is_on, ..v1::TlsConfig::default() }),

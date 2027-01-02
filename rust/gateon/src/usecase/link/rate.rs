@@ -31,7 +31,7 @@ pub struct Rate {
 }
 
 impl Rate {
-    pub(super) fn new(rate: &policy::Rate, name: &str) -> Self {
+    pub(crate) fn new(rate: &policy::Rate, name: &str) -> Self {
         let each = 60_000_000_000 / u64::from(rate.per_minute.max(1));
         let parts = std::array::from_fn(|_| Mutex::default());
         let shared = rate.is_shared.then(|| name.to_owned());

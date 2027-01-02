@@ -81,7 +81,7 @@ pub struct Passage<'a> {
     pub lure: String,
 }
 
-fn seconds(wait: Duration) -> String {
+pub(super) fn seconds(wait: Duration) -> String {
     (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1).to_string()
 }
 

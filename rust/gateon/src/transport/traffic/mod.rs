@@ -37,7 +37,9 @@ use crate::domain::rule::Asked;
 use crate::domain::secret;
 use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::domain::{forward, onward, target};
-use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Listener, Plan, Pool, Sink, Store, Taken, Trouble, Way};
+use crate::usecase::{
+    Busy, Control, Door, Forwarder, Gone, Incoming, Listener, Over, Plan, Pool, Sink, Store, Taken, Trouble, Way,
+};
 
 mod asking;
 #[cfg(test)]
@@ -119,8 +121,6 @@ const MOST_KEPT: usize = 256;
 /// How long it keeps one.
 const KEPT_FOR: Duration = Duration::from_secs(60);
 
-/// The most a request's body may hold, where the route does not say.
-const MOST_BODY: u64 = 10 * 1024 * 1024;
 /// For a service without a backend that could answer.
 const NO_BACKEND: &str = "no healthy targets available for service\n";
 
@@ -311,6 +311,15 @@ const MISDIRECTED: &str = "Misdirected Request\n";
 /// What is answered to who comes without TLS and has to.
 const HTTPS_ONLY: &str = "HTTPS required";
 
+/// What is answered to who asks for more than one client may.
+fn too_many(over: Over, id: Id<'_>) -> Said {
+    let said = |why: &str| Said::json(StatusCode::TOO_MANY_REQUESTS, id, why);
+    match over {
+        Over::AtOnce => said("too many connections from this IP").because(Cause::Client),
+        Over::TooFast(wait) => said("too many requests").because(Cause::Rate).with("Retry-After", chain::seconds(wait)),
+    }
+}
+
 fn misdirected() -> Said {
     Said::text(StatusCode::from_u16(421).unwrap_or(StatusCode::BAD_REQUEST), MISDIRECTED).because(Cause::Misdirected)
 }
@@ -480,11 +489,11 @@ impl<S: Service> Entrance<S> {
     }
 
     /// The path of a request that somebody other than a route answers, if
-    /// none of them does.
+    /// none of them does, and its place among those of its client.
     ///
     /// # Errors
     /// What it is answered.
-    fn arrive<'a>(&self, req: &Request<'a>, plan: &Plan) -> Result<Path<'a>, Said> {
+    fn arrive<'a>(&self, (req, id): (&Request<'a>, Id<'_>), plan: &Plan) -> Result<(Path<'a>, Option<Busy<'_>>), Said> {
         if self.is_unmet(req) {
             return Err(misdirected());
         }
@@ -511,7 +520,13 @@ impl<S: Service> Entrance<S> {
             self.traffic.witness(finding, req, (client(), ""));
             return Err(said.because(Cause::Trap));
         }
-        Ok(path)
+        self.traffic.control.take_request(client()).map(|open| (path, open)).map_err(|over| {
+            if matches!(over, Over::TooFast(_)) {
+                let why = "It sent more requests than one client may.";
+                self.traffic.witness(refused("rate_limit", "abuse", Severity::Medium, why), req, (client(), ""));
+            }
+            too_many(over, id)
+        })
     }
 
     /// What tells a client of HTTP/3, if it came another way. A backend speaks
@@ -532,8 +547,8 @@ impl<S: Service> Entrance<S> {
             after.extend(self.advert(req));
             Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, tab, after)
         };
-        let path = match self.arrive(req, &plan) {
-            Ok(path) => path,
+        let (path, _open) = match self.arrive((req, id), &plan) {
+            Ok(arrived) => arrived,
             Err(said) => {
                 counted.from(caller::address(req, &self.traffic.control));
                 return outlet(Vec::new()).say(said).await;
@@ -558,7 +573,8 @@ impl<S: Service> Entrance<S> {
         let mut draft = Draft::new(req, path, &self.traffic.control);
         (draft.is_secure, draft.id) = (is_secure, id);
         counted.from(draft.client);
-        let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, MOST_BODY, self.door.reading));
+        let most = self.traffic.control.env().traffic.most_body;
+        let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, most, self.door.reading));
         passage.bait(&plan);
         tab.reach(Stop::Entered);
         if let Err(said) = passage.enter(&way.chain).await {

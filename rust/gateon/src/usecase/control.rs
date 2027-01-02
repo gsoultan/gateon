@@ -5,7 +5,6 @@
 //! database to keep them in.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
@@ -21,7 +20,6 @@ use super::trail::Trail;
 use crate::config::{Env, Globals};
 use crate::data::host::Meter;
 use crate::data::{Db, Place, Records};
-use crate::domain::budget::Budget;
 use crate::domain::token::Session;
 
 /// How often a database that is down is tried again.
@@ -38,7 +36,7 @@ pub struct Control {
     tried: Mutex<Option<Instant>>,
     /// Held while setup runs, which it does once.
     pub(super) token: Mutex<Option<Token>>,
-    budget: Budget,
+    pub(super) fair: super::fair::Fair,
     pub(super) objects: Objects,
     pub(super) trail: Trail,
     /// Held while the settings are replaced: each save starts from what the
@@ -145,7 +143,7 @@ impl Control {
     pub fn open(env: Env) -> Result<Arc<Self>> {
         let is_sown = prepared(&env)?;
         Self {
-            budget: Budget::new(env.sign_ins_per_minute),
+            fair: super::fair::Fair::new(&env),
             globals: Globals::load(&env.files.global, env.encryption_key.as_deref())?,
             env,
             standing: RwLock::new(Standing::New),
@@ -377,14 +375,5 @@ impl Control {
             if is_sure { Ok(session) } else { accounts.confirm(&session).map(|()| session) }
         })
         .await
-    }
-
-    /// Spends one of the requests `ip` may send without a session, or says
-    /// how long until there is another.
-    ///
-    /// # Errors
-    /// The wait.
-    pub fn spend(&self, ip: IpAddr) -> Result<(), Duration> {
-        self.budget.take(ip, Instant::now())
     }
 }

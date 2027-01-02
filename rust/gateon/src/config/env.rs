@@ -146,6 +146,15 @@ pub struct TrafficEnv {
     pub quic_streams: Option<usize>,
     /// The most connections one client may have at an entrypoint.
     pub most_of_one: Option<usize>,
+    /// The most requests one client may have open at once, if there is a
+    /// limit.
+    pub at_once: Option<u32>,
+    /// How many requests one client may send in a second, and how many of
+    /// them at once, if there is a limit.
+    pub rate: Option<(u32, u32)>,
+    /// The most bytes that a request's body may hold, where no middleware of
+    /// its route says so.
+    pub most_body: u64,
     /// How many lines of the access log are written in a second; 0 is all.
     pub most_lines: Option<u32>,
     /// Of how many requests one is written in the access log; none for none
@@ -298,6 +307,9 @@ impl TrafficEnv {
             heads: (bytes("GATEON_MAX_HEADER_BYTES")?, most("GATEON_H2_MAX_CONCURRENT_STREAMS")?),
             quic_streams: most("GATEON_H3_MAX_CONCURRENT_STREAMS")?,
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
+            at_once: text(AT_ONCE)?.map_or(Ok(Some(100)), |most| one_in(AT_ONCE, &most))?,
+            rate: rate(text)?,
+            most_body: text(BODY)?.map_or(Ok(MOST_BODY), |most| largest(&most))?,
             most_lines: text("GATEON_ACCESS_LOG_MAX_PER_SECOND")?.map(|most| lines(&most)).transpose()?,
             one_line_in: text(LINES_ONE_IN)?.map_or(Ok(Some(1)), |rate| one_in(LINES_ONE_IN, &rate))?,
             most_brotli: most("GATEON_COMPRESS_MAX_BROTLI_ENCODERS")?,
@@ -496,6 +508,12 @@ const QUIET_RELAY: Duration = Duration::from_secs(60 * 60);
 /// How many steps an expression may take.
 const STEPS: u64 = 1_000_000;
 const QUIET_STREAM: Duration = Duration::from_secs(5 * 60);
+/// How many requests a client may have open at once.
+const AT_ONCE: &str = "GATEON_MAX_CONN_PER_IP";
+/// How large the body of a request may be.
+const BODY: &str = "GATEON_MAX_REQUEST_BODY_SIZE";
+/// The same when nobody says.
+const MOST_BODY: u64 = 10 * 1024 * 1024;
 
 impl Env {
     /// Reads the process's own environment.
@@ -635,6 +653,19 @@ fn zero_or_more(name: &str, text: &str) -> Result<u32> {
     text.parse().map_err(|_| invalid(format!("{name} is {text:?}, which is not a number; 0 is for none")))
 }
 
+/// How many requests a client may send in a second. Without a burst it may
+/// send those of two seconds at once, and ten at the least.
+fn rate(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Option<(u32, u32)>> {
+    let asked = |name: &str| text(name)?.map_or(Ok(None), |most| one_in(name, &most));
+    let (most, burst) = (asked("GATEON_ENTRYPOINT_RATE_LIMIT_QPS")?, asked("GATEON_ENTRYPOINT_RATE_LIMIT_BURST")?);
+    Ok(most.map(|most| (most, burst.unwrap_or_else(|| most.saturating_mul(2).max(10)))))
+}
+
+fn largest(text: &str) -> Result<u64> {
+    let most: u64 = text.parse().map_err(|_| invalid(format!("{BODY} is {text:?}, which is not a number; 0 is for no limit")))?;
+    Ok(if most == 0 { u64::MAX } else { most })
+}
+
 fn one_in(name: &str, text: &str) -> Result<Option<u32>> {
     zero_or_more(name, text).map(|rate| Some(rate).filter(|rate| *rate > 0))
 }
@@ -670,18 +701,34 @@ mod tests {
     }
 
     #[test]
+    fn a_client_has_limits_unless_somebody_says_it_has_none() -> Result<()> {
+        let limits =
+            |set: &[(&str, &str)]| env(set, &[]).map(|env| (env.traffic.at_once, env.traffic.rate, env.traffic.most_body));
+        let (qps, burst) = ("GATEON_ENTRYPOINT_RATE_LIMIT_QPS", "GATEON_ENTRYPOINT_RATE_LIMIT_BURST");
+        assert_eq!(limits(&[])?, (Some(100), None, MOST_BODY));
+        assert_eq!(limits(&[(AT_ONCE, "0"), (qps, "0"), (burst, "5"), (BODY, "0")])?, (None, None, u64::MAX));
+        assert_eq!(limits(&[(AT_ONCE, "7"), (qps, "3"), (BODY, "9")])?, (Some(7), Some((3, 10)), 9));
+        assert_eq!(limits(&[(qps, "30")])?.1, Some((30, 60)));
+        assert_eq!(limits(&[(qps, "30"), (burst, "4")])?.1, Some((30, 4)));
+        for name in [AT_ONCE, qps, burst, BODY] {
+            assert!(limits(&[(name, "many")]).is_err() && limits(&[(name, "-1")]).is_err(), "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn what_is_set_and_not_read_is_known() -> Result<()> {
         let set = [
             ("GATEON_PPROF_ADDR", "x"),
             ("GATEON_MAX_HEADER_BYTES", "4096"),
             ("GATEON_ENTRYPOINT_HANDSHAKE_TIMEOUT", "3s"),
-            ("GATEON_MAX_CONN_PER_IP", "5"),
+            ("GATEON_HA_PEERS", "5"),
             ("GATEON_TLS_EMAIL", "a@a.example"),
             ("GATEON_SESSION_KEY", "x"),
             ("HOME", "/"),
         ];
         let env = env(&set, &[])?;
-        assert_eq!(env.start.unread, ["GATEON_MAX_CONN_PER_IP", "GATEON_PPROF_ADDR"]);
+        assert_eq!(env.start.unread, ["GATEON_HA_PEERS", "GATEON_PPROF_ADDR"]);
         assert_eq!((env.traffic.heads, env.traffic.handshake), ((Some(4096), None), Duration::from_secs(3)));
         for (time, is_taken) in [("0", false), ("0s", false), ("soon", false), ("1s", true)] {
             assert_eq!(self::env(&[(HANDSHAKE, time)], &[]).is_ok(), is_taken, "{time}");
