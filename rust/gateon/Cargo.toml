@@ -48,7 +48,7 @@ brotli = { version = "9", default-features = false, features = ["std"] }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash"] }
 
 # The machine, and the time where it is.
-jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 nix = { version = "0.32", default-features = false, features = ["net", "fs", "dir", "hostname", "socket", "uio", "user"] }
 
 # A release holds the C library musl, whose allocator makes a gateway a quarter
