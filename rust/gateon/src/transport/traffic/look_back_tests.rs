@@ -9,14 +9,15 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use beerus::Result;
+use beerus::{Error, Logger, Result};
 use gateon_proto::v1;
 use kinetio::net::TcpListener;
 use kinetio_http::{Config, CoreServer, Request, Response, Service, StatusCode};
 
 use super::tests::{Around, Set, ask, with_all, with_env};
 use crate::config::Env;
-use crate::usecase::Control;
+use crate::transport::Advice;
+use crate::usecase::{Control, Judge};
 
 const WALL: Set<'_> = ("wall", "waf", &[("origins", "a.example")]);
 
@@ -125,6 +126,17 @@ fn with_worker(
     advice: Set<'_>,
     test: impl AsyncFnOnce(SocketAddr, &Arc<Control>, &Worker) -> Result<()>,
 ) -> Result<()> {
+    let worker = Worker::default();
+    with_service(change, advice, async || Ok(worker.clone()), async |to, control| test(to, control, &worker).await)
+}
+
+/// The same with a worker that `make` makes.
+fn with_service<S: Service + 'static>(
+    change: impl FnOnce(&mut Env),
+    advice: Set<'_>,
+    make: impl AsyncFnOnce() -> Result<S>,
+    test: impl AsyncFnOnce(SocketAddr, &Arc<Control>) -> Result<()>,
+) -> Result<()> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let at = listener.local_addr()?;
     drop(listener);
@@ -138,11 +150,10 @@ fn with_worker(
         |_| Ok(()),
         &[advice],
         async |to, Around { control, .. }| {
-            let (worker, listener) = (Worker::default(), TcpListener::bind(at)?);
-            let of = worker.clone();
+            let (of, listener) = (make().await?, TcpListener::bind(at)?);
             let served =
                 kinetio::spawn(async move { drop(CoreServer::new(of, Config::default()).listen(listener).serve().await) });
-            let done = test(to, &control, &worker).await;
+            let done = test(to, &control).await;
             served.abort();
             done
         },
@@ -171,6 +182,30 @@ fn a_worker_is_asked_about_what_was_let_through_and_not_who_it_was() -> Result<(
             let status = control.advice();
             assert_eq!((status.offered, status.sent, status.flagged), ((1, 0), (1, 0), (1, 1)));
             assert!(status.contact.0 > 0 && control.threat([11, 0, 0, 1].into()) == 0.0, "it is held against nobody");
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn the_worker_that_comes_with_the_gateway_says_what_the_route_does_not_look_for() -> Result<()> {
+    let off = ("wall", "waf", &[("sqli", "false"), ("advisory_review", "true"), ("advisory_sample_rate", "1")][..]);
+    let make = async || Ok(Advice(Judge::new("w0rker", 4, None, &Logger::default()).await?));
+    with_service(
+        |_| (),
+        off,
+        make,
+        async |to, control| {
+            assert!(ask(to, &attack(1), "").await?.0.contains(" 200"));
+            ask(to, "GET /r/plain?id=1\nX-Forwarded-For: 11.0.0.2", "").await?;
+            assert!(comes(|| Ok(control.advice().waiting.1 == 2)).await?);
+            control.ask_worker().await;
+            let all = found(control, "waf_advisory")?;
+            let told: Vec<_> = all.iter().map(|one| (one.source.as_str(), one.description.as_str())).collect();
+            let [("11.0.0.1", why)] = told.as_slice() else { return Err(Error::internal_msg(format!("{told:?}"))) };
+            assert!(why.contains("(sqli): rule ") && why.contains("refuses this with every rule family on"), "{why}");
+            let status = control.advice();
+            assert_eq!((status.sent, status.flagged, status.contact.1.as_str()), ((2, 0), (1, 0), ""));
             Ok(())
         },
     )

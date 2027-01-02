@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gwaf::rulesets::core;
 use gwaf::schema::Schema;
-use gwaf::{Confidence, Exception, FailMode, Limits, Mode, Phase, Rule, RuleId, SchemaMode, Waf};
+use gwaf::{Action, Confidence, Exception, FailMode, Limits, Mode, Phase, Rule, RuleId, SchemaMode, Waf};
 
 use crate::applications::{self, Application, Scope};
 use crate::builtin::{BuiltIn, built_ins};
@@ -88,6 +88,9 @@ pub struct Policy {
     /// Whether the application fetches no address that it is sent, so that
     /// one is an attack.
     pub refuses_addresses: bool,
+    /// Whether it goes on after a rule that refuses, to find all that match
+    /// rather than the first. Then it refuses nothing.
+    pub finds_all: bool,
     /// The hosts that are the site's own.
     pub origins: Vec<String>,
     /// The applications behind it, and where they are.
@@ -111,6 +114,7 @@ impl Policy {
             is_narrow: false,
             reads_answers: false,
             refuses_addresses: false,
+            finds_all: false,
             origins: Vec::new(),
             applications: <_>::default(),
             rules: Vec::new(),
@@ -179,7 +183,10 @@ impl Policy {
         let (of, scope) = &self.applications;
         let mut exceptions = usual_exceptions();
         exceptions.extend(applications::exceptions(of, scope)?);
-        let rules: Vec<_> = self.core().chain(self.own()?).chain(self.stricter()).collect();
+        let mut rules: Vec<_> = self.core().chain(self.own()?).chain(self.stricter()).collect();
+        if self.finds_all {
+            rules.iter_mut().for_each(only_told);
+        }
         let mut builder = Waf::builder()
             .mode(if self.switches.is_audit_only { Mode::DetectionOnly } else { Mode::Blocking })
             .fail_mode(if self.is_open { FailMode::Open } else { FailMode::Closed })
@@ -198,6 +205,13 @@ impl Policy {
             builder = builder.schema(schema).schema_mode(mode);
         }
         builder.build().map_err(|e| e.to_string())
+    }
+}
+
+/// Has a rule that refuses say what it found, and no more.
+fn only_told(rule: &mut Rule) {
+    if rule.actions.iter().any(|action| matches!(action, Action::Block | Action::BlockWithStatus(_))) {
+        rule.actions = vec![Action::Log];
     }
 }
 

@@ -540,7 +540,7 @@ impl StartEnv {
 
 /// Those that are read elsewhere than here.
 fn is_read_elsewhere(name: &str) -> bool {
-    let all = ["GATEON_TOKEN", "GATEON_SESSION_KEY", "GATEON_AUDIT_SIGNATURE_KEY", "GATEON_POW_SECRET"];
+    let all = ["GATEON_TOKEN", "GATEON_MIMIR_API_KEY", "GATEON_SESSION_KEY", "GATEON_AUDIT_SIGNATURE_KEY", "GATEON_POW_SECRET"];
     all.contains(&name) || name.starts_with("GATEON_TEST_") || given::names().any(|given| given == name)
 }
 

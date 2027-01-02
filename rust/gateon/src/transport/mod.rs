@@ -9,6 +9,7 @@
 //! other modules are the operations.
 
 mod accounts;
+mod advice;
 mod answer;
 mod antivirus;
 mod api;
@@ -48,6 +49,7 @@ use beerus::{Result, log::Logger};
 
 use crate::config::Management;
 use crate::usecase::Control;
+pub use advice::Advice;
 pub use answer::register;
 use api::Api;
 use gate::Gate;

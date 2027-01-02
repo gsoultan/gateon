@@ -6,6 +6,7 @@
 
 mod ask;
 mod install;
+mod judge;
 mod reset;
 mod upgrade;
 
@@ -24,6 +25,17 @@ Without a command, gateon runs the gateway.
   top [URL] [--token TOKEN]        the traffic of each route, as it goes
   export-waf-corpus [URL] [--token TOKEN]
                                    the requests the firewall has kept, for gwaf tune
+  export-waf-features --attacks FILE --clean FILE [--paranoia LEVEL]
+          [--per-template COUNT]
+                                   rows that a model on a mimir-server is
+                                   taught on; a file can be that of
+                                   export-waf-corpus, and there can be more
+  advisory-worker [--listen ADDRESS] [--cert FILE --key FILE]
+          [--paranoia LEVEL] [--judge mimir --mimir-url URL
+          --mimir-model MODEL [--threshold SCORE]]
+                                   judge what gateways on other hosts let
+                                   through, by every rule there is or by a
+                                   model
   admin reset USERNAME [--create] [--env-file PATH]
                                    give an administrator's account back to
                                    whoever has the host; run it as root while
@@ -41,6 +53,9 @@ Without a command, gateon runs the gateway.
 
 URL is where the management API of a running gateway is, http://localhost:8080
 unless the environment names another port. TOKEN may be in GATEON_TOKEN.
+The advisory worker listens at 127.0.0.1:8787 unless told otherwise, reads the
+token it shares with the gateway from GATEON_WAF_ADVISORY_TOKEN, and the key of
+the mimir-server from GATEON_MIMIR_API_KEY.
 ";
 
 /// The words of a command: the plain ones, and what the options say.
@@ -99,6 +114,8 @@ fn done(words: &[String]) -> Result<()> {
         }
         "top" => ask::top(rest),
         "export-waf-corpus" => ask::sample(rest),
+        "export-waf-features" => judge::export(rest),
+        "advisory-worker" => judge::judge(rest),
         "install" => install::install(rest),
         "uninstall" => install::uninstall(rest),
         "upgrade" => upgrade::run(rest),

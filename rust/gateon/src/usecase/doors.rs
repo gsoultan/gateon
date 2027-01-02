@@ -87,13 +87,21 @@ impl Door {
     /// # Errors
     /// When it has none.
     pub fn socket(&self) -> Result<SocketAddr> {
-        let (host, port) = entrypoint::place(&self.address)?;
-        if host.is_empty() {
-            return Ok(SocketAddr::new(everywhere(), port));
-        }
-        let mut found = (host, port).to_socket_addrs()?;
-        found.next().ok_or_else(|| Error::internal_msg(format!("{host} has no address")))
+        socket(&self.address)
     }
+}
+
+/// Where that is. Without a host it is everywhere.
+///
+/// # Errors
+/// When it is no address, or the host has none.
+pub fn socket(address: &str) -> Result<SocketAddr> {
+    let (host, port) = entrypoint::place(address)?;
+    if host.is_empty() {
+        return Ok(SocketAddr::new(everywhere(), port));
+    }
+    let mut found = (host, port).to_socket_addrs()?;
+    found.next().ok_or_else(|| Error::internal_msg(format!("{host} has no address")))
 }
 
 /// Every address of both families, as `:443` is read everywhere. A machine

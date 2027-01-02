@@ -168,6 +168,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0156](./0156-the-rust-gateway-does-what-a-kubernetes-object-asks-for-or-says-that-it-does-not.md) | The Rust gateway does what a Kubernetes object asks for, or says that it does not | Accepted |
 | [0157](./0157-the-rust-gateway-is-released-as-one-file-that-needs-nothing-of-its-host.md) | The Rust gateway is released as one file that needs nothing of its host | Accepted |
 | [0158](./0158-the-filter-in-the-kernel-is-written-in-rust-and-limits-only-what-is-for-the-gateway.md) | The filter in the kernel is written in Rust, and limits only what is for the gateway | Accepted |
+| [0159](./0159-a-row-for-a-learned-model-has-every-rule-that-matches.md) | A row for a learned model has every rule that matches | Accepted |
 
 ## Conventions
 

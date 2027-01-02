@@ -7,7 +7,7 @@
 //! asked.
 
 use beerus::Result;
-use kinetio_http::json::{Value, from_slice};
+use kinetio_http::json::{Number, Value, from_slice, to_vec};
 
 use super::fail::invalid;
 
@@ -38,6 +38,16 @@ fn label(text: &str) -> String {
     let is_good = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-';
     let is_one = !text.is_empty() && text.len() <= LABEL && text.bytes().all(is_good);
     if is_one { text } else { "unlabelled" }.to_owned()
+}
+
+/// An answer with all of them.
+pub fn written(all: &[Verdict]) -> Vec<u8> {
+    let text = |name: &str, text: &str| (name.to_owned(), Value::String(text.to_owned()));
+    let one = |of: &Verdict| {
+        let score = Value::Number(Number::Int(of.score.into()));
+        Value::Object(vec![text("id", &of.id), text("label", &of.label), ("score".into(), score), text("reason", &of.reason)])
+    };
+    to_vec(&Value::Object(vec![("verdicts".into(), Value::Array(all.iter().map(one).collect()))]))
 }
 
 /// Reads an answer.
@@ -83,6 +93,14 @@ mod tests {
             ("", "unlabelled", 1, ""),
         ];
         assert_eq!(told, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn an_answer_is_read_as_it_was_written() -> Result<()> {
+        let all = ["1", "2"].map(|id| Verdict { id: id.into(), label: "sqli".into(), score: 90, reason: "\"a\" ä".into() });
+        assert_eq!(read(&written(&all))?, all);
+        assert_eq!(written(&[]), br#"{"verdicts":[]}"#);
         Ok(())
     }
 
