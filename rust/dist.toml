@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+# How a release is built, with `cargo zigbuild --release --config dist.toml`.
+# Seen as one piece the program is smaller and faster. That takes minutes, so
+# what is built every day does without it. It is no profile of its own in
+# Cargo.toml, for GoReleaser looks for the program where --release leaves it.
+[profile.release]
+codegen-units = 1
+lto = "fat"
+strip = "symbols"

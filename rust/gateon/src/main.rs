@@ -3,6 +3,9 @@
 
 //! Gateon: an API gateway and web application firewall.
 
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod app;
 mod command;
 mod config;

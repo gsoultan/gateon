@@ -1,15 +1,19 @@
 # Gateon in Rust
 
-The workspace the Rust gateway is written in. So far it holds only the suite
-that gateway will be judged by: see
+The Rust gateway (`gateon`), and the suite it is judged by
+(`gateon-conformance`): see
 [ADR 0120](../doc/adr/0120-the-rust-gateway-is-held-to-what-the-go-one-answers.md).
+The Go gateway is the one that is released until this one takes its place.
 
 ```
 make conformance                                   # this tree's Go gateway
 GATEON_CONFORMANCE_BINARY=/path make conformance   # any other gateway
 make conformance CONFORMANCE_ARGS="--only waf"     # one suite
 make conformance-bless                             # record new answers
+make conformance-rust                              # this tree's Rust gateway
 make rust                                          # fmt, clippy, tests
+scripts/goreleaser-rust.sh                         # archives and packages, in dist/
+scripts/packages-check.sh dist                     # installs and tries them
 ```
 
 | Suite | What it holds |

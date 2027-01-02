@@ -1,0 +1,40 @@
+# Copyright (c) 2026 Gembit Soultan Shirazi <gembit.soultan@gmail.com>. All rights reserved.
+# SPDX-License-Identifier: MIT
+#
+# How GoReleaser builds the Rust gateway. scripts/goreleaser-rust.sh puts these
+# keys in the place of those with the same names in .goreleaser.yaml: what is in
+# a package, how it is signed and what it is called is said once, and is the
+# same for both gateways. When the Rust gateway is the one that is released,
+# they move there and this file goes.
+
+# The programs are one file each, with musl inside them: they need nothing of
+# the host they run on, run on any Linux, and fit an image that holds no library
+# at all. cargo-zigbuild brings the C compiler for both architectures.
+before:
+  hooks: []
+
+builds:
+  - id: gateon
+    builder: rust
+    # Not by way of cargo, which would put itself in the place of CARGO below.
+    tool: cargo-zigbuild
+    dir: rust
+    binary: gateon
+    targets:
+      - x86_64-unknown-linux-musl
+      - aarch64-unknown-linux-musl
+    flags:
+      - --locked
+      - --release
+      # The whole path, for cargo-auditable reads it again from elsewhere.
+      - --config={{ .Env.PWD }}/rust/dist.toml
+      - --package=gateon
+    env:
+      - GATEON_VERSION={{ .Version }}
+      # The release this one is held compatible with (ADR 0102).
+      - GATEON_COMPATIBLE_WITH={{ .PreviousTag }}
+      # It writes into the program what it is made of.
+      - CARGO={{ .Env.PWD }}/rust/with-dependencies.sh
+      # No path of the machine that built it is in the program.
+      - RUSTFLAGS=--remap-path-prefix={{ .Env.HOME }}=/home --remap-path-prefix={{ .Env.PWD }}=/gateon
+    mod_timestamp: "{{ .CommitTimestamp }}"

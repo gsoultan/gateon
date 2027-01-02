@@ -17,9 +17,9 @@
 #
 # resolve refuses anything that is not an existing, published release tag.
 # stage refuses a tarball checksums.txt does not vouch for, and a binary that is
-# not CGO-free, -trimpath and PGO-built with the expected version stamp. verify
-# pulls what was pushed, by digest, one platform at a time, and refuses an image
-# whose binary differs by one byte from the tarball's, that runs as anyone but
+# not CGO-free, -trimpath and PGO-built with the expected version stamp, or one
+# of the Rust gateway that needs a library. verify pulls what was pushed, by
+# digest, one platform at a time, and refuses an image whose binary differs by one byte from the tarball's, that runs as anyone but
 # uid 65532, or that does not serve /healthz and drain on SIGTERM.
 
 # Inputs arrive as environment variables (TAGS, DIGEST, ...), checked by need().
@@ -156,7 +156,10 @@ check_sum() {
 # -trimpath is set, so the version stamp is checked in the binary itself.)
 check_binary() {
 	local bin="$1" arch="$2" info want
-	info="$(go version -m "$bin")" || die "$bin is not a Go binary"
+	if ! info="$(go version -m "$bin" 2>/dev/null)"; then
+		check_rust_binary "$bin" "$arch"
+		return
+	fi
 	for want in "build${TAB}CGO_ENABLED=0" "build${TAB}GOOS=linux" \
 		"build${TAB}GOARCH=$arch" "build${TAB}-trimpath=true"; do
 		grep -qF "$want" <<<"$info" || die "$bin: build info lacks '$want'"
@@ -169,6 +172,28 @@ check_binary() {
 	# Not grep -q: it exits at the first match, strings dies of SIGPIPE, and
 	# pipefail turns the match into a failure.
 	strings -n 3 "$bin" | grep -xF "$VERSION" >/dev/null || die "$bin does not carry the version stamp $VERSION"
+}
+
+# The Rust gateway's program says less about its build, and the image needs
+# four things of it: that it runs on this architecture, that it needs no
+# library, of which the image has none, that it is the release it says, and
+# that it says what it is made of.
+check_rust_binary() {
+	local bin="$1" arch="$2" machine
+	case "$arch" in
+	amd64) machine="Advanced Micro Devices X86-64" ;;
+	arm64) machine="AArch64" ;;
+	*) die "$arch is no architecture of an image" ;;
+	esac
+	readelf -h "$bin" 2>/dev/null | grep -E "Machine: +$machine\$" >/dev/null || die "$bin is no program for $arch"
+	if readelf -lW "$bin" | grep -E "INTERP" >/dev/null || readelf -dW "$bin" | grep -F "(NEEDED)" >/dev/null; then
+		die "$bin needs libraries, and the image has none"
+	fi
+	strings -n 3 "$bin" | grep -F "$VERSION" >/dev/null || die "$bin does not carry the version stamp $VERSION"
+	grep -aF "gateon [command]" "$bin" >/dev/null || die "$bin is not gateon"
+	# Without it a scanner of the image finds nothing, and says so as if all
+	# were well.
+	readelf -SW "$bin" | grep -F ".dep-v0" >/dev/null || die "$bin does not say which crates are in it"
 }
 
 cmd_stage() {

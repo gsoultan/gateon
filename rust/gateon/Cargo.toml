@@ -51,6 +51,10 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 nix = { version = "0.32", default-features = false, features = ["net", "fs", "dir", "hostname", "socket", "uio", "user"] }
 
+# A release holds the C library musl, whose allocator makes a gateway a quarter
+# slower (ADR 0157).
+mimalloc = { version = "0.1.52", default-features = false }
+
 # Sockets that systemd passes on: taking a descriptor by its number is not safe
 # Rust, and this crate is that and nothing else.
 listenfd = "1"
