@@ -7,13 +7,14 @@
 //! place: whatever guards a route or changes its answers does so for these as
 //! well, wherever the cache stands among them.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use kinetio_http::{HeaderList, Request, StatusCode};
 
 use super::draft::Draft;
 use super::outlet::{Head, Outlet};
-use crate::usecase::{Cache, CachedAnswer, Sink, add};
+use crate::usecase::{Cache, CachedAnswer, Sink, Store, add};
 
 /// What a request is kept under: nothing when its answer is for one client,
 /// or for a part.
@@ -57,6 +58,7 @@ fn life(headers: &HeaderList, most: Duration, is_guarded: bool) -> Option<Durati
 /// Keeps an answer that goes by.
 pub struct Keeper<'a> {
     cache: &'a Cache,
+    store: &'a Rc<Store>,
     key: String,
     is_guarded: bool,
     headers: Vec<(String, String)>,
@@ -67,8 +69,8 @@ pub struct Keeper<'a> {
 
 impl<'a> Keeper<'a> {
     /// Keeps it in `cache`. The route may be one that is guarded.
-    pub fn new(cache: &'a Cache, key: String, is_guarded: bool) -> Self {
-        Self { cache, key, is_guarded, headers: Vec::new(), body: Vec::new(), life: Duration::ZERO, length: None }
+    pub fn new((cache, store): (&'a Cache, &'a Rc<Store>), key: String, is_guarded: bool) -> Self {
+        Self { cache, store, key, is_guarded, headers: Vec::new(), body: Vec::new(), life: Duration::ZERO, length: None }
     }
 
     /// The answer begins. It may be one that is not kept.
@@ -93,7 +95,10 @@ impl<'a> Keeper<'a> {
     pub fn finish(self, has_trailers: bool) {
         let length = self.body.len() as u64;
         if !has_trailers && length <= self.cache.largest && self.length.is_none_or(|all| all == length) {
-            self.cache.put(&self.key, self.headers, self.body, self.life);
+            match &self.cache.shared {
+                Some(name) => self.store.keep(name, &self.key, (&self.headers, &self.body), self.life),
+                None => self.cache.put(&self.key, self.headers, self.body, self.life),
+            }
         }
     }
 }

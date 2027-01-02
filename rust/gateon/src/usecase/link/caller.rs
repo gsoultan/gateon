@@ -12,6 +12,7 @@ use kinetio_http::json::{Value, from_slice};
 
 use super::super::asked::Asked;
 use super::super::forward::Forwarder;
+use super::super::store::Store;
 use super::Around;
 use super::issuer::{Published, current, fits};
 use crate::domain::claims::Claims;
@@ -55,6 +56,8 @@ pub enum Caller {
     Basic(HashMap<String, Hash>),
     /// Hashes of keys, and whose each is.
     Keys(HashMap<Hash, String>),
+    /// Where all nodes look keys up, by their SHA-256 or as they are.
+    SharedKeys { prefix: String, is_hashed: bool },
     /// What JWTs are signed with, by whom and for whom.
     Jwt { keys: jwt::Keys, issuer: Option<String>, audience: Option<String> },
     /// What PASETOs are sealed with.
@@ -97,17 +100,17 @@ impl Caller {
                 let all = keys.iter().map(|(key, of)| Ok((if *is_hashed { read(key)? } else { hash(key) }, of.clone())));
                 Self::Keys(all.collect::<Result<_>>()?)
             }
-            Shows::Jwt { by: Issuer::Secret(secret, issuer), audience, revoked: None } => Self::Jwt {
+            Shows::Jwt { by: Issuer::Secret(secret, issuer), audience, .. } => Self::Jwt {
                 keys: jwt::Keys::Secret(reveal(secret)?.into_bytes()),
                 issuer: issuer.clone(),
                 audience: audience.clone(),
             },
-            Shows::Paseto { secret, revoked: None } => {
+            Shows::Paseto { secret, .. } => {
                 let secret = reveal(secret)?;
                 let key = secret.as_bytes().first_chunk().ok_or_else(|| invalid("secret: at least 32 bytes are needed"))?;
                 Self::Paseto(Box::new(Signer::new(key)?))
             }
-            Shows::Jwt { by, audience, revoked: None } => match Published::new(by, audience.clone(), around.management) {
+            Shows::Jwt { by, audience, .. } => match Published::new(by, audience.clone(), around.management) {
                 Some(published) => Self::Published(published),
                 None => return Ok(None),
             },
@@ -117,7 +120,9 @@ impl Caller {
                 who.extend(hint.as_deref().map(|hint| ("token_type_hint", hint)));
                 Self::Opaque { asked: Box::new(Asked::new(at, false, around.files)?), form: format!("&{}", form(&who)) }
             }
-            _ => return Ok(None),
+            Shows::ApiKey { keys: KeyList::Shared(prefix), is_hashed, .. } => {
+                Self::SharedKeys { prefix: prefix.clone(), is_hashed: *is_hashed }
+            }
         }))
     }
 
@@ -138,7 +143,7 @@ impl Caller {
     /// # Errors
     /// What its bearer is told when it is no good, and what the operator is
     /// when that is not the bearer's doing.
-    pub async fn bearer(&self, shown: &str, forwarder: &Forwarder) -> Result<Claims, (String, Option<String>)> {
+    pub async fn bearer(&self, shown: &str, forwarder: &Forwarder, store: &Store) -> Result<Claims, (String, Option<String>)> {
         let told = |why: &str| (why.to_owned(), None);
         match self {
             Self::Basic(_) => Err(told("Unauthorized")),
@@ -146,6 +151,14 @@ impl Caller {
                 Some(tenant) => Ok(Claims::one("tenant_id", tenant)),
                 None => Err(told("invalid API key")),
             },
+            Self::SharedKeys { prefix, is_hashed } => {
+                let key = if *is_hashed { &HEXLOWER_PERMISSIVE.encode(&hash(shown)) } else { shown };
+                match store.owner(prefix, key).await {
+                    Ok(Some(tenant)) => Ok(Claims::one("tenant_id", &tenant)),
+                    Ok(None) => Err(told("invalid API key")),
+                    Err(()) => Err(("API keys are unavailable".to_owned(), Some("Redis does not answer".to_owned()))),
+                }
+            }
             Self::Paseto(signer) => signer.claims(shown).map(Claims::of).ok_or_else(|| told("invalid or expired token")),
             Self::Jwt { keys, issuer, audience } => {
                 let claims = current(keys, shown).map_err(|why| (why, None))?;

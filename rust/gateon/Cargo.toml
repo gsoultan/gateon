@@ -21,6 +21,8 @@ kinetio = "0.3.6"
 kinetio-http = { workspace = true, features = ["tls"] }
 # TLS on a connection to an address that was judged first.
 kinetio-http-tls = "0.2.7"
+# Redis, which the nodes of a gateway may share.
+dbio-redis = "0.2.2"
 stormbreaker = { version = "0.2", default-features = false, features = ["sqlite", "postgres"] }
 
 # Sign-in.

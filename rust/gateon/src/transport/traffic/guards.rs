@@ -105,7 +105,21 @@ impl<'a> Passage<'a> {
             }
         };
         let token = token.ok_or_else(|| told(missing))?;
-        caller.bearer(&token, &self.traffic.forwarder).await
+        let (forwarder, store) = (&self.traffic.forwarder, &self.traffic.store);
+        let claims = caller.bearer(&token, forwarder, store).await?;
+        let id = claims.text("jti").filter(|id| !id.is_empty());
+        if let (Some(prefix), Some(id)) = (auth.shows.revoked(), id) {
+            match store.is_revoked(prefix, id).await {
+                Ok(false) => {}
+                Ok(true) => return Err(told("token revoked")),
+                // It is asked for when something has happened, which is no
+                // time to let everybody in.
+                Err(()) => {
+                    return Err(("token revocation status unavailable".to_owned(), Some("Redis does not answer".to_owned())));
+                }
+            }
+        }
+        Ok(claims)
     }
 
     /// Refuses a request, unless a browser asks whether it may send it.

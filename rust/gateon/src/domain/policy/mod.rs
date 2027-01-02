@@ -301,6 +301,11 @@ impl Policy {
         }
     }
 
+    /// The setting that needs a Redis, if one does.
+    pub fn shares(&self) -> Option<&'static str> {
+        self.needs.redis
+    }
+
     /// Refuses what this gateway lacks something for.
     ///
     /// # Errors

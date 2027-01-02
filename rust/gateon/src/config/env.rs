@@ -28,6 +28,8 @@ pub struct Env {
     pub management: ManagementEnv,
     /// The proxies that are believed about who the client is.
     pub trusted_proxies: Vec<Network>,
+    /// What the nodes know together is there.
+    pub redis: RedisEnv,
     /// Who is never turned away, whatever a block says.
     pub never_blocked: Vec<Network>,
     /// Whether a backend may have a link-local address. All but the clouds'
@@ -145,6 +147,33 @@ pub struct TrafficEnv {
     pub at_backends: (Option<u32>, Duration),
     /// How much the lists of malicious addresses may have.
     pub feeds: FeedsEnv,
+}
+
+/// What the environment says of the Redis that the nodes share.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct RedisEnv {
+    /// Where it is. It is used then, whatever the settings say.
+    pub addr: Option<String>,
+    /// What it wants to hear.
+    pub password: Option<String>,
+    /// Which of its databases.
+    pub db: Option<u32>,
+}
+
+impl std::fmt::Debug for RedisEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RedisEnv").field("addr", &self.addr).field("db", &self.db).finish_non_exhaustive()
+    }
+}
+
+impl RedisEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        Ok(Self {
+            addr: text("REDIS_ADDR")?,
+            password: text("REDIS_PASSWORD")?,
+            db: text("REDIS_DB")?.map(|db| zero_or_more("REDIS_DB", &db)).transpose()?,
+        })
+    }
 }
 
 /// How much the lists of malicious addresses may have together.
@@ -327,9 +356,7 @@ impl Env {
             // A path with directories of its own is where it says.
             if file.components().count() > 1 { file } else { config_dir.join(file) }
         };
-        let port = |name: &str| -> Result<Option<u16>> {
-            Ok(text(name)?.map(|_| number(name, 0)).transpose()?.and_then(|p| u16::try_from(p).ok()))
-        };
+        let port = |name: &str| text(name)?.map(|said| count(name, &said)).transpose().map(port);
         let is_on = |name: &str| text(name).map(|text| text.is_some_and(|text| is_yes(&text)));
         Ok(Self {
             files: Files::find(file),
@@ -345,6 +372,7 @@ impl Env {
             },
             trusted_proxies: networks("GATEON_TRUSTED_PROXIES", text("GATEON_TRUSTED_PROXIES")?)?,
             never_blocked: networks("GATEON_MITIGATION_ALLOWLIST", text("GATEON_MITIGATION_ALLOWLIST")?)?,
+            redis: RedisEnv::from(&text)?,
             link_local_targets: is_on("GATEON_ALLOW_LINK_LOCAL_TARGETS")?,
             loopback_probes: is_on("GATEON_ALLOW_LOOPBACK_PROBE")?,
             path: var("PATH").unwrap_or_else(|| "/usr/sbin:/usr/bin:/sbin:/bin".into()),
@@ -372,6 +400,10 @@ fn text(name: &str, value: Option<OsString>) -> Result<Option<String>> {
     let value = value.map(OsString::into_string).transpose();
     let value = value.map_err(|_| invalid(format!("{name} is not valid UTF-8")))?;
     Ok(value.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()))
+}
+
+fn port(number: Option<usize>) -> Option<u16> {
+    number.and_then(|number| u16::try_from(number).ok())
 }
 
 fn long_enough(name: &str, secret: Option<String>) -> Result<Option<String>> {
@@ -501,6 +533,16 @@ mod tests {
         for (name, value) in [(AT_BACKENDS, "-1"), (BACKEND_PATIENCE, "0"), (BACKEND_PATIENCE, "soon")] {
             assert!(env(&[(name, value)], &[]).is_err_and(|e| e.message.contains(name)), "{name}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_redis_is_where_the_environment_says() -> Result<()> {
+        let set = [("REDIS_ADDR", "cache:6379"), ("REDIS_PASSWORD", "s3cret"), ("REDIS_DB", "3")];
+        let redis = env(&set, &[])?.redis;
+        assert!(!format!("{redis:?}").contains("s3cret"));
+        assert_eq!(redis, RedisEnv { addr: Some("cache:6379".into()), password: Some("s3cret".into()), db: Some(3) });
+        assert!(env(&[("REDIS_DB", "first")], &[]).is_err_and(|e| e.message.contains("REDIS_DB")));
         Ok(())
     }
 

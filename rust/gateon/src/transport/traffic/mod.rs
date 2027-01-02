@@ -38,7 +38,7 @@ use crate::domain::rule::Asked;
 use crate::domain::secret;
 use crate::domain::threat::{Finding, Outcome, Severity};
 use crate::domain::{forward, onward, target};
-use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Listener, Plan, Pool, Sink, Taken, Trouble, Way};
+use crate::usecase::{Control, Door, Forwarder, Gone, Incoming, Listener, Plan, Pool, Sink, Store, Taken, Trouble, Way};
 
 mod asking;
 #[cfg(test)]
@@ -85,6 +85,8 @@ mod screen;
 mod sight_tests;
 #[cfg(test)]
 mod socket_tests;
+#[cfg(test)]
+mod store_tests;
 mod tab;
 #[cfg(test)]
 mod tab_tests;
@@ -117,6 +119,8 @@ const PROBES: [&str; 3] = ["/healthz", "/readyz", "/grpc.health.v1.Health/Check"
 pub struct Traffic {
     control: Arc<Control>,
     forwarder: Forwarder,
+    /// What it knows together with the other nodes.
+    store: Rc<Store>,
     plan: RefCell<Arc<Plan>>,
     /// Where the names of this core's requests go on from.
     names: Cell<u64>,
@@ -134,7 +138,9 @@ impl Traffic {
     pub fn new(control: Arc<Control>) -> Self {
         let env = control.env();
         let forwarder = Forwarder::new(limits(&control), control.logger(), env.traffic.quiet_stream, env.traffic.longest_stream);
-        let plan = RefCell::new(control.plan());
+        let plan = control.plan();
+        let store = Rc::new(Store::new(control.clone()));
+        store.aim(plan.redis.as_ref());
         let most = env.traffic.most_brotli.unwrap_or_else(|| match control.tier().as_str() {
             "minimal" => 8,
             "enterprise" => 128,
@@ -145,7 +151,8 @@ impl Traffic {
         Self {
             control,
             forwarder,
-            plan,
+            store,
+            plan: RefCell::new(plan),
             names: Cell::new(start),
             encoders,
             crowd: Crowd::default(),
@@ -193,6 +200,7 @@ impl Traffic {
         }
         let plan = self.control.plan();
         self.forwarder.set_limits(limits(&self.control));
+        self.store.aim(plan.redis.as_ref());
         self.plan.replace(plan.clone());
         plan
     }
@@ -524,15 +532,22 @@ impl<S: Service> Entrance<S> {
         };
         if let Some((cache, key)) = passage.cache.and_then(|cache| Some((cache, keep::key(passage.req, &passage.draft)?))) {
             let is_head = passage.draft.method() == "HEAD";
-            let stored = cache.get(&key);
+            let (own, found);
+            let stored = if let Some(name) = &cache.shared {
+                found = self.traffic.store.kept(name, &key).await;
+                found.as_ref()
+            } else {
+                own = cache.get(&key);
+                own.as_deref()
+            };
             passage.tab.kept.set(Some(stored.is_some()));
             if let Some(stored) = stored {
-                return keep::give(&stored, outlet.without_service(), is_head).await;
+                return keep::give(stored, outlet.without_service(), is_head).await;
             }
             // One answer has to do for every client.
             passage.draft.set("Accept-Encoding", Change::Remove);
             if !is_head {
-                outlet.keep_in(Keeper::new(cache, key, passage.is_guarded));
+                outlet.keep_in(Keeper::new((cache, &self.traffic.store), key, passage.is_guarded));
             }
         }
         if let Some(accepted) = passage.draft.header("accept-encoding").filter(|_| !passage.eyes.is_empty()) {

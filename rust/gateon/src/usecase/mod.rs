@@ -60,6 +60,7 @@ mod rules;
 mod secure;
 mod settings;
 mod setup;
+mod store;
 mod study;
 mod system;
 mod threats;
@@ -90,8 +91,8 @@ pub use incoming::{Held, Incoming};
 pub use ledgers::{About, Book, Entry as Noted};
 pub use lessons::{Draft as Learned, Lesson, ROUTES as LEARNED, Taken};
 pub use link::{
-    Atlas, Busy, Cache, CachedAnswer, Caller, Head, Inspector, Judgment, Link, Login, Match, Memory, Porter, QUESTION, Read,
-    Rule, Runner, Seal, Settings, Stamp, Ticket, Turn, Wall, Who, is_pretending, is_repeated, is_worked,
+    Atlas, Busy, Cache, CachedAnswer, Caller, Head, Inspector, Judgment, Link, Login, Match, Memory, Porter, QUESTION, Rate,
+    Read, Rule, Runner, Seal, Settings, Stamp, Ticket, Turn, Wall, Who, is_pretending, is_repeated, is_worked,
 };
 pub use managed::By;
 pub use marks::Mark;
@@ -102,6 +103,7 @@ pub use plan::{Plan, Pool, Served, Way};
 pub use posture::Report;
 pub use relay::{Datagrams, relay};
 pub use rules::Wanted;
+pub use store::Store;
 pub use system::VERSION;
 pub use threats::Threat;
 pub use throng::Counts;

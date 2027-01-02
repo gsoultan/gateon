@@ -150,6 +150,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0138](./0138-a-rust-backend-has-a-limit-of-requests-and-is-told-who-the-client-is.md) | In Rust, a backend has a limit of requests at once, and may be told who the client is | Accepted |
 | [0139](./0139-a-rust-gateway-keeps-the-last-good-copy-of-every-ip-list.md) | In Rust, the gateway keeps the last good copy of every IP list | Accepted |
 | [0140](./0140-in-rust-others-are-asked-about-a-client-only-after-it-did-something.md) | In Rust, others are asked about a client only after it did something | Accepted |
+| [0141](./0141-rust-nodes-share-a-redis-and-do-without-it-safely.md) | Rust nodes share a Redis, and do without it safely | Accepted |
 
 ## Conventions
 

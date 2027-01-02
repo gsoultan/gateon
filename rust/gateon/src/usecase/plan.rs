@@ -24,6 +24,7 @@ use super::files::Files;
 use super::health::Check;
 use super::link::{Around, Atlas, Engine, Ground, Link};
 use super::secure::Secured;
+use super::store::{Server, server};
 use crate::config::Management;
 use crate::data::{WafException, WafRule};
 use crate::domain::balance::{Backend, Balance};
@@ -212,6 +213,8 @@ pub struct Plan {
     pub fence: Option<(Countries, Option<Arc<Atlas>>)>,
     /// Whether who is on a list of malicious addresses is turned away.
     pub turns_listed_away: bool,
+    /// What its nodes know together is there.
+    pub redis: Option<Arc<Server>>,
     /// The databases that are read, each with what its file was like.
     atlases: HashMap<PathBuf, (Stamp, Arc<Atlas>)>,
     /// What only somebody comes upon who looks for a way in, on any route.
@@ -285,6 +288,13 @@ impl Plan {
         self.fence = Some((list, atlas));
     }
 
+    fn share(&mut self, control: &Control, config: &GlobalConfig) {
+        match server(config.redis.as_ref(), &control.env.redis) {
+            Ok(server) => self.redis = server.map(Arc::new),
+            Err(e) => self.troubles.push(format!("nothing is shared with other nodes: {}", e.message)),
+        }
+    }
+
     fn decoy(&mut self, config: &GlobalConfig) {
         let set = config.security_advanced.as_ref().and_then(|all| all.deception.as_ref());
         (self.decoys, self.is_luring) = policy::decoys(set).unwrap_or_else(|e| {
@@ -353,6 +363,7 @@ impl Plan {
         let mut plan = Self { changes, written: control.written.load(Ordering::Acquire), ..Self::default() };
         (plan.rules, plan.exceptions) = control.rules_now((&before.rules, &before.exceptions));
         plan.fence(control, config, before);
+        plan.share(control, config);
         plan.decoy(config);
         plan.reach(control, files, before);
         let (routes, middlewares) = (objects.all::<v1::Route>(), objects.all::<v1::Middleware>());
@@ -392,9 +403,21 @@ impl Plan {
         let (options, tls) = (objects.all::<v1::TLSOption>(), config.tls.clone().unwrap_or_default());
         plan.wanted = on_demand::wanted(ways.iter().map(|(route, way)| (*route, way.rule.host())), &tls);
         plan.secured = Secured::read(&ways, &options, (&tls, &plan.wanted), files, &mut plan.troubles);
+        plan.miss();
         plan.enter(&ways, &objects.all::<v1::EntryPoint>(), before);
         plan.engines = ground.engines.into_inner();
         plan
+    }
+
+    /// Says which middlewares lack the Redis they need.
+    fn miss(&mut self) {
+        if self.redis.is_none() {
+            let lone = self.links.iter().filter_map(|((route, id), link)| Some((route, id, link.policy.shares()?)));
+            let told = lone.map(|(route, id, setting)| {
+                format!("middleware {id:?} of route {route:?} needs a Redis for {setting}, and this gateway has none")
+            });
+            self.troubles.extend(told.collect::<Vec<_>>());
+        }
     }
 
     fn enter(&mut self, ways: &[(&v1::Route, Arc<Way>)], entrypoints: &BTreeMap<String, Arc<v1::EntryPoint>>, before: &Self) {

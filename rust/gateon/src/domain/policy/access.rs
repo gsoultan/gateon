@@ -143,6 +143,16 @@ const ALL: [&str; 24] = [
     "required_scopes",
 ];
 
+impl Shows {
+    /// Where revoked ones are listed, if they are.
+    pub fn revoked(&self) -> Option<&str> {
+        match self {
+            Self::Jwt { revoked, .. } | Self::Paseto { revoked, .. } => revoked.as_deref(),
+            _ => None,
+        }
+    }
+}
+
 pub fn auth(f: &Fields<'_>, needs: &mut Needs) -> Result<Auth> {
     f.pass(&ALL);
     let of = f.text("type");
@@ -172,12 +182,16 @@ pub fn auth(f: &Fields<'_>, needs: &mut Needs) -> Result<Auth> {
     })
 }
 
+fn or(said: &str, usual: &str) -> String {
+    if said.is_empty() { usual } else { said }.to_owned()
+}
+
 fn revoked(f: &Fields<'_>, needs: &mut Needs) -> Result<Option<String>> {
     if !f.flag("enable_revocation", false)? {
         return Ok(None);
     }
     needs.redis = Some("enable_revocation");
-    Ok(Some(f.text("revocation_prefix").to_owned()))
+    Ok(Some(or(f.text("revocation_prefix"), "revoked_jti:")))
 }
 
 fn jwt(f: &Fields<'_>, needs: &mut Needs, is_oidc: bool) -> Result<Shows> {
@@ -204,7 +218,7 @@ fn jwt(f: &Fields<'_>, needs: &mut Needs, is_oidc: bool) -> Result<Shows> {
 fn api_key(f: &Fields<'_>, needs: &mut Needs) -> Result<Shows> {
     let keys = if f.flag("use_redis", false)? {
         needs.redis = Some("use_redis");
-        Keys::Shared(f.text("redis_prefix").to_owned())
+        Keys::Shared(or(f.text("redis_prefix"), "apikey:"))
     } else {
         let keys: Vec<(String, String)> = f.named("key_").into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
         if keys.is_empty() || keys.iter().any(|(key, _)| key.trim().is_empty()) {

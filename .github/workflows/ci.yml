@@ -255,10 +255,27 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
           rustup default "$RUST_VERSION"
 
+      # What the nodes of a gateway know together is in a Redis or in a cluster
+      # of them, and the two are spoken to in different ways. The tests fail
+      # without either, rather than pass having tried neither.
+      - name: Start a Redis and a Redis cluster
+        run: |
+          docker run -d --name redis -p 127.0.0.1:6379:6379 redis:7-alpine
+          docker run -d --name redis-cluster -p 127.0.0.1:7000:7000 redis:7-alpine \
+            redis-server --port 7000 --cluster-enabled yes --cluster-announce-ip 127.0.0.1
+          for name in "redis -p 6379" "redis-cluster -p 7000"; do
+            set -- $name
+            timeout 60 sh -c "until docker exec $1 redis-cli $2 $3 ping | grep -q PONG; do sleep 1; done"
+          done
+          docker exec redis-cluster redis-cli -p 7000 cluster addslotsrange 0 16383
+          timeout 60 sh -c 'until docker exec redis-cluster redis-cli -p 7000 cluster info | grep -q cluster_state:ok; do sleep 1; done'
+
       # A test that needs PostgreSQL fails here without the address, rather
       # than pass having tried SQLite alone.
       - name: The Rust gateway and the conformance suite are sound
         env:
+          GATEON_TEST_REDIS: 127.0.0.1:6379
+          GATEON_TEST_REDIS_CLUSTER: 127.0.0.1:7000
           GATEON_TEST_POSTGRES_URL: postgres://gateon:gateon@localhost:5432/gateon_test?sslmode=disable
         run: make rust
 

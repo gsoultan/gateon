@@ -23,6 +23,7 @@ mod objects;
 mod place;
 pub mod places;
 pub mod program;
+pub mod redis;
 pub mod remote;
 mod rules;
 pub mod threats;

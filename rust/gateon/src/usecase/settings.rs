@@ -10,6 +10,7 @@ use data_encoding::HEXLOWER;
 use gateon_proto::v1;
 
 use super::control::Control;
+use super::store::server;
 use super::trail::Note;
 use crate::config::Management;
 use crate::domain::fail::invalid;
@@ -96,6 +97,12 @@ impl Control {
         if proposed.management != stored.management {
             // The next start would fail over it.
             Management::of(&self.env, proposed.management.as_ref())?;
+        }
+        if proposed.redis != stored.redis
+            && server(proposed.redis.as_ref(), &self.env.redis)?.is_none()
+            && proposed.redis.as_ref().is_some_and(|redis| redis.enabled)
+        {
+            return Err(invalid("redis.addr: it is switched on, and nothing says where it is"));
         }
         if proposed.security_advanced != stored.security_advanced {
             policy::check_everywhere(proposed.security_advanced.as_ref())?;

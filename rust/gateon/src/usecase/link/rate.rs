@@ -26,13 +26,23 @@ pub struct Rate {
     /// How long all of them take.
     all: u64,
     parts: [Mutex<HashMap<Who, u64>>; PARTS],
+    /// What it is called where all nodes count together, if they do.
+    pub shared: Option<String>,
 }
 
 impl Rate {
-    pub(super) fn new(rate: &policy::Rate) -> Self {
+    pub(super) fn new(rate: &policy::Rate, name: &str) -> Self {
         let each = 60_000_000_000 / u64::from(rate.per_minute.max(1));
         let parts = std::array::from_fn(|_| Mutex::default());
-        Self { start: Instant::now(), each, all: each.saturating_mul(u64::from(rate.burst.max(1))), parts }
+        let shared = rate.is_shared.then(|| name.to_owned());
+        Self { start: Instant::now(), each, all: each.saturating_mul(u64::from(rate.burst.max(1))), parts, shared }
+    }
+
+    /// How long one request takes to come back, and how long all of them, in
+    /// microseconds with what is left of one.
+    pub(crate) fn micros(&self) -> (String, String) {
+        let text = |nanos: u64| format!("{}.{:03}", nanos / 1_000, nanos % 1_000);
+        (text(self.each), text(self.all))
     }
 
     /// Counts a request.
@@ -82,7 +92,7 @@ mod tests {
 
     #[test]
     fn an_allowance_comes_back_as_time_goes_by() {
-        let rate = Rate::new(&policy::Rate { per_minute: 60, burst: 2, of: policy::Counted::Address, is_shared: false });
+        let rate = Rate::new(&policy::Rate { per_minute: 60, burst: 2, of: policy::Counted::Address, is_shared: false }, "");
         let take = |n, at| rate.take_at(who(n), at);
         assert_eq!((take(1, 0), take(1, 0), take(2, 0)), (Ok(()), Ok(()), Ok(())));
         assert_eq!(take(1, SECOND / 4), Err(Duration::from_millis(750)));
@@ -93,7 +103,7 @@ mod tests {
 
     #[test]
     fn a_crowd_does_not_make_the_table_forget_who_is_over() {
-        let rate = Rate::new(&policy::Rate { per_minute: 60, burst: 9, of: policy::Counted::Address, is_shared: false });
+        let rate = Rate::new(&policy::Rate { per_minute: 60, burst: 9, of: policy::Counted::Address, is_shared: false }, "");
         assert!((0..9).all(|_| rate.take_at(who(0), 0).is_ok()));
         for n in 1..100_000 {
             let _ = rate.take_at(who(n), 0);

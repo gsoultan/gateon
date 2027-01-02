@@ -459,7 +459,7 @@ fn numbers(api: &mut Api) {
         let plan = at.control.plan();
         let of = |cause| flow::refused_for(&plan, cause);
         Ok(to_vec(&Limits {
-            rate_limit_rejected: keyed([("local", of(Cause::Rate)), ("redis", 0)]),
+            rate_limit_rejected: keyed([("local", of(Cause::Rate)), ("redis", of(Cause::SharedRate))]),
             inflight_rejected: keyed([
                 ("max_connections", of(Cause::Crowd) + of(Cause::Full)),
                 ("max_connections_per_ip", of(Cause::Client)),

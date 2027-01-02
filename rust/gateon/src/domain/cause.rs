@@ -75,6 +75,8 @@ causes! {
     Socket: Other, "waf_websocket", Some(("middleware_waf_websocket_closed_total", "reason", "refused"));
     /// There were too many of its client, or tenant.
     Rate: Rate, "ratelimit:local", Some(("middleware_ratelimit_rejected_total", "limiter_type", "local"));
+    /// There were too many of its client, or tenant, on all nodes.
+    SharedRate: Rate, "ratelimit:redis", Some(("middleware_ratelimit_rejected_total", "limiter_type", "redis"));
     /// Its client has too many at once.
     Client: Other, "max_connections_per_ip", None;
     /// There are too many at once.

@@ -128,7 +128,7 @@ async fn give((names, pieces): Given, mut answer: ResponseWriter) {
 }
 
 /// Nothing is the management API's here.
-struct NoGate;
+pub(super) struct NoGate;
 
 impl Service for NoGate {
     async fn call(&self, _: Request<'_>) -> Response {

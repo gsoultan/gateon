@@ -19,12 +19,10 @@ use super::screen::Eye;
 use super::tab::Tab;
 use crate::domain::cause::Cause;
 use crate::domain::claims::Claims;
-use crate::domain::policy::{
-    Change, Coding, Compress, Cors, Counted, Headers, Proto, Rate, Reroute, Transform, Work, for_anybody,
-};
+use crate::domain::policy::{Change, Coding, Compress, Cors, Counted, Headers, Proto, Reroute, Transform, Work, for_anybody};
 use crate::domain::rule::Asked;
 use crate::domain::threat::{Finding, Outcome, Severity};
-use crate::usecase::{Busy, Cache, Held, Incoming, Lesson, Link, Memory, Share, Trouble, Wall, Who};
+use crate::usecase::{Busy, Cache, Held, Incoming, Lesson, Link, Memory, Rate, Share, Trouble, Wall, Who};
 
 /// The largest body that is held so that a request can be sent again.
 const REPEATED: u64 = 1024 * 1024;
@@ -239,8 +237,31 @@ impl<'a> Passage<'a> {
             (Work::Module(_), Memory::Runner(runner)) => self.extended(runner).await,
             (Work::Firewall(_) | Work::Recognition(_), Memory::Wall(wall)) => self.walled(wall).await,
             (Work::Turnstile(how), Memory::People(people)) => self.personal(how, people).await,
+            (Work::Rate(how), Memory::Rate(rate)) => self.counted(how.of, rate).await,
             _ => self.remembered(link),
         }
+    }
+
+    /// Passes `ratelimit`.
+    async fn counted(&mut self, of: Counted, rate: &Rate) -> Result<(), Said> {
+        let address = || Some(Who::address(self.draft.client));
+        let who = match of {
+            Counted::Address => address(),
+            Counted::Tenant => self.tenant.or_else(address),
+            Counted::Headers | Counted::Fingerprint => None,
+        };
+        // What guards a route is not passed by because it is not there yet.
+        let who = who.ok_or_else(|| Said::text(StatusCode::SERVICE_UNAVAILABLE, super::NOT_AVAILABLE).because(Cause::Broken))?;
+        let together = match &rate.shared {
+            Some(name) => self.traffic.store.take(name, rate, who).await,
+            None => None,
+        };
+        let cause = if together.is_some() { Cause::SharedRate } else { Cause::Rate };
+        together.unwrap_or_else(|| rate.take(who)).map_err(|wait| {
+            self.told.find(refused("rate_limit", "abuse", Severity::Medium, "It sent more requests than the route takes."));
+            let said = Said::json(StatusCode::TOO_MANY_REQUESTS, self.draft.id, "too many requests").because(cause);
+            said.with("Retry-After", seconds(wait))
+        })
     }
 
     /// Passes one that remembers the requests before.
@@ -249,19 +270,6 @@ impl<'a> Passage<'a> {
         match (&link.policy.work, &link.memory) {
             (Work::Addresses(addresses), _) if addresses.admits(self.draft.client) => {}
             (Work::Addresses(_), _) => return Err(Said::text(StatusCode::FORBIDDEN, "Forbidden\n")),
-            (Work::Rate(Rate { is_shared: false, of: of @ (Counted::Address | Counted::Tenant), .. }), Memory::Rate(rate)) => {
-                let who = self.tenant.filter(|_| *of == Counted::Tenant).unwrap_or(client);
-                rate.take(who).map_err(|wait| {
-                    self.told.find(refused(
-                        "rate_limit",
-                        "abuse",
-                        Severity::Medium,
-                        "It sent more requests than the route takes.",
-                    ));
-                    let said = Said::json(StatusCode::TOO_MANY_REQUESTS, self.draft.id, "too many requests");
-                    said.with("Retry-After", seconds(wait))
-                })?;
-            }
             (Work::InFlight(_), Memory::InFlight(places)) => match places.enter(client) {
                 Some(busy) => self.busy.push(busy),
                 None if places.is_per_client => {
@@ -277,7 +285,7 @@ impl<'a> Passage<'a> {
                 })?;
                 self.after.push(After::Breaker(ticket));
             }
-            (Work::Cache(settings), Memory::Cache(cache)) if !settings.is_shared => self.cache = Some(cache),
+            (Work::Cache(_), Memory::Cache(cache)) => self.cache = Some(cache),
             // What guards a route is not passed by because it is not there
             // yet.
             _ => return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, super::NOT_AVAILABLE).because(Cause::Broken)),

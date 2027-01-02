@@ -12,7 +12,7 @@ mod updates;
 
 #[cfg(test)]
 pub use env::Files;
-pub use env::{Env, Registries, WafEnv};
+pub use env::{Env, RedisEnv, Registries, WafEnv};
 pub use global::Globals;
 pub use management::{Management, is_public};
 pub use sealed::seal;

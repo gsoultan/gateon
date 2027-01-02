@@ -36,6 +36,20 @@ impl Drop for Dir {
     }
 }
 
+/// A Redis, and a cluster of them, as the settings name them: what is at
+/// `GATEON_TEST_REDIS` and `GATEON_TEST_REDIS_CLUSTER`. A developer without
+/// one tests what happens when there is none; CI without one fails.
+pub fn redis() -> Result<Vec<String>> {
+    let named = ["GATEON_TEST_REDIS", "GATEON_TEST_REDIS_CLUSTER"].map(std::env::var);
+    match named {
+        [Ok(one), Ok(many)] => Ok(vec![one, format!("{many},{many}")]),
+        _ if std::env::var_os("CI").is_some() => Err(Error::internal_msg(
+            "GATEON_TEST_REDIS and GATEON_TEST_REDIS_CLUSTER are not both set, so Redis would go untested",
+        )),
+        _ => Ok(Vec::new()),
+    }
+}
+
 /// An empty database of each engine.
 ///
 /// PostgreSQL's is a new schema on the server `GATEON_TEST_POSTGRES_URL`

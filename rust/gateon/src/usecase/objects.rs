@@ -18,6 +18,7 @@ use kinetio_http::protobuf::Message;
 use super::control::Control;
 use super::files::Files;
 use super::guard;
+use super::store::server;
 use crate::config::{Env, Management};
 use crate::data::Records;
 use crate::domain::policy::Host;
@@ -385,7 +386,7 @@ impl Control {
         }
         let waf = config.waf.as_ref();
         Host {
-            has_redis: config.redis.as_ref().is_some_and(|redis| redis.enabled),
+            has_redis: server(config.redis.as_ref(), &self.env().redis).is_ok_and(|server| server.is_some()),
             trusts_cloudflare: self.env().trust_cloudflare || waf.is_some_and(|waf| waf.trust_cloudflare_headers),
             has_scanner: waf
                 .is_some_and(|w| !w.clamav_addr.is_empty() || w.clamav.as_ref().is_some_and(|c| !c.clamav_addr.is_empty())),

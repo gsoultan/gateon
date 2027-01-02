@@ -52,6 +52,12 @@ use crate::domain::policy::{Policy, Url, Work};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Who(u128);
 
+impl std::fmt::Display for Who {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:032x}", self.0)
+    }
+}
+
 impl Who {
     /// An address. Who has one IPv6 address has all of its /64.
     pub fn address(ip: IpAddr) -> Self {
@@ -207,11 +213,13 @@ impl Link {
             return Ok(before.clone());
         }
         let policy = Policy::read(from)?;
+        // One route and one middleware, and no two that only look like it.
+        let name = format!("{}:{}/{}:", around.route.len(), around.route, from.id);
         let memory = match &policy.work {
-            Work::Rate(rate) => Memory::Rate(Box::new(Rate::new(rate))),
+            Work::Rate(rate) => Memory::Rate(Box::new(Rate::new(rate, &name))),
             Work::InFlight(most) => Memory::InFlight(InFlight::new(most)),
             Work::Breaker(breaker) => Memory::Breaker(Breaker::new(breaker.clone())),
-            Work::Cache(cache) => Memory::Cache(Cache::new(cache)),
+            Work::Cache(cache) => Memory::Cache(Cache::new(cache, &name)),
             Work::Auth(auth) => Caller::new(auth, around)?.map_or(Memory::None, Memory::Caller),
             Work::Signature(how) => Memory::Key(hmac::Key::new(hmac::HMAC_SHA256, reveal(&how.secret)?.as_bytes())),
             Work::Countries(countries) => Memory::Atlas((around.atlas)(countries.database.as_deref())),
