@@ -18,7 +18,7 @@ use crate::domain::crawler::{claimed, maze};
 use crate::domain::policy::{Crawlers, Effort};
 use crate::domain::secret::random;
 use crate::domain::threat::Severity;
-use crate::usecase::{Porter, QUESTION, Seal, Stamp, Who, is_pretending, is_worked};
+use crate::usecase::{Fault, Porter, QUESTION, Seal, Stamp, Who, is_pretending, is_worked};
 
 /// What a browser is shown while it works.
 const PAGE: &str = include_str!("challenge.html");
@@ -97,7 +97,7 @@ impl Passage<'_> {
         if self.traffic.control.is_crawler(name, client)? {
             return Some(Ok(()));
         }
-        self.traffic.control.fault(client, SPOOFED);
+        self.traffic.control.fault(client, Fault::Impostor, SPOOFED);
         self.told.push(("somebody says to be a crawler, and has no address of its vendor", format!("{client} says {name}")));
         let why = format!("It says to be the crawler {name}, and has no address of its vendor.");
         self.told.find(refused("bot_detected", "bot", Severity::High, why));

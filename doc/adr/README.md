@@ -156,6 +156,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0144](./0144-rust-looks-back-at-what-the-firewall-let-through.md) | The Rust gateway looks back at what the firewall let through | Accepted |
 | [0145](./0145-rust-answers-at-a-terminal-and-copies-its-trail.md) | The Rust gateway answers at a terminal, and copies its audit trail to another host | Accepted |
 | [0146](./0146-rust-says-which-variables-it-does-not-read.md) | The Rust gateway says which variables it does not read | Accepted |
+| [0147](./0147-rust-tells-a-collector-and-the-dashboard-of-incidents.md) | The Rust gateway tells a collector and the dashboard of incidents | Accepted |
 
 ## Conventions
 

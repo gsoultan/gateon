@@ -67,6 +67,12 @@ impl Who {
         }
     }
 
+    /// The address, if it was made of one: of an IPv6 one, its network's first.
+    pub fn ip(self) -> IpAddr {
+        let ip = std::net::Ipv6Addr::from_bits(self.0);
+        ip.to_ipv4_mapped().map_or_else(|| std::net::Ipv6Addr::from_bits(self.0 >> 64 << 64).into(), IpAddr::V4)
+    }
+
     /// Somebody who has shown who they are. Nobody can choose a name that is
     /// counted as another's.
     pub fn known_by(name: &str) -> Self {

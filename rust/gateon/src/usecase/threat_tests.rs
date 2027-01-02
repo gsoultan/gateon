@@ -31,6 +31,11 @@ pub(crate) fn finding(kind: &'static str, outcome: Outcome) -> Finding {
     }
 }
 
+/// One that is the doing of a backend.
+pub(crate) fn of_backend() -> Finding {
+    Finding { is_of_backend: true, ..finding("waf_blocked", Outcome::Blocked) }
+}
+
 pub(crate) fn see(control: &Control, finding: Finding, client: [u8; 4], route: &str) {
     let client = Some(IpAddr::from(client));
     control.witness(finding, (client, route), |finding| Sighting {

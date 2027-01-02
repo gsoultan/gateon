@@ -16,6 +16,7 @@ use beerus::Level;
 use gateon_proto::v1::{GlobalConfig, IPReputationIntegration};
 use kinetio_http::Method;
 
+use super::conduct::Fault;
 use super::control::Control;
 use super::feeds::settings;
 use crate::data::remote::{Ask, ask};
@@ -175,7 +176,7 @@ impl Control {
             self.opinions.know(ip);
         }
         if let Some((sure, provider)) = surest {
-            self.fault(ip, f64::from(sure) / 2.0);
+            self.fault(ip, Fault::Opinion, f64::from(sure) / 2.0);
             self.report(ip, sure, provider);
         }
     }

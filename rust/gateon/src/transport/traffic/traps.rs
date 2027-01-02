@@ -18,7 +18,7 @@ use super::reply::Said;
 use crate::domain::policy::{Change, Tarpit};
 use crate::domain::threat::{Finding, Severity};
 use crate::domain::trap::{Decoys, caught, is_led, own_link};
-use crate::usecase::Plan;
+use crate::usecase::{Fault, Plan};
 
 /// What falling for a decoy counts for.
 const FELL: f64 = 50.0;
@@ -92,7 +92,7 @@ impl<'a> Passage<'a> {
         if let Some(what) = decoys.caught(&self.draft.path.routed, |name| super::first(self.req, name)) {
             let client = self.draft.client;
             let is_known = self.traffic.control.threat(client) >= FELL;
-            self.traffic.control.fault(client, FELL);
+            self.traffic.control.fault(client, Fault::Trap, FELL);
             self.told.push(("somebody fell for a decoy", format!("{client} came for {what}")));
             self.told.find(fell(format!("It came for {what}, which nobody has a reason to do.")));
             let nonsense = if decoys.is_teasing && is_known { self.traffic.nonsense() } else { None };

@@ -16,7 +16,7 @@ use crate::domain::graphql::{Refusal, judge};
 use crate::domain::json::has_twins;
 use crate::domain::multipart::{boundary, is_form, parts};
 use crate::domain::policy::Graphql;
-use crate::usecase::{Body, Held};
+use crate::usecase::{Body, Fault, Held};
 
 /// The largest body a query is looked for in.
 const LARGEST: u64 = 10 * 1024 * 1024;
@@ -123,7 +123,7 @@ impl Passage<'_> {
             Err(Refusal::Forbidden(why)) => (StatusCode::FORBIDDEN, format!("{why}\n")),
         };
         if status == StatusCode::FORBIDDEN {
-            self.traffic.control.fault(self.draft.client, POINTS);
+            self.traffic.control.fault(self.draft.client, Fault::Query, POINTS);
         }
         Err(Said::text(status, why))
     }

@@ -4,6 +4,7 @@
 //! What the operator configures: the environment and `global.json`.
 
 mod env;
+mod events;
 mod given;
 mod global;
 mod management;
@@ -13,6 +14,7 @@ mod updates;
 #[cfg(test)]
 pub use env::Files;
 pub use env::{Env, RedisEnv, Registries, WafEnv};
+pub use events::{Collector, EventEnv};
 pub use global::Globals;
 pub use management::{Management, PORT, is_public};
 pub use sealed::seal;

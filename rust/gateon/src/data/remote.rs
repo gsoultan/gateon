@@ -59,6 +59,28 @@ fn explained(e: &ClientError) -> Error {
     failed(&e.to_string())
 }
 
+/// Somebody who asks one service again and again, and keeps the connection.
+#[derive(Debug)]
+pub struct Asker(Client);
+
+impl Asker {
+    /// One who takes an answer of `most` bytes, and waits for so long.
+    ///
+    /// # Errors
+    /// When the system's authorities or the proxy cannot be used.
+    pub async fn new(most: usize, patience: Duration) -> Result<Self> {
+        client(most, patience).await.map(Self)
+    }
+
+    /// As [`ask`].
+    ///
+    /// # Errors
+    /// As [`ask`].
+    pub async fn ask(&self, ask: &Ask<'_>) -> Result<Answer> {
+        send(&self.0, ask).await
+    }
+}
+
 async fn client(most: usize, patience: Duration) -> Result<Client> {
     let trusted = kinetio::spawn_blocking(ClientConfig::system).await.map_err(Error::internal)?;
     let client = Client::builder().timeout(patience).connect_timeout(CONNECTING.min(patience)).max_response_size(most);

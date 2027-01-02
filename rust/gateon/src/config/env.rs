@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use beerus::Result;
 
+use super::events::EventEnv;
 use super::given;
 use super::updates::UpdatesEnv;
 use crate::domain::fail::invalid;
@@ -65,6 +66,8 @@ pub struct Env {
     pub updates: UpdatesEnv,
     /// Who gets a copy of the audit trail.
     pub copies: CopyEnv,
+    /// Who is told of security events.
+    pub events: EventEnv,
     /// Whether Cloudflare's headers are believed, whatever the settings say.
     pub trust_cloudflare: bool,
     /// The first-run setup token, instead of a random one.
@@ -553,6 +556,7 @@ impl Env {
             publish_patience: time("GATEON_PUBLISH_TIMEOUT", text("GATEON_PUBLISH_TIMEOUT")?, Duration::from_secs(120))?,
             registries: Registries::from(&text)?,
             copies: CopyEnv::from(&text)?,
+            events: EventEnv::from(&text)?,
             updates: UpdatesEnv::from(&text, &UpdatesEnv::is_there)?,
             secret_references: list(text("GATEON_MIDDLEWARE_SECRET_REFS")?),
             trust_cloudflare: is_on("GATEON_TRUST_CLOUDFLARE_HEADERS")?,
@@ -658,7 +662,7 @@ mod tests {
     #[test]
     fn what_is_set_and_not_read_is_known() -> Result<()> {
         let set = [
-            ("GATEON_SIEM_TOKEN", "x"),
+            ("GATEON_PPROF_ADDR", "x"),
             ("GATEON_MAX_HEADER_BYTES", "4096"),
             ("GATEON_MAX_CONN_PER_IP", "5"),
             ("GATEON_TLS_EMAIL", "a@a.example"),
@@ -666,7 +670,7 @@ mod tests {
             ("HOME", "/"),
         ];
         let env = env(&set, &[])?;
-        assert_eq!(env.start.unread, ["GATEON_MAX_CONN_PER_IP", "GATEON_SIEM_TOKEN"]);
+        assert_eq!(env.start.unread, ["GATEON_MAX_CONN_PER_IP", "GATEON_PPROF_ADDR"]);
         assert_eq!(env.traffic.heads, (Some(4096), None));
         Ok(())
     }

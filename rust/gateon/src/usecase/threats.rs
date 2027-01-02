@@ -22,11 +22,13 @@ use kinetio_http::json::to_string;
 use super::accounts::now;
 use super::control::Control;
 use super::feeds::is_believed;
+use super::incidents::Incidents;
 use crate::data::places::Places;
 pub use crate::data::threats::Threat;
 use crate::data::threats::{Asked, Threats, Totals};
 use crate::domain::audit::{self, written};
 use crate::domain::fingerprint::apart;
+use crate::domain::incident::{Signal, is_held};
 use crate::domain::network::client;
 use crate::domain::redact;
 use crate::domain::secret;
@@ -77,6 +79,10 @@ struct Open {
     counted: (i64, Instant),
 }
 
+/// Of whom a finding is, its name, how many requests it was in and when the
+/// last was.
+type More = (IpAddr, String, i64, i64);
+
 /// What is to be written.
 #[derive(Debug, Default)]
 struct Unwritten {
@@ -96,6 +102,8 @@ pub(super) struct Found {
     totals: Mutex<Option<(Instant, Arc<Numbers>)>>,
     /// How many there was no room for.
     lost: AtomicU64,
+    /// What of it belongs together.
+    pub(super) incidents: Incidents,
 }
 
 /// The numbers of all findings, and the newest of them.
@@ -155,9 +163,12 @@ impl Found {
 
     /// The findings that are no rows yet; what has to be written of the
     /// others is put with what is unwritten.
-    fn gather(&self, unwritten: &mut Unwritten) -> Vec<(String, i64, Sighting)> {
-        let mut new = Vec::new();
-        self.open.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, open| {
+    ///
+    /// After them come those that are more by now, where they are held against
+    /// somebody.
+    fn gather(&self, unwritten: &mut Unwritten) -> (Vec<(String, i64, Sighting)>, Vec<More>) {
+        let (mut new, mut again) = (Vec::new(), Vec::new());
+        self.open.lock().unwrap_or_else(PoisonError::into_inner).retain(|like, open| {
             let is_over = open.began.elapsed() >= WHILE;
             if let Some(sighting) = open.sighting.take() {
                 open.counted = (open.hits, Instant::now());
@@ -165,10 +176,13 @@ impl Found {
             } else if open.hits > open.counted.0 && (is_over || open.counted.1.elapsed() >= COUNTED) {
                 open.counted = (open.hits, Instant::now());
                 unwritten.more.insert(open.id.clone(), (open.hits, open.last_at));
+                if let Some(ip) = like.client.filter(|_| is_held(&like.kind, like.outcome)) {
+                    again.push((ip, open.id.clone(), open.hits, open.last_at));
+                }
             }
             !is_over
         });
-        new
+        (new, again)
     }
 
     fn show(&self, row: &Threat) {
@@ -281,6 +295,27 @@ impl Control {
         self.found.add(like, Found::room(&self.tier()).0, || sighting(finding));
     }
 
+    /// Makes rows of what was found, and sees what belongs together.
+    fn take_in(&self, unwritten: &mut Unwritten, most: usize) {
+        let (new, again) = self.found.gather(unwritten);
+        if !new.is_empty() {
+            let config = self.config();
+            let places = self.geoip(config.geoip.as_ref()).and_then(|(path, _)| Places::open(&path));
+            for one in new {
+                let found = &one.2.finding;
+                let held = (!found.is_of_backend && is_held(&found.kind, found.outcome)).then(|| Signal::of(found));
+                let row = row(one, places.as_ref());
+                self.found.show(&row);
+                self.relate(&row, held);
+                if unwritten.rows.len() < most { unwritten.rows.push(row) } else { self.found.lose() }
+            }
+        }
+        for (ip, id, hits, last) in again {
+            self.relate_more(ip, (&id, hits, last));
+        }
+        self.tidy_incidents();
+    }
+
     /// Writes down what was found, and lets go of what was kept long enough.
     /// What cannot be written waits, as long as there is room.
     ///
@@ -289,16 +324,7 @@ impl Control {
     pub fn tend_threats(&self) -> Result<()> {
         let ((_, most), kept) = Found::room(&self.tier());
         let mut unwritten = self.found.unwritten.lock().unwrap_or_else(PoisonError::into_inner);
-        let new = self.found.gather(&mut unwritten);
-        if !new.is_empty() {
-            let config = self.config();
-            let places = self.geoip(config.geoip.as_ref()).and_then(|(path, _)| Places::open(&path));
-            for one in new {
-                let row = row(one, places.as_ref());
-                self.found.show(&row);
-                if unwritten.rows.len() < most { unwritten.rows.push(row) } else { self.found.lose() }
-            }
-        }
+        self.take_in(&mut unwritten, most);
         if unwritten.more.len() > most {
             unwritten.more.clear();
         }

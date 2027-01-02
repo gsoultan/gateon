@@ -149,6 +149,18 @@ pub fn is_feed(url: &str) -> Result<()> {
     fetched("an IP reputation feed", url, Near::Loopback)
 }
 
+/// Checks where security events are sent. What follows a question mark is often
+/// a key, and goes only where nobody can read it on the way, as a token does.
+///
+/// # Errors
+/// Why they are not sent there.
+pub fn is_collector(url: &str, has_token: bool) -> Result<()> {
+    let near = if has_token || url.contains('?') { Near::Loopback } else { Near::Anywhere };
+    // The address is not repeated: it may have that key in it.
+    fetched("the collector of security events", url, near)
+        .map_err(|_| invalid("GATEON_SIEM_ENDPOINT has to be a whole https:// URL without a name and a password in it; http:// does for a loopback address, and elsewhere where neither a token nor a query is sent"))
+}
+
 /// Whether what clients ask, and a token, may be sent there.
 pub fn is_worker(url: &str) -> bool {
     base("the advisory worker", url, Near::Loopback).is_ok()

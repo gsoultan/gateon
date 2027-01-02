@@ -10,11 +10,12 @@ use std::time::Duration;
 use beerus::Result;
 
 use super::tests::{ask, gated_with, move_in, set_up, to_its_end};
+use crate::config::{Collector, Env, EventEnv};
 use crate::domain::threat::Outcome;
 use crate::scratch;
-use crate::usecase::Taken;
 use crate::usecase::first_run_tests::signed_in;
 use crate::usecase::threat_tests::{finding, see};
+use crate::usecase::{Fault, Taken};
 
 /// Somebody who watches `path` from now on.
 fn watching(addr: SocketAddr, path: &str, caller: &str) -> Result<TcpStream> {
@@ -135,4 +136,41 @@ fn who_switches_second_opinions_on_sees_whether_anybody_gives_them() -> Result<(
         })?;
     }
     Ok(())
+}
+
+#[test]
+fn incidents_and_who_is_trusted_the_least_are_listed() -> Result<()> {
+    let dir = scratch::Dir::new()?;
+    let caller = set_up(&dir)?;
+    let events = EventEnv {
+        to: Some(Collector::Web("https://siem.example/in?key=s3cr3t".into())),
+        way: "http".into(),
+        room: 64,
+        ..EventEnv::default()
+    };
+    let moved = move_in(&dir);
+    let change = |env: &mut Env| {
+        moved(env);
+        env.events = events;
+    };
+    gated_with(change, |addr, control| {
+        let get = |path: &str| ask(addr, &format!("GET {path}"), &[("authorization", caller.as_str())], "");
+        for client in [1, 2] {
+            (0..3).for_each(|_| see(control, finding("waf_blocked", Outcome::Blocked), [11, 0, 0, client], "r"));
+        }
+        control.fault([11, 0, 0, 3].into(), Fault::Attack, 30.0);
+        control.tend_threats()?;
+        let (status, told) = get("/v1/security/incidents?limit=1")?;
+        assert!(status == 200 && told.contains(r#""totalSeen":2,"retained":2"#), "{told}");
+        assert!(told.contains(r#""signalCount":3"#) && told.contains(r#""techniques":[{"id":"T1190""#), "{told}");
+        assert_eq!(told.matches(r#""sourceKey""#).count(), 1);
+        let (_, told) = get("/v1/security/reputations")?;
+        assert!(told.contains(r#""fingerprint":"11.0.0.3","score":70"#) && told.contains(r#""violationCount":1"#), "{told}");
+        assert!(told.contains(r#""history":["attack refused"]"#), "{told}");
+        let (_, told) = get("/v1/security/posture")?;
+        let siem = told.split(r#""siem":"#).nth(1).unwrap_or_default();
+        let shown = r#"{"enabled":true,"endpoint":"https://siem.example/in","format":"json","transport":"http","queueSize":64,"#;
+        assert!(siem.starts_with(shown) && siem.contains(r#""enqueued":2"#) && !told.contains("s3cr3t"), "{told}");
+        Ok(())
+    })
 }

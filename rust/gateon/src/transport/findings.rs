@@ -4,6 +4,7 @@
 //! What was found out about those who send requests, and what is done about
 //! them.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use beerus::Result;
@@ -12,10 +13,11 @@ use gateon_proto::v1;
 use kinetio_http::json::{ToJson, to_string, to_vec};
 
 use super::accounts::id;
-use super::api::{Access, Api, At, json, nothing, number, text};
+use super::api::{Access, Api, At, json, number, text};
 use super::watch;
 use crate::domain::audit;
 use crate::domain::fingerprint::apart;
+use crate::domain::incident::Incident;
 use crate::domain::role::{Action, Resource};
 use crate::usecase::{Control, Fixer, Threat};
 
@@ -24,6 +26,8 @@ const WRITE: Access = Access::Role(Action::Write, Resource::Diagnostics);
 
 /// How often those who watch are told of what was found.
 const SOON: Duration = Duration::from_secs(1);
+/// How many incidents are listed when nobody says.
+const INCIDENTS: usize = 100;
 
 /// A finding as the dashboard's first page reads it, whose names are not
 /// those of the API.
@@ -99,10 +103,10 @@ impl From<&Threat> for Sighted {
 
 #[derive(ToJson)]
 struct Incidents {
-    incidents: [(); 0],
+    incidents: Vec<Arc<Incident>>,
     #[json(rename = "totalSeen")]
     seen: u64,
-    retained: u64,
+    retained: usize,
     #[json(rename = "generatedAt")]
     at: String,
 }
@@ -147,9 +151,12 @@ fn found(api: &mut Api) {
     );
     api.op("ListReputations", READ)
         .rest("GET /v1/security/reputations", |input| Ok(v1::ListReputationsRequest { limit: number(input, "limit") }))
-        .run(async |_: At, _: v1::ListReputationsRequest| Ok(v1::ListReputationsResponse::default()));
-    api.op("ListIncidents", READ).rest("GET /v1/security/incidents", nothing).run_json(async |_: At, (): ()| {
-        Ok(to_vec(&Incidents { incidents: [], seen: 0, retained: 0, at: audit::written(audit::now()) }))
+        .run(async |at: At, asked: v1::ListReputationsRequest| at.run(move |c| Ok(c.reputations(asked.limit))).await);
+    let most = |input: &HttpInput<'_>| Ok(number(input, "limit"));
+    api.op("ListIncidents", READ).rest("GET /v1/security/incidents", most).run_json(async |at: At, most: i32| {
+        let most = usize::try_from(most).ok().filter(|most| *most > 0).unwrap_or(INCIDENTS);
+        let (incidents, seen, retained) = at.control.incidents(most);
+        Ok(to_vec(&Incidents { incidents, seen, retained, at: audit::written(audit::now()) }))
     });
 }
 

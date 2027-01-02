@@ -17,7 +17,7 @@ use super::notes::{Notes, refused};
 use super::walls::{ATTACK, FORM, ODD, finding, is_held_against, is_observed, threat};
 use crate::domain::socket::{BUSY, LARGE, Messages, Next, REFUSED};
 use crate::domain::threat::{Finding, Outcome, Place, Severity};
-use crate::usecase::{Head, Listener, Noted, Read, Wall};
+use crate::usecase::{Fault, Head, Listener, Noted, Read, Wall};
 
 /// What the operator is told first.
 const WHERE: &str = "In a WebSocket message: ";
@@ -87,7 +87,7 @@ impl<'a> Ears<'a> {
         told.push(("what came over a WebSocket is odd", why.to_owned()));
         told.write(self.traffic, self.req, self.draft.is_tls, (self.draft.client, self.route));
         if code.is_some() {
-            self.traffic.control.fault(self.draft.client, ODD);
+            self.traffic.control.fault(self.draft.client, Fault::Oddity, ODD);
         }
     }
 
@@ -145,7 +145,7 @@ impl<'a> Ears<'a> {
             return Ok(());
         }
         if is_held_against(decision) {
-            self.traffic.control.fault(self.draft.client, ATTACK);
+            self.traffic.control.fault(self.draft.client, Fault::Attack, ATTACK);
         }
         Err(REFUSED)
     }

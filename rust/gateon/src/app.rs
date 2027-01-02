@@ -17,7 +17,7 @@ use kinetio_http::Config;
 use crate::config::{Env, Management};
 use crate::listening::{Limit, Listening, Sweeper};
 use crate::transport::{self, Traffic};
-use crate::usecase::{Control, CopyLink, Door, Health};
+use crate::usecase::{Control, CopyLink, Door, Health, Outlet};
 
 /// A body that no operation streams is read by the gate, under a limit of its
 /// own; what arrives here has none.
@@ -54,6 +54,10 @@ pub fn run() -> Result<()> {
     if let Some(to) = &control.env().copies.to {
         log.info("the audit trail is copied to another host", &[("to", &to.host), ("port", &to.port)]);
     }
+    if let Some((events, _)) = control.sent_events() {
+        let about: [(&str, &dyn std::fmt::Display); 2] = [("to", &events.shown()), ("format", &events.format.name())];
+        log.info("security events are sent to a collector", &about);
+    }
     is_free(management.addr)?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
     let doors: Vec<(Door, Limit)> = control.doors().into_iter().map(|door| limited(&control, door)).collect();
@@ -72,7 +76,7 @@ pub fn run() -> Result<()> {
 
 /// Gives the core all that has to be done now and then.
 fn tended(app: App, control: &Arc<Control>, log: &Logger) -> App {
-    let all = [tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file, copy];
+    let all = [tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file, copy, report];
     all.into_iter().fold(app, |app, job| app.server(job(control, log.clone()))).server(look(control, log))
 }
 
@@ -95,6 +99,7 @@ fn finish(control: &Control, log: &Logger) {
         log.warn("what was found last could not be written down", &[("err", &e)]);
     }
     control.send_last_copies();
+    control.send_last_events();
 }
 
 /// Writes down what was found out about requests, and what firewalls decided.
@@ -335,6 +340,18 @@ fn copy(control: &Arc<Control>, log: Logger) -> Job {
         Ok(())
     };
     Job::new("audit-copy", COPIED, work).logger(log)
+}
+
+/// Sends security events to their collector.
+fn report(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, outlet) = (control.clone(), Cell::new(Outlet::default()));
+    let work = async move |_: Ctx| {
+        let mut held = outlet.take();
+        control.send_events(&mut held).await;
+        outlet.set(held);
+        Ok(())
+    };
+    Job::new("security-events", COPIED, work).logger(log)
 }
 
 /// How often the files of traces are seen to.

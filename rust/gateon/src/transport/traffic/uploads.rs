@@ -13,7 +13,7 @@ use crate::domain::multipart::is_form;
 use crate::domain::policy::Uploads;
 use crate::domain::threat::Severity;
 use crate::domain::upload::Refusal;
-use crate::usecase::{Body, Held, Inspector, Judgment};
+use crate::usecase::{Body, Fault, Held, Inspector, Judgment};
 
 /// What malware counts for, and a file that is not allowed.
 const MALWARE: f64 = 45.0;
@@ -69,7 +69,7 @@ impl Passage<'_> {
             Judgment::Refused(Refusal::Malware(why)) => (StatusCode::FORBIDDEN, why, MALWARE, HARMFUL),
             Judgment::Infected(name) => (StatusCode::FORBIDDEN, format!("Malware detected: {name}"), MALWARE, HARMFUL),
         };
-        self.traffic.control.fault(self.draft.client, points);
+        self.traffic.control.fault(self.draft.client, Fault::Upload, points);
         let (kind, category, severity) = kind;
         self.told.find(refused(kind, category, severity, format!("It sent a file: {why}.")));
         let answer = said(status, &why);

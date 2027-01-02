@@ -19,7 +19,7 @@ use crate::domain::fingerprint::apart;
 use crate::domain::policy::Change;
 use crate::domain::suspicion::{MEASURED, SAMPLE, broken, hidden, is_forged, is_no_browser, is_noise};
 use crate::domain::threat::{Finding, Outcome, Place, Severity};
-use crate::usecase::{Body, Head, Held, Noted, Read, Settings, Wall, is_repeated};
+use crate::usecase::{Body, Fault, Head, Held, Noted, Read, Settings, Wall, is_repeated};
 
 /// What everybody is told who is refused. It does not say which rule it was:
 /// an attacker would try until it says nothing.
@@ -263,7 +263,7 @@ impl<'a> Passage<'a> {
             return Ok(());
         }
         self.told.push(("the firewall refused a request", why));
-        self.traffic.control.fault(self.draft.client, ODD);
+        self.traffic.control.fault(self.draft.client, Fault::Oddity, ODD);
         Err(refusal(status))
     }
 
@@ -390,7 +390,7 @@ impl<'a> Passage<'a> {
         if is_held_against(decision) {
             let found = decision.finding().map(|found| (found.rule().id.0, found.matched()));
             self.tried = Some(self.traffic.control.tried((found, self.req.target())));
-            self.traffic.control.fault(self.draft.client, ATTACK);
+            self.traffic.control.fault(self.draft.client, Fault::Attack, ATTACK);
         }
         debug_assert!(!wall.how.is_watching());
         Err(refusal(decision.status()))

@@ -14,9 +14,11 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use beerus::Result;
+use gateon_proto::v1;
 
 use super::control::Control;
 use super::link::Who;
+use crate::domain::audit;
 use crate::domain::secret::random;
 
 /// How many parts the table has, so that cores rarely wait for each other.
@@ -25,11 +27,50 @@ const PARTS: usize = 16;
 /// megabytes.
 const MOST: usize = 4096;
 
+/// How many of them are listed when nobody says, and at the most.
+const LISTED: (usize, usize) = (50, 1_000);
+
 const HOUR: u64 = 3600;
 /// After how long without another fault the ones before do not count.
 const FORGIVEN: u64 = 24 * HOUR;
 /// How long the first trap costs, the second, and so on.
 const BANS: [u64; 4] = [HOUR / 4, HOUR, 6 * HOUR, 24 * HOUR];
+
+/// What somebody did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// A request that the firewall refused as an attack.
+    Attack,
+    /// A request, or a message, that is like none a client of its own sends.
+    Oddity,
+    /// A query that is not allowed.
+    Query,
+    /// A file that is not taken.
+    Upload,
+    /// It said to be a crawler that it is not.
+    Impostor,
+    /// It walked into a trap.
+    Trap,
+    /// Others say that it does harm.
+    Opinion,
+    /// The advisory worker found an attack.
+    Advice,
+}
+
+impl Fault {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Attack => "attack refused",
+            Self::Oddity => "malformed request",
+            Self::Query => "query not allowed",
+            Self::Upload => "upload refused",
+            Self::Impostor => "false crawler",
+            Self::Trap => "trap",
+            Self::Opinion => "reported by others",
+            Self::Advice => "advisory finding",
+        }
+    }
+}
 
 /// What is known of one client. Times are in seconds since the start.
 #[derive(Clone, Copy, Debug, Default)]
@@ -44,6 +85,8 @@ struct Record {
     traps: u32,
     /// Until when it is turned away.
     until: u64,
+    /// What it did last, the newest first.
+    last: [Option<Fault>; 3],
 }
 
 impl Record {
@@ -53,6 +96,13 @@ impl Record {
         #[expect(clippy::cast_precision_loss, reason = "a gateway does not run for so long")]
         let hours = now.saturating_sub(self.at) as f64 / HOUR as f64;
         (self.threat - hours / (1.0 + f64::from(self.faults) / 5.0)).max(0.0)
+    }
+
+    fn remember(&mut self, fault: Fault) {
+        self.last.rotate_right(1);
+        if let Some(newest) = self.last.first_mut() {
+            *newest = Some(fault);
+        }
     }
 
     fn is_forgiven(&self, now: u64) -> bool {
@@ -110,7 +160,7 @@ impl Conduct {
             Record::default()
         });
         if record.is_forgiven(now) {
-            (record.faults, record.traps) = (0, 0);
+            (record.faults, record.traps, record.last) = (0, 0, [None; 3]);
         }
         record.threat = record.threat_at(now);
         record.faults = record.faults.saturating_add(1);
@@ -118,8 +168,9 @@ impl Conduct {
         Some(how(record))
     }
 
-    fn fault_at(&self, who: Who, points: f64, now: u64) {
+    fn fault_at(&self, who: Who, (fault, points): (Fault, f64), now: u64) {
         self.change(who, now, |record| {
+            record.remember(fault);
             let times = 1.0 + f64::from(record.faults).log2();
             record.threat = (record.threat + points * times).min(100.0);
         });
@@ -130,11 +181,26 @@ impl Conduct {
             let step = usize::try_from(record.traps).unwrap_or(usize::MAX).min(BANS.len() - 1);
             let seconds = BANS.get(step).copied().unwrap_or(FORGIVEN);
             record.traps = record.traps.saturating_add(1);
+            record.remember(Fault::Trap);
             record.threat = 100.0;
             record.until = record.until.max(now + seconds);
             seconds
         });
         banned.unwrap_or_default()
+    }
+
+    /// The `most` clients who are the greatest threat now.
+    fn worst(&self, most: usize, now: u64) -> Vec<(Who, Record)> {
+        let mut all = Vec::new();
+        for part in &self.parts {
+            let part = part.lock().unwrap_or_else(PoisonError::into_inner);
+            let is_told = |record: &Record| record.until > now || record.threat_at(now) > 0.0;
+            all.extend(part.iter().filter(|(_, record)| is_told(record)).map(|(who, record)| (*who, *record)));
+            drop(part);
+            all.sort_unstable_by(|(_, a), (_, b)| b.order(a, now));
+            all.truncate(most);
+        }
+        all
     }
 
     fn release(&self, who: Who) -> bool {
@@ -174,10 +240,25 @@ impl Control {
     }
 
     /// Somebody did what attackers do, which is worth so many points.
-    pub fn fault(&self, ip: IpAddr, points: f64) {
+    pub fn fault(&self, ip: IpAddr, fault: Fault, points: f64) {
         if self.why_never_blocked(ip).is_none() {
-            self.conduct.fault_at(Who::address(ip), points, self.conduct.now());
+            self.conduct.fault_at(Who::address(ip), (fault, points), self.conduct.now());
         }
+    }
+
+    /// The clients that are trusted the least: `most` of them, or as many as
+    /// is usual.
+    pub fn reputations(&self, most: i32) -> v1::ListReputationsResponse {
+        let most = usize::try_from(most).ok().filter(|most| *most > 0).map_or(LISTED.0, |most| most.min(LISTED.1));
+        let (now, clock) = (self.conduct.now(), audit::now());
+        let told = |(who, record): (Who, Record)| v1::Reputation {
+            fingerprint: who.ip().to_string(),
+            score: if record.until > now { 0.0 } else { 100.0 - record.threat_at(now) },
+            last_event: audit::written(clock - i64::try_from(now.saturating_sub(record.at)).unwrap_or(0) * 1_000_000),
+            violation_count: i32::try_from(record.faults).unwrap_or(i32::MAX),
+            history: record.last.iter().flatten().map(|fault| fault.name().to_owned()).collect(),
+        };
+        v1::ListReputationsResponse { reputations: self.conduct.worst(most, now).into_iter().map(told).collect() }
     }
 
     /// Turns somebody away who walked into a trap, and says for how long.
@@ -218,14 +299,14 @@ mod tests {
     #[test]
     fn what_somebody_did_counts_for_less_as_time_goes_by() {
         let conduct = Conduct::default();
-        conduct.fault_at(who(1), 10.0, 1);
+        conduct.fault_at(who(1), (Fault::Attack, 10.0), 1);
         assert_eq!((threat(&conduct, 1, 1), threat(&conduct, 2, 1)), (10.0, 0.0));
-        conduct.fault_at(who(1), 10.0, 1);
+        conduct.fault_at(who(1), (Fault::Attack, 10.0), 1);
         assert_eq!(threat(&conduct, 1, 1), 30.0, "the second time counts for more");
         assert_eq!(threat(&conduct, 1, 1 + 14 * HOUR), 20.0);
-        conduct.fault_at(who(1), 10.0, 2 + 24 * HOUR + 14 * HOUR);
+        conduct.fault_at(who(1), (Fault::Attack, 10.0), 2 + 24 * HOUR + 14 * HOUR);
         assert!(threat(&conduct, 1, 2 + 38 * HOUR) < 13.0, "what was forgiven is not held against anybody again");
-        (0..9).for_each(|_| conduct.fault_at(who(1), 50.0, 2 + 38 * HOUR));
+        (0..9).for_each(|_| conduct.fault_at(who(1), (Fault::Attack, 50.0), 2 + 38 * HOUR));
         assert_eq!(threat(&conduct, 1, 2 + 38 * HOUR), 100.0);
     }
 
@@ -242,9 +323,32 @@ mod tests {
     fn a_crowd_does_not_get_anybody_out_of_a_ban() {
         let conduct = Conduct::default();
         conduct.ban_at(who(0), 1);
-        (1..150_000).for_each(|n| conduct.fault_at(who(n), 50.0, 1));
+        (1..150_000).for_each(|n| conduct.fault_at(who(n), (Fault::Attack, 50.0), 1));
         assert!(conduct.of(who(0)).is_some_and(|record| record.until > 1));
         let all = || conduct.parts.iter().map(|p| p.lock().unwrap_or_else(PoisonError::into_inner).len()).sum::<usize>();
         assert!(all() <= PARTS * MOST && all() == conduct.known.load(Relaxed), "{}", all());
+    }
+
+    #[test]
+    fn who_is_trusted_the_least_is_listed_first() {
+        let conduct = Conduct::default();
+        conduct.fault_at(who(0x0a00_0001), (Fault::Oddity, 10.0), 1);
+        conduct.fault_at(who(0x0a00_0002), (Fault::Attack, 50.0), 1);
+        conduct.fault_at(who(0x0a00_0002), (Fault::Upload, 1.0), 1);
+        conduct.ban_at(who(0x0a00_0003), 1);
+        let all: Vec<_> = conduct.worst(9, 1).into_iter().map(|(who, record)| (who.ip().to_string(), record.last)).collect();
+        let last = |[first, second]: [Option<Fault>; 2]| [first, second, None];
+        assert_eq!(
+            all,
+            [
+                ("10.0.0.3".to_owned(), last([Some(Fault::Trap), None])),
+                ("10.0.0.2".to_owned(), last([Some(Fault::Upload), Some(Fault::Attack)])),
+                ("10.0.0.1".to_owned(), last([Some(Fault::Oddity), None])),
+            ]
+        );
+        assert_eq!(conduct.worst(1, 1).len(), 1);
+        assert!(conduct.worst(9, 2 + FORGIVEN * 9).is_empty(), "nobody is a threat for ever");
+        let ip = "2001:db8:1:2:3::5".parse().map(|ip| Who::address(ip).ip().to_string());
+        assert_eq!(ip.as_deref(), Ok("2001:db8:1:2::"));
     }
 }

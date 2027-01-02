@@ -11,7 +11,7 @@ use gateon_proto::v1;
 
 use super::tests::{Around, Set, ask, ask_exactly, with_all};
 use crate::domain::fail::invalid;
-use crate::usecase::{Control, Note, is_worked};
+use crate::usecase::{Control, Fault, Note, is_worked};
 
 const CHROME: &str = "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36";
 
@@ -144,10 +144,10 @@ fn a_threat_has_to_wait_and_to_work() -> Result<()> {
             Ok((began.elapsed(), status))
         };
         assert!(took(1).await?.0 < Duration::from_millis(150));
-        control.fault(ip(1), 15.0);
+        control.fault(ip(1), Fault::Attack, 15.0);
         let (waited, said) = took(1).await?;
         assert!(waited >= Duration::from_millis(150) && said == "200", "{waited:?} {said}");
-        control.fault(ip(2), 90.0);
+        control.fault(ip(2), Fault::Attack, 90.0);
         let of = client(2);
         let (head, text) = ask_exactly(to, &format!("GET /r/a\n{of}\nAccept: application/json"), "").await?;
         assert!(head.starts_with("HTTP/1.1 429") && String::from_utf8_lossy(&text).contains("proof_of_work_required"), "{head}");
@@ -157,7 +157,7 @@ fn a_threat_has_to_wait_and_to_work() -> Result<()> {
             format!("GET /r/a\n{of}\nX-Gateon-Pow-ID: {question}\nX-Gateon-Pow-Nonce: {n}\nX-Gateon-Pow-Solution: {hash}")
         };
         assert_eq!(status(to, &answer(n + 1, &of)).await?, "429");
-        control.fault(ip(3), 90.0);
+        control.fault(ip(3), Fault::Attack, 90.0);
         assert_eq!(status(to, &answer(n, &client(3))).await?, "429", "it is somebody else's question");
         let (head, _) = ask_exactly(to, &answer(n, &of), "").await?;
         let pass = header(&head, "set-cookie").split(';').next().unwrap_or_default();

@@ -82,10 +82,19 @@ impl Line {
     /// # Errors
     /// When it is not sent, or maybe not.
     pub async fn send(&self, message: &str) -> io::Result<()> {
+        let way = if let Self::Stream(_, way) = self { *way } else { Way::Udp };
+        self.write(framed(way, message)).await
+    }
+
+    /// Sends these bytes as they are.
+    ///
+    /// # Errors
+    /// As [`Self::send`].
+    pub async fn write(&self, mut bytes: Vec<u8>) -> io::Result<()> {
         let sent = async {
             match self {
-                Self::Loose(socket) => socket.send(framed(Way::Udp, message)).await.0.map(drop),
-                Self::Stream(wire, way) => wire.send(&mut framed(*way, message)).await,
+                Self::Loose(socket) => socket.send(bytes).await.0.map(drop),
+                Self::Stream(wire, _) => wire.send(&mut bytes).await,
             }
         };
         within(sent).await

@@ -38,6 +38,9 @@ mod geoip_update;
 mod guard;
 mod health;
 mod holding;
+#[cfg(test)]
+mod incident_tests;
+mod incidents;
 mod incoming;
 mod journal;
 mod ledgers;
@@ -88,6 +91,7 @@ mod zone;
 pub use advisor::{Advised, Noticed};
 pub use asked::Asked;
 pub use certificates::Stored;
+pub use conduct::Fault;
 pub use control::Control;
 pub use copies::{CopyNumbers, Link as CopyLink};
 pub use doors::{Door, Kind};
@@ -97,6 +101,7 @@ pub use forward::{Body, Forwarder, Gone, Heading, Listener, Passing, Sink, Troub
 pub use geoip_update::Arriving;
 pub use health::Health;
 pub use holding::Share;
+pub use incidents::{Outlet, Sent};
 pub use incoming::{Held, Incoming};
 pub use ledgers::{About, Book, Entry as Noted};
 pub use lessons::{Draft as Learned, Lesson, ROUTES as LEARNED, Taken};

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use beerus::{Code, Error, Level, Result};
 use kinetio_http::Method;
 
+use super::conduct::Fault;
 use super::control::Control;
 use super::lessons::{Taken, written};
 use crate::data::remote::{Ask, ask};
@@ -291,7 +292,7 @@ impl Control {
         for (sample, verdict) in found {
             let (finding, client, route) = (finding(&verdict, sample.of.finding.rules), sample.of.client, sample.of.route);
             if let Some(ip) = client.filter(|_| worker.is_counted) {
-                self.fault(ip, finding.score / 2.0);
+                self.fault(ip, Fault::Advice, finding.score / 2.0);
             }
             let of = Sighting { finding: Finding::default(), route: route.clone(), ..sample.of };
             self.witness(finding, (client, &route), |finding| Sighting { finding, ..of });

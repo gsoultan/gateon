@@ -11,10 +11,11 @@ use kinetio_http::json::{ToJson, to_vec};
 
 use super::api::{Access, Api, At, json, nothing};
 use super::watch;
+use crate::config::EventEnv;
 use crate::domain::audit;
 use crate::domain::posture::{Coverage, Protection, Spot, score};
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{Report, VERSION};
+use crate::usecase::{Report, Sent as SentEvents, VERSION};
 
 const READ: Access = Access::Role(Action::Read, Resource::Diagnostics);
 
@@ -78,9 +79,14 @@ struct Shipped {
     errors: u64,
 }
 
-#[derive(Default, ToJson)]
-struct Shipper {
+#[derive(ToJson)]
+struct Shipping {
     enabled: bool,
+    endpoint: String,
+    format: &'static str,
+    transport: String,
+    #[json(rename = "queueSize")]
+    room: usize,
     stats: Shipped,
 }
 
@@ -91,6 +97,34 @@ struct Sent {
     dropped: u64,
     rejected: u64,
     failures: u64,
+}
+
+/// The sending of events; where there is none, nothing is said of it.
+#[derive(Default)]
+struct Shipper(Option<Shipping>);
+
+impl ToJson for Shipper {
+    fn write_json(&self, out: &mut Vec<u8>) {
+        if let Some(of) = &self.0 {
+            return of.write_json(out);
+        }
+        out.extend_from_slice(b"{\"enabled\":false,\"stats\":");
+        Shipped::default().write_json(out);
+        out.push(b'}');
+    }
+}
+
+impl From<(&EventEnv, SentEvents)> for Shipper {
+    fn from((env, sent): (&EventEnv, SentEvents)) -> Self {
+        Self(Some(Shipping {
+            enabled: true,
+            endpoint: env.shown(),
+            format: env.format.name(),
+            transport: env.way.clone(),
+            room: env.room,
+            stats: Shipped { enqueued: sent.queued, shipped: sent.sent, dropped: sent.left_out, errors: sent.failed },
+        }))
+    }
 }
 
 /// Off until there are events to send.
@@ -179,7 +213,7 @@ struct Posture {
     blind: Blind,
 }
 
-fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool) -> Posture {
+fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool, siem: Shipper) -> Posture {
     let Coverage { total, enforcing, detecting, off, bare, scanning, bots, limited } = report.routes;
     let waf = config.waf.as_ref();
     let enabled = waf.is_some_and(|waf| waf.enabled);
@@ -195,7 +229,7 @@ fn posture(report: Report, config: &v1::GlobalConfig, has_clamav: bool) -> Postu
         clamav: Scanner { enabled: waf.is_some_and(|waf| waf.malware_detection), installed: has_clamav },
         // They come with the firewall that compares uploads with them.
         signatures: Signatures { enabled: scanning > 0, routes: scanning, rules: 0 },
-        siem: Shipper::default(),
+        siem,
         wardeon: Hub::default(),
         ebpf: Kernel { enabled: config.ebpf.as_ref().is_some_and(|e| e.enabled), attached: false, shunned: 0 },
         score: Score { percent: score(&report.protections), controls: report.protections.into_iter().map(Into::into).collect() },
@@ -225,7 +259,12 @@ pub fn bind(api: &mut Api) {
     api.op("GetSecurityPosture", READ).rest("GET /v1/security/posture", nothing).run_json(async |at: At, (): ()| {
         let config = at.control.config();
         let report = at.run(|c| c.posture()).await?;
-        Ok(to_vec(&posture(report, &config, at.control.is_clamav_there())))
+        Ok(to_vec(&posture(
+            report,
+            &config,
+            at.control.is_clamav_there(),
+            at.control.sent_events().map(Shipper::from).unwrap_or_default(),
+        )))
     });
     let routes = Access::Role(Action::Read, Resource::Routes);
     api.op("ListRouteProblems", routes).rest("GET /v1/routes/problems", nothing).run_json(problems);
