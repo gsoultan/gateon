@@ -12,12 +12,14 @@ use kinetio_http::json::{ToJson, to_string, to_vec};
 
 use super::accounts::id;
 use super::api::{Access, Api, At, nothing, number, text};
+use super::crowd::{HostLately, OfClient, OfCountry, OfHost, OfPath};
 use super::findings::Sighted;
 use super::flow::{self, Flow, Funnel, Middlewares, Routed};
 use super::watch;
 use crate::domain::audit;
 use crate::domain::cause::Cause;
 use crate::domain::fail::invalid;
+use crate::domain::ranked::Sums;
 use crate::domain::role::{Action, Resource};
 use crate::usecase::{Aim, Control, Expiry, Measures, VERSION};
 
@@ -185,13 +187,13 @@ pub struct Labeled {
     pub value: i64,
 }
 
-/// How many findings there were in an hour.
+/// How many requests or findings there were in an hour.
 #[derive(ToJson)]
 struct Sample {
     /// Its start, in milliseconds.
     ts: i64,
     #[json(rename = "requests")]
-    hits: i64,
+    hits: u64,
     bytes: u64,
 }
 
@@ -228,7 +230,11 @@ impl From<&Control> for Security {
             clients: labeled(&totals.clients),
             kinds: labeled(&totals.kinds),
             countries: labeled(&totals.countries),
-            trend: totals.hours.iter().map(|(start, hits)| Sample { ts: start * 1_000, hits: *hits, bytes: 0 }).collect(),
+            trend: totals
+                .hours
+                .iter()
+                .map(|(start, hits)| Sample { ts: start * 1_000, hits: u64::try_from(*hits).unwrap_or(0), bytes: 0 })
+                .collect(),
             newest: numbers.newest.iter().map(Sighted::from).collect(),
             found: totals.all,
             active: totals.since.0,
@@ -335,8 +341,8 @@ impl From<&Measures> for Machine {
     }
 }
 
-impl From<&Measures> for Golden {
-    fn from(of: &Measures) -> Self {
+impl Golden {
+    fn of(of: &Measures, today: Sums) -> Self {
         let (targets, healthy) = counted(&of.aims);
         let (flow, (open, half_open)) = (Flow::from(&*of.plan), flow::breakers(&of.plan));
         Self {
@@ -351,8 +357,8 @@ impl From<&Measures> for Golden {
             bytes_in: flow.taken,
             bytes_out: flow.sent,
             connections: flow::connections(&of.plan),
-            requests_today: 0,
-            bytes_today: 0,
+            requests_today: today.requests,
+            bytes_today: today.bytes(),
             open: targets - healthy + open,
             half_open,
             healthy,
@@ -384,17 +390,30 @@ struct Snapshot {
     average_score: f64,
     system: Machine,
     security: Security,
+    #[json(rename = "ipMetrics")]
+    clients: Vec<OfClient>,
+    #[json(rename = "countryMetrics")]
+    countries: Vec<OfCountry>,
+    #[json(rename = "domainMetrics")]
+    hosts: Vec<OfHost>,
+    /// The dashboard has two names for the last 24 hours.
+    #[json(rename = "hourlyDomainMetrics")]
+    lately: Vec<HostLately>,
+    #[json(rename = "domainStatsRolling24h")]
+    last_day: Vec<HostLately>,
+    #[json(rename = "trafficHistory")]
+    history: Vec<Sample>,
 }
 
 fn snapshot(control: &Control) -> Snapshot {
-    let of = control.measures();
+    let (of, crowd) = (control.measures(), control.crowd());
     let aimed = |(route, aims): (&String, &Vec<Aim>)| {
         let one =
             |aim: &Aim| Aimed { route: route.clone(), target: aim.url.clone(), healthy: aim.is_alive, connections: aim.open };
         aims.iter().map(one).collect::<Vec<_>>()
     };
     Snapshot {
-        golden: Golden::from(&of),
+        golden: Golden::of(&of, crowd.today),
         routes: flow::routed(&of.plan),
         middleware: Middlewares::from(&of),
         protocols: flow::protocols(&of.plan),
@@ -406,6 +425,12 @@ fn snapshot(control: &Control) -> Snapshot {
         average_score: 0.0,
         system: Machine::from(&of),
         security: Security::from(control),
+        clients: crowd.clients.iter().map(OfClient::from).collect(),
+        countries: crowd.countries.iter().map(OfCountry::from).collect(),
+        hosts: crowd.hosts.iter().map(OfHost::from).collect(),
+        lately: crowd.hosts_lately.iter().map(HostLately::from).collect(),
+        last_day: crowd.hosts_lately.iter().map(HostLately::from).collect(),
+        history: crowd.hours.iter().map(|(at, of)| Sample { ts: at * 1_000, hits: of.requests, bytes: of.bytes() }).collect(),
     }
 }
 
@@ -439,11 +464,12 @@ fn numbers(api: &mut Api) {
             buffering_rejected: keyed([("max_request_body_bytes", of(Cause::Large))]),
         }))
     });
-    let none = async |_: At, (): ()| Ok(b"[]".to_vec());
     api.op("ListBreakerEvents", READ)
         .rest("GET /v1/diag/circuit-breaker/events", nothing)
         .run_json(async |at: At, (): ()| at.run(|c| Ok(to_vec(&c.traffic_events()))).await);
-    api.op("ListPathStats", READ).rest("GET /v1/diag/path-stats", nothing).run_json(none);
+    api.op("ListPathStats", READ).rest("GET /v1/diag/path-stats", |input| Ok(number(input, "days"))).run_json(
+        async |at: At, days: i32| at.run(move |c| Ok(to_vec(&c.paths(days)?.iter().map(OfPath::from).collect::<Vec<_>>()))).await,
+    );
     api.op("GetMetrics", READ)
         .rest("GET /v1/diag/metrics", nothing)
         .run_json(async |at: At, (): ()| at.run(|c| Ok(to_vec(&snapshot(c)))).await);

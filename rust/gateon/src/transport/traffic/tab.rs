@@ -5,11 +5,15 @@
 //! it ends.
 
 use std::cell::Cell;
+use std::net::IpAddr;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use kinetio_http::{Request, Version};
 
+use super::crowd::{Crowd, Line};
 use crate::domain::cause::Cause;
+use crate::domain::ranked::Sums;
 use crate::domain::tally::{Done, Fate, METHODS, Tally, place};
 use crate::usecase::Served;
 
@@ -120,22 +124,40 @@ pub struct Counted<'a> {
     protocol: usize,
     entry: Option<&'a Served>,
     route: Cell<Option<&'a Tally>>,
+    crowd: &'a Crowd,
+    place: Cell<Option<Rc<Line>>>,
+    client: Cell<Option<Rc<Line>>>,
 }
 
 impl<'a> Counted<'a> {
     /// One that has just come to `entry`.
-    pub fn new(req: &Request<'_>, entry: Option<&'a Served>) -> Self {
+    pub fn new(req: &Request<'_>, entry: Option<&'a Served>, crowd: &'a Crowd) -> Self {
         entry.into_iter().for_each(|entry| entry.all.open());
         let protocol = match req.version() {
             Version::Http2 => 1,
             Version::Http3 => 2,
             _ => 0,
         };
-        Self { tab: Tab::new(), method: place(&METHODS, req.method().as_str()), protocol, entry, route: Cell::new(None) }
+        Self {
+            tab: Tab::new(),
+            method: place(&METHODS, req.method().as_str()),
+            protocol,
+            entry,
+            route: Cell::new(None),
+            crowd,
+            place: Cell::new(None),
+            client: Cell::new(None),
+        }
     }
 
-    /// This route takes it.
-    pub fn take(&self, route: &'a Tally) {
+    /// It is this client's.
+    pub fn from(&self, client: IpAddr) {
+        self.client.set(Some(self.crowd.client(client)));
+    }
+
+    /// This route takes it, and it is for this path.
+    pub fn take(&self, route: &'a Tally, place: Rc<Line>) {
+        self.place.set(Some(place));
         route.open();
         self.route.set(Some(route));
     }
@@ -144,6 +166,10 @@ impl<'a> Counted<'a> {
 impl Drop for Counted<'_> {
     fn drop(&mut self) {
         let done = self.tab.done(self.method, self.protocol);
+        let micros = u64::try_from(done.took.as_micros()).unwrap_or(u64::MAX);
+        let sums = Sums { requests: 1, taken: done.taken, sent: done.sent, micros };
+        self.place.take().unwrap_or_else(|| self.crowd.astray()).add(sums);
+        self.client.take().into_iter().for_each(|client| client.add(sums));
         self.entry.into_iter().for_each(|entry| entry.all.close(&done));
         match (self.route.get(), self.entry) {
             (Some(route), _) => route.close(&done),

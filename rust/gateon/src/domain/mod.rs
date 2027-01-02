@@ -47,6 +47,7 @@ pub mod policy;
 pub mod posture;
 pub mod publish;
 pub mod publish_plan;
+pub mod ranked;
 pub mod record;
 pub mod redact;
 pub mod release;

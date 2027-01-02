@@ -32,7 +32,7 @@ fn written(waf: Option<v1::WafConfig>, middlewares: &[Set<'_>], file: &str, asks
         let config = v1::GlobalConfig { waf: Some(v1::WafConfig { enabled: true, ..waf }), ..v1::GlobalConfig::default() };
         control.save_settings(config, true, note)
     };
-    with_all(set, middlewares, async |to, Around { control, origin }| {
+    with_all(set, middlewares, async |to, Around { control, origin, .. }| {
         let answer = b"card 4111 1111 1111 1111".to_vec();
         *origin.given.borrow_mut() = Some((vec![("content-type", "text/plain")], vec![answer]));
         for (n, head) in asks.iter().enumerate() {

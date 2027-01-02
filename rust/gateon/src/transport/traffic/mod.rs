@@ -16,6 +16,7 @@ use kinetio_http::stream::{BodyReader, ResponseWriter};
 use kinetio_http::{HeaderList, Method, Request, Response, Service, StatusCode};
 
 use self::chain::Passage;
+use self::crowd::Crowd;
 use self::draft::Draft;
 use self::ears::Ears;
 use self::encoders::{Encoders, Reads};
@@ -45,6 +46,7 @@ mod asking_tests;
 mod body_tests;
 mod chain;
 mod challenge;
+mod crowd;
 mod draft;
 mod ears;
 mod encoders;
@@ -109,6 +111,8 @@ pub struct Traffic {
     /// Where the names of this core's requests go on from.
     names: Cell<u64>,
     encoders: Encoders,
+    /// Whom and what this core has served.
+    crowd: Crowd,
     /// How many are kept busy with nonsense.
     teased: Rc<Cell<usize>>,
 }
@@ -126,7 +130,7 @@ impl Traffic {
         });
         let encoders = Encoders::new(most.div_ceil(env.workers.max(1)));
         let start = secret::random::<8>().map_or_else(|_| u64::from(std::process::id()), u64::from_ne_bytes);
-        Self { control, forwarder, plan, names: Cell::new(start), encoders, teased: Rc::default() }
+        Self { control, forwarder, plan, names: Cell::new(start), encoders, crowd: Crowd::default(), teased: Rc::default() }
     }
 
     /// What it serves for.
@@ -134,9 +138,10 @@ impl Traffic {
         &self.control
     }
 
-    /// Closes the connections nobody needs.
+    /// Closes the connections nobody needs, and hands over what was counted.
     pub fn sweep(&self) {
         self.forwarder.sweep();
+        self.control.hear(self.crowd.hand_over());
     }
 
     /// A name no other request has. It is no secret, and nothing is asked of
@@ -424,22 +429,31 @@ impl<S: Service> Entrance<S> {
     async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
         let plan = self.traffic.plan();
         let entry = plan.entry(&self.door.id);
-        let counted = Counted::new(req, entry);
+        let counted = Counted::new(req, entry, &self.traffic.crowd);
         let (tab, id) = (&counted.tab, Id::of(req, || self.traffic.name()));
         let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, tab, after);
         let path = match self.arrive(req, &plan) {
             Ok(path) => path,
-            Err(said) => return outlet(Vec::new()).say(said).await,
+            Err(said) => {
+                counted.from(caller::address(req, &self.traffic.control));
+                return outlet(Vec::new()).say(said).await;
+            }
         };
         let way = self.choose(&plan, req, &path);
-        way.into_iter().for_each(|way| counted.take(&way.tally));
+        way.into_iter().for_each(|way| {
+            counted.take(&way.tally, self.traffic.crowd.place(req.header("host").unwrap_or_default(), &path.routed))
+        });
         let is_secure = self.is_secure(req);
         let way = match open(way, is_secure) {
             Ok(open) => open,
-            Err(said) => return outlet(Vec::new()).say(said).await,
+            Err(said) => {
+                counted.from(caller::address(req, &self.traffic.control));
+                return outlet(Vec::new()).say(said).await;
+            }
         };
         let mut draft = Draft::new(req, path, &self.traffic.control);
         (draft.is_secure, draft.is_tls, draft.id) = (is_secure, self.door.is_tls, id);
+        counted.from(draft.client);
         let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, MOST_BODY));
         passage.bait(&plan);
         if let Err(said) = passage.enter(&way.chain).await {

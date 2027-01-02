@@ -20,6 +20,7 @@ use super::place::Place;
 use super::rules::WafRule;
 use super::threats::Threat;
 use super::tokens::ApiToken;
+use super::traffic::Share;
 use super::trust::{InstanceCertificate, ManagedCertificate, ServiceCa};
 use super::users::User;
 
@@ -78,6 +79,7 @@ impl Db {
             ServiceCa::TABLE,
             InstanceCertificate::TABLE,
             ManagedCertificate::TABLE,
+            Share::TABLE,
         ];
         Self::with(
             place,

@@ -25,8 +25,9 @@ mod udp;
 
 /// How long until an address that is taken is tried again.
 const AGAIN: Duration = Duration::from_secs(5);
-/// How often the connections to the backends are looked through.
-const SWEEP: Duration = Duration::from_secs(15);
+/// How often the connections to the backends are looked through, and how soon
+/// the dashboard has what came.
+const SWEEP: Duration = Duration::from_secs(5);
 
 /// What all cores count together at one entrypoint.
 #[derive(Clone, Debug)]
@@ -137,7 +138,8 @@ impl<S: Service + 'static> Server for Listening<S> {
     }
 }
 
-/// Closes the connections to backends that nobody needs, from time to time.
+/// Closes the connections to backends that nobody needs, and hands over what
+/// was counted, from time to time.
 pub struct Sweeper(pub Rc<Traffic>);
 
 impl Server for Sweeper {
@@ -151,6 +153,8 @@ impl Server for Sweeper {
     }
 
     fn shutdown(&self, _: Ctx) -> BoxFuture<'_, Result<()>> {
+        // What came last is written before the gateway ends.
+        self.0.sweep();
         Box::pin(async { Ok(()) })
     }
 

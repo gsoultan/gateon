@@ -22,7 +22,7 @@ fn found(middlewares: &[Set<'_>], count: usize, asks: &[(&str, &str)]) -> Result
     with_all(
         |_| Ok(()),
         middlewares,
-        async |to, Around { control, origin }| {
+        async |to, Around { control, origin, .. }| {
             *origin.given.borrow_mut() = Some((vec![("content-type", "text/plain")], vec![format!("card {CARD}").into_bytes()]));
             all = gathered(to, &control, count, asks).await?;
             Ok(())

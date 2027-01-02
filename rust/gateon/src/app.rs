@@ -89,7 +89,7 @@ fn is_free(addr: SocketAddr) -> Result<()> {
 
 /// Writes down what was found in the last second, and waits still.
 fn finish(control: &Control, log: &Logger) {
-    if let Err(e) = record(control) {
+    if let Err(e) = record(control).and_then(|()| if control.is_new() { Ok(()) } else { control.tend_throng(true) }) {
         log.warn("what was found last could not be written down", &[("err", &e)]);
     }
 }
@@ -100,7 +100,8 @@ fn record(control: &Control) -> Result<()> {
         return Ok(());
     }
     control.tend_ledgers();
-    control.tend_threats()
+    control.tend_threats()?;
+    control.tend_throng(false)
 }
 
 /// How often what is kept for a time is looked through.

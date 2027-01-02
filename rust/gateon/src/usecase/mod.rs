@@ -61,6 +61,9 @@ mod setup;
 mod study;
 mod system;
 mod threats;
+mod throng;
+#[cfg(test)]
+mod throng_tests;
 mod tokens;
 mod trace_route;
 mod traces;
@@ -98,6 +101,7 @@ pub use relay::{Datagrams, relay};
 pub use rules::Wanted;
 pub use system::VERSION;
 pub use threats::Threat;
+pub use throng::Counts;
 pub use tokens::is_api_token;
 pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};

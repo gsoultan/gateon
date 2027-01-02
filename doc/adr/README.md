@@ -146,6 +146,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0134](./0134-the-rust-gateway-has-certificates-signed-for-hosts-somebody-named.md) | The Rust gateway has certificates signed only for hosts that somebody named, and before anybody visits | Accepted |
 | [0135](./0135-the-rust-gateway-keeps-the-backends-it-found-last.md) | The Rust gateway keeps the backends it found last, and lets those of a higher priority stand by | Accepted |
 | [0136](./0136-the-rust-gateway-counts-each-request-once.md) | The Rust gateway counts each request once, where it ends | Accepted |
+| [0137](./0137-the-rust-gateway-keeps-the-busiest-and-adds-up-the-rest.md) | The Rust gateway keeps the busiest paths, hosts and clients, and adds up the rest | Accepted |
 
 ## Conventions
 

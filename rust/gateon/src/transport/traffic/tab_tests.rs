@@ -12,6 +12,7 @@ use kinetio_http::json::{ToJson, Value, from_slice, to_vec};
 
 use super::tests::{Around, Set, ask, with_all};
 use crate::domain::fail::invalid;
+use crate::domain::ranked::Sums;
 use crate::transport::exposition;
 use crate::transport::flow::{self, Funnel, Middlewares};
 use crate::usecase::Control;
@@ -135,7 +136,7 @@ fn what_is_kept_or_made_smaller_or_sent_again_is_counted() -> Result<()> {
     with_all(
         |_| Ok(()),
         &[keep, pack, ("again", "retry", &[("attempts", "2")])],
-        async |to, Around { control, origin }| {
+        async |to, Around { control, origin, .. }| {
             *origin.given.borrow_mut() = Some((vec![("content-type", "text/plain")], vec![vec![b'a'; 5_000]]));
             origin.failing.set(1);
             let mut sent = 0;
@@ -257,6 +258,39 @@ fn one_that_goes_on_is_counted_as_running_and_one_whose_client_left_as_that() ->
                     (r#"request_outcomes_total{outcome="refused"}"#, 0.0),
                 ],
             );
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn who_asked_for_what_is_on_the_dashboard() -> Result<()> {
+    with_all(
+        |_| Ok(()),
+        &[("in", "auth", &[("type", "basic"), ("users", "a:b")])],
+        async |to, Around { control, traffic, .. }| {
+            let asks = [
+                ("GET /r/a?q=secret\nAuthorization: Basic YTpi\nX-Forwarded-For: 203.0.113.7", "", "200"),
+                ("POST /r/a\nAuthorization: Basic YTpi\nX-Forwarded-For: 203.0.113.7", "1234", "200"),
+                ("GET /r/b\nX-Forwarded-For: 203.0.113.8", "", "401"),
+                ("GET /made-up", "", "404"),
+            ];
+            for (head, body, status) in asks {
+                assert_eq!(ask(to, head, body).await?.0.get(9..12), Some(status), "{head}");
+            }
+            assert_eq!(control.crowd().today.requests, 0);
+            traffic.sweep();
+            let crowd = control.crowd();
+            let names = |all: &[(String, Sums)]| all.iter().map(|(name, sums)| (name.clone(), sums.requests)).collect::<Vec<_>>();
+            let hosts = [("a.example".to_owned(), 3), ("(no route)".to_owned(), 1)];
+            assert_eq!((names(&crowd.hosts), names(&crowd.hosts_lately)), (hosts.to_vec(), hosts.to_vec()));
+            let clients: Vec<_> = crowd.clients.iter().map(|(ip, sums)| (ip.to_string(), sums.requests)).collect();
+            assert_eq!(clients, [("203.0.113.7".into(), 2), ("127.0.0.1".into(), 1), ("203.0.113.8".into(), 1)]);
+            let plan = control.plan();
+            let all = plan.entry("web").ok_or_else(|| invalid("no entrypoint"))?.all.clone();
+            let bytes = (all.taken.get(), all.sent.get());
+            assert_eq!((crowd.today.requests, crowd.today.taken, crowd.today.sent), (4, bytes.0, bytes.1));
+            assert!(bytes.0 == 4 && bytes.1 > 0 && crowd.today.micros > 0, "{crowd:?}");
             Ok(())
         },
     )

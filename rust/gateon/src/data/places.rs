@@ -162,6 +162,13 @@ impl<S: Source> Places<S> {
         code.is_ascii().then(|| code.map(|letter| letter.to_ascii_uppercase()))
     }
 
+    /// What its country is called in English.
+    pub fn country_name(&self, ip: IpAddr) -> Option<String> {
+        let start = self.about.nodes * (self.about.record_size / 4) + GAP;
+        let (found, _) = Said { places: self, start, left: MOST }.value(self.find(ip)?, DEPTH)?;
+        Some(found.get("country")?.get("names")?.get("en")?.text()?.to_owned())
+    }
+
     /// What is said of an address.
     pub fn of(&self, ip: IpAddr) -> Option<Place> {
         let start = self.about.nodes * (self.about.record_size / 4) + GAP;
@@ -330,7 +337,7 @@ pub mod tests {
         let start = u32::try_from(said.len()).unwrap_or(0);
         said.extend(map(&[
             ("city", map(&[("geoname_id", vec![6 << 5 | 1, 9]), ("names", map(&[("de", text("X")), ("en", vec![1 << 5, 0])]))])),
-            ("country", map(&[("iso_code", text("id"))])),
+            ("country", map(&[("iso_code", text("id")), ("names", map(&[("en", text("Indonesia"))]))])),
             ("location", map(&[("latitude", real(-6.2)), ("longitude", real(106.8))])),
             ("subdivisions", [&[1, 4][..], &text("JK")].concat()),
         ]));

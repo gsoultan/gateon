@@ -191,7 +191,7 @@ fn learned(config: &[(&str, &str)], more: &[Set<'_>], asks: &[&str]) -> Result<(
     with_all(
         |_| Ok(()),
         &all,
-        async |to, Around { control, origin }| {
+        async |to, Around { control, origin, .. }| {
             for (n, head) in asks.iter().enumerate() {
                 origin.failing.set(u32::from(head.contains("broken")));
                 let _ = ask(to, &format!("{head}\nX-Forwarded-For: 11.0.1.{n}"), "").await?;

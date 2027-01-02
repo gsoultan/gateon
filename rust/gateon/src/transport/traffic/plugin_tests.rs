@@ -30,7 +30,7 @@ fn a_module_changes_what_the_backend_gets() -> Result<()> {
         let plugin = v1::Middleware { id: "w".into(), r#type: "wasm".into(), wasm_blob, ..v1::Middleware::default() };
         control.save_object(plugin, true).map(drop)
     };
-    with_all(set, &[("log", "accesslog", &[])], async |to, Around { origin, control }| {
+    with_all(set, &[("log", "accesslog", &[])], async |to, Around { origin, control, .. }| {
         let mut route = crate::usecase::object_tests::route("r", "app", &["w", "log"]);
         route.id = "r".into();
         control.save_object(route, true)?;

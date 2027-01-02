@@ -14,6 +14,7 @@ mod antivirus;
 mod api;
 mod caller;
 mod certificates;
+mod crowd;
 mod dashboard;
 mod diagnose;
 mod exposition;

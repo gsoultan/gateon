@@ -51,7 +51,7 @@ fn work(of: impl Fn(u32) -> String, bits: u32) -> Result<(u32, String)> {
 
 #[test]
 fn who_walks_into_a_trap_is_turned_away_everywhere() -> Result<()> {
-    with_all(nothing, &[("bait", "honeypot", &[("paths", "/r/admin")])], async |to, Around { origin, control }| {
+    with_all(nothing, &[("bait", "honeypot", &[("paths", "/r/admin")])], async |to, Around { origin, control, .. }| {
         for (n, trap) in [(1, "/.env"), (2, "/.git/config"), (3, "/r/admin/x"), (4, "/%2eenv")] {
             let of = client(n);
             assert_eq!(status(to, &format!("GET /r/a\n{of}")).await?, "200");
@@ -81,7 +81,7 @@ fn decoys_are_in_pages_and_nobody_sees_them() -> Result<()> {
         ("canary_header", "X-Internal"),
         ("canary_token", "k3y"),
     ];
-    with_all(nothing, &[("decoy", "deception", config)], async |to, Around { origin, control }| {
+    with_all(nothing, &[("decoy", "deception", config)], async |to, Around { origin, control, .. }| {
         let page = format!("GET /r/page\nAccept: text/html\nAccept-Encoding: gzip\n{}", client(1));
         let (head, text) = ask(to, &page, "").await?;
         let text = String::from_utf8_lossy(&text);
@@ -261,7 +261,7 @@ fn a_person_says_so_themselves() -> Result<()> {
 fn who_is_blocked_in_the_dashboard_does_not_get_through() -> Result<()> {
     let block = |source: &str| v1::MitigateThreatRequest { source: source.into(), ..v1::MitigateThreatRequest::default() };
     let lift = |source: &str| v1::RemoveMitigatedThreatRequest { source: source.into(), ..<_>::default() };
-    with_all(nothing, &[], async |to, Around { origin, control }| {
+    with_all(nothing, &[], async |to, Around { origin, control, .. }| {
         let other = "X-Forwarded-For: 198.51.100.1";
         // What the backend is shown is what an operator blocks.
         assert_eq!(status(to, &format!("GET /r/a\n{CHROME}\n{}", client(1))).await?, "200");

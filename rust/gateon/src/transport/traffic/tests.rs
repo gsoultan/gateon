@@ -148,6 +148,7 @@ pub(super) fn with(middlewares: &[Set<'_>], test: impl AsyncFnOnce(SocketAddr, O
 pub(super) struct Around {
     pub(super) origin: Origin,
     pub(super) control: Arc<Control>,
+    pub(super) traffic: Rc<Traffic>,
 }
 
 /// The same with a gateway that `set` has set up, and that believes this
@@ -184,13 +185,14 @@ pub(super) fn with_env(
         let names: Vec<_> = middlewares.iter().map(|(id, ..)| *id).collect();
         control.save_object(route("r", "app", &names), true)?;
         let door = control.doors().into_iter().next().ok_or_else(|| invalid("there is no entrypoint"))?;
-        let gateway = Rc::new(Traffic::new(control.clone())).serve(door, NoGate);
+        let traffic = Rc::new(Traffic::new(control.clone()));
+        let gateway = traffic.clone().serve(door, NoGate);
         let of = origin.clone();
         let served = [
             kinetio::spawn(async move { drop(CoreServer::new(of, Config::default()).listen(backend).serve().await) }),
             kinetio::spawn(async move { drop(CoreServer::new(gateway, Config::default()).listen(web).serve().await) }),
         ];
-        let done = test(address, Around { origin, control }).await;
+        let done = test(address, Around { origin, control, traffic }).await;
         served.iter().for_each(kinetio::JoinHandle::abort);
         done
     })
@@ -366,7 +368,7 @@ fn who_comes_without_tls_is_sent_on_as_long_as_that_is_set() -> Result<()> {
         control.save_object(v1::EntryPoint { tls, ..entrypoint("websecure", "127.0.0.1:8443") }, true)?;
         save(control, true)
     };
-    with_all(begin, &[], async |to, Around { origin, control }| {
+    with_all(begin, &[], async |to, Around { origin, control, .. }| {
         // Neither the dashboard nor a probe is an exception.
         for path in ["/r/a?b=c%20d", "/r/a%2Fb", "/v1/status", "/healthz"] {
             for method in ["GET", "POST", "OPTIONS"] {

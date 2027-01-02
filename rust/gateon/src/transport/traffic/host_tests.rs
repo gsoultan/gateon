@@ -46,7 +46,7 @@ fn secure(control: &Control) -> Result<()> {
 
 #[test]
 fn a_host_that_is_to_have_a_certificate_gets_it_and_nobody_elses_does() -> Result<()> {
-    with_all(secure, &[], async |to, Around { control, origin }| {
+    with_all(secure, &[], async |to, Around { control, origin, .. }| {
         let authority = Visiting::of(&control, to)?;
         settings(&control, authority.directory(), false)?;
         tend(&control).await?;
