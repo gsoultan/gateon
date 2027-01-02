@@ -17,10 +17,10 @@ gateon-waf = { path = "../gateon-waf" }
 
 # The platform. beerus is not on crates.io yet, so it is pinned by commit.
 beerus = { git = "https://github.com/gsoultan/beerus", rev = "fd8821a1fc0fd2b0a57949aebd5ea71b5884a890" }
-kinetio = "0.3.6"
+kinetio = "0.3.7"
 kinetio-http = { workspace = true, features = ["tls", "http3"] }
 # TLS on a connection to an address that was judged first.
-kinetio-http-tls = "0.2.7"
+kinetio-http-tls = "0.2.8"
 # Redis, which the nodes of a gateway may share.
 dbio-redis = "0.2.2"
 stormbreaker = { version = "0.2", default-features = false, features = ["sqlite", "postgres"] }
@@ -49,7 +49,11 @@ ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash
 
 # The machine, and the time where it is.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
-nix = { version = "0.32", default-features = false, features = ["net", "fs", "dir", "hostname", "socket", "user"] }
+nix = { version = "0.32", default-features = false, features = ["net", "fs", "dir", "hostname", "socket", "uio", "user"] }
+
+# Sockets that systemd passes on: taking a descriptor by its number is not safe
+# Rust, and this crate is that and nothing else.
+listenfd = "1"
 
 # Looking through bodies.
 memchr = "2"
@@ -65,9 +69,11 @@ wasmi = { version = "2.0.6", default-features = false, features = ["std", "valid
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 
 [dev-dependencies]
-kinetio-http-core = "0.2.7"
-kinetio-http-h3 = "0.2.7"
-kinetio-http-service = "0.2.7"
+# Stopping a gateway as systemd does.
+nix = { version = "0.32", default-features = false, features = ["signal"] }
+kinetio-http-core = "0.2.8"
+kinetio-http-h3 = "0.2.8"
+kinetio-http-service = "0.2.8"
 # An HTTP/3 client without a runtime of its own, for the tests.
 quinn-proto = { version = "0.11.19", default-features = false, features = ["rustls-aws-lc-rs"] }
 serde_json = "1"

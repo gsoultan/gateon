@@ -465,6 +465,10 @@ pub struct StartEnv {
     pub previous_session_key: Option<String>,
     /// The GeoIP databases of cities, of countries and of networks' owners.
     pub geoip: [Option<PathBuf>; 3],
+    /// Whether listening sockets stay open from one gateway to the next.
+    pub keeps_sockets: bool,
+    /// Where the service manager is told, if one started this.
+    pub notify: Option<OsString>,
     /// Variables of Gateon's that are set and that nobody here has read.
     pub unread: Vec<String>,
 }
@@ -488,6 +492,8 @@ impl StartEnv {
             seed: path("GATEON_GLOBAL_CONFIG_SEED")?,
             previous_session_key: previous,
             geoip: [path("GATEON_GEOIP_DB_PATH")?, path("GATEON_GEOIP_COUNTRY_DB_PATH")?, path("GATEON_GEOIP_ASN_DB_PATH")?],
+            keeps_sockets: text("GATEON_SOCKET_HANDOFF")?.is_none_or(|said| is_yes(&said)),
+            notify: text("NOTIFY_SOCKET")?.map(OsString::from),
             unread: Vec::new(),
         })
     }

@@ -17,7 +17,7 @@ use kinetio_http::{ConnectionLimit, Service, Shutdown};
 
 use self::claim::Claim;
 use crate::transport::Traffic;
-use crate::usecase::{Door, Kind, Places};
+use crate::usecase::{Door, Kind, Places, Sockets, Spot};
 
 mod claim;
 mod http;
@@ -37,6 +37,7 @@ pub struct Limit {
     streams: Arc<Places>,
     most: usize,
     claim: Claim,
+    sockets: Arc<Sockets>,
     /// Whether a core has taken it on itself to speak HTTP/3: its datagrams
     /// cannot be shared out.
     has_quic: Arc<AtomicBool>,
@@ -50,13 +51,34 @@ impl Limit {
             streams: Places::new(most, each),
             most,
             claim: Claim::default(),
+            sockets: Arc::default(),
             has_quic: Arc::default(),
         }
+    }
+
+    /// With the sockets that stay open from one gateway to the next.
+    pub fn keeping(self, sockets: &Arc<Sockets>) -> Self {
+        Self { sockets: sockets.clone(), ..self }
     }
 
     /// Whether this core is the one to speak HTTP/3.
     fn take_quic(&self) -> bool {
         !self.has_quic.swap(true, Ordering::Relaxed)
+    }
+}
+
+/// The sockets that so many cores have at `door`. One without an address has
+/// none yet.
+pub fn spots(door: &Door, cores: usize) -> Vec<(Spot, usize)> {
+    let Ok(at) = door.socket() else { return Vec::new() };
+    let over_tcp = (Spot::tcp(at), cores);
+    match door.kind {
+        Kind::Http => {
+            let over_quic = (door.is_tls && door.quic.is_some()).then(|| (Spot::udp(at, false), 1));
+            door.has_tcp.then_some(over_tcp).into_iter().chain(over_quic).collect()
+        }
+        Kind::Stream => vec![over_tcp],
+        Kind::Datagrams => vec![(Spot::udp(at, true), cores)],
     }
 }
 
@@ -102,7 +124,9 @@ impl<S: Service + 'static> Listening<S> {
     /// A listener for connections, where nobody but this gateway has one.
     fn bind(&self) -> Result<TcpListener> {
         let at = self.door.socket()?;
-        self.limit.claim.open(|| Ok(std::net::TcpListener::bind(at)?), || Ok(TcpListener::bind_reuseport(at)?))
+        let (claim, sockets) = (&self.limit.claim, &self.limit.sockets);
+        let open = || sockets.open(&self.log, Spot::tcp(at), TcpListener::bind_reuseport);
+        claim.open(|| sockets.tcp(at), || Ok(std::net::TcpListener::bind(at)?), open)
     }
 
     async fn run(&self) -> Result<()> {

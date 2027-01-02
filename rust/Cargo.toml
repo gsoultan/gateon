@@ -14,7 +14,7 @@ repository = "https://github.com/gsoultan/gateon"
 publish = false
 
 [workspace.dependencies]
-kinetio-http = "0.2.7"
+kinetio-http = "0.2.8"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -36,22 +36,3 @@ opt-level = 3
 
 [profile.dev.package.bcrypt]
 opt-level = 3
-
-# TLS settings by host name and the client's certificate are in
-# https://github.com/gsoultan/kinetio-http/pull/41, which no release has yet.
-# beerus and the others take the same copy. To go once 0.2.8 is there.
-[patch.crates-io]
-kinetio-http = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-build = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-codec = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-compress = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-core = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-grpc = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-io = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-json = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-macros = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-protobuf = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-service = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-tls = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-h3 = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
-kinetio-http-quic = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }

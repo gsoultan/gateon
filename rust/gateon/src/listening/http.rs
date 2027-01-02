@@ -15,7 +15,7 @@ use kinetio_http::{Config, CoreServer, Service};
 use super::Listening;
 use crate::config::TrafficEnv;
 use crate::domain::fail::invalid;
-use crate::usecase::Quic;
+use crate::usecase::{Quic, Spot};
 
 /// The most a request's body may hold: what a middleware reads whole has to
 /// fit in memory many times over.
@@ -82,7 +82,11 @@ impl<S: Service + 'static> Listening<S> {
             self.log.warn("an entrypoint does not speak HTTP/3", &[("entrypoint", &self.door.id), ("err", &e)]);
             return Ok(());
         }
-        let open = || Ok((UdpSocket::bind(self.door.socket()?)?, Arc::new(self.traffic.control().server_tls()?)));
+        let open = || {
+            let tls = Arc::new(self.traffic.control().server_tls()?);
+            let (spot, sockets) = (Spot::udp(self.door.socket()?, false), &self.limit.sockets);
+            Ok((sockets.udp(spot).map_or_else(|| sockets.open(&self.log, spot, UdpSocket::bind), Ok)?, tls))
+        };
         let Some((socket, tls)) = self.ready(open).await else { return Ok(()) };
         let _listened = (!self.door.has_tcp).then(|| self.begin());
         quic.set_open(true);

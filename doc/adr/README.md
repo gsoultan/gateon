@@ -164,6 +164,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0152](./0152-the-rust-gateway-installs-a-release-only-through-root-and-goes-back-by-itself.md) | The Rust gateway installs a release only through root, and goes back by itself | Accepted |
 | [0153](./0153-the-rust-gateway-tells-a-wardeon-hub-and-blocks-for-it-under-its-own-name.md) | The Rust gateway tells a Wardeon hub, and blocks for it under its own name | Accepted |
 | [0154](./0154-the-rust-gateway-turns-attackers-away-by-itself-and-archives-what-it-found.md) | The Rust gateway turns attackers away by itself, and archives what it found | Accepted |
+| [0155](./0155-every-core-of-the-rust-gateway-keeps-its-listening-sockets-over-a-restart.md) | Every core of the Rust gateway keeps its listening sockets over a restart | Accepted |
 
 ## Conventions
 

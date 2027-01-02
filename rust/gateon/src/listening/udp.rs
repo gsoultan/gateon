@@ -12,7 +12,7 @@ use kinetio::time::sleep;
 use kinetio_http::Service;
 
 use super::Listening;
-use crate::usecase::Datagrams;
+use crate::usecase::{Datagrams, Spot};
 
 /// The most clients of one entrypoint at once, whatever the limit on
 /// connections is: each has a socket of its own.
@@ -23,8 +23,10 @@ const BREATH: Duration = Duration::from_millis(50);
 impl<S: Service + 'static> Listening<S> {
     pub(super) async fn datagrams(&self) -> Result<()> {
         let open = || {
-            let at = self.door.socket()?;
-            self.limit.claim.open(|| Ok(std::net::UdpSocket::bind(at)?), || Ok(UdpSocket::bind_reuseport(at)?))
+            let spot = Spot::udp(self.door.socket()?, true);
+            let (claim, sockets) = (&self.limit.claim, &self.limit.sockets);
+            let open = || sockets.open(&self.log, spot, UdpSocket::bind_reuseport);
+            claim.open(|| sockets.udp(spot), || Ok(std::net::UdpSocket::bind(spot.addr)?), open)
         };
         let Some(socket) = self.ready(open).await else { return Ok(()) };
         let _listened = self.begin();

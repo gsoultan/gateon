@@ -10,14 +10,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use beerus::{App, Code, Ctx, Error, Job, Logger, Result, Server, grpcx};
-use kinetio::net::TcpStream;
+use kinetio::net::{TcpListener, TcpStream};
 use kinetio::time::timeout;
 use kinetio_http::Config;
 
 use crate::config::{Env, Management};
-use crate::listening::{Limit, Listening, Sweeper};
+use crate::listening::{Limit, Listening, Sweeper, spots};
 use crate::transport::{self, Traffic};
-use crate::usecase::{Control, CopyLink, Door, Health, HubInlet, HubOutlet, Outlet, restore};
+use crate::usecase::{Control, CopyLink, Door, Health, HubInlet, HubOutlet, Outlet, Sockets, Spot, restore};
 
 /// A body that no operation streams is read by the gate, under a limit of its
 /// own; what arrives here has none.
@@ -62,20 +62,40 @@ pub fn run() -> Result<()> {
         let about: [(&str, &dyn std::fmt::Display); 2] = [("to", &events.shown()), ("format", &events.format.name())];
         log.info("security events are sent to a collector", &about);
     }
-    is_free(management.addr)?;
+    let (sockets, doors) = places(&control, management.addr, &log)?;
     log.info("the management API is listening", &[("addr", &management.addr)]);
-    let doors: Vec<(Door, Limit)> = control.doors().into_iter().map(|door| limited(&control, door)).collect();
     let served = beerus::serve(workers, |core| {
         let log = control.logger();
         let app = App::new("gateon").logger(log.clone());
         let app = if core == 0 { tended(app, &control, &log) } else { app };
-        match listeners(&control, &management, &doors, &log) {
+        match listeners(&control, &management, (&doors, &sockets), &log) {
             Ok((server, sweeper, doors)) => doors.into_iter().fold(app.server(server).server(sweeper), App::server),
             Err(e) => app.server(Failed(e)),
         }
     });
     finish(&control, &log);
     served
+}
+
+/// The entrypoints with their limits.
+type Doors = Vec<(Door, Limit)>;
+
+/// Where the gateway listens, and what of it stayed open since the one before.
+fn places(control: &Control, management: SocketAddr, log: &Logger) -> Result<(Arc<Sockets>, Doors)> {
+    let (doors, cores) = (control.doors(), control.env().workers);
+    let here = Spot::tcp(management);
+    let wanted: Vec<(Spot, usize)> = doors.iter().flat_map(|door| spots(door, cores)).chain([(here, cores)]).collect();
+    let sockets = Arc::new(Sockets::take(control, log, &wanted));
+    // One that stayed open is this gateway's own.
+    if !sockets.has(here) {
+        is_free(management)?;
+    }
+    let limited = |door| {
+        let (door, limit) = limited(control, door);
+        (door, limit.keeping(&sockets))
+    };
+    let doors = doors.into_iter().map(limited).collect();
+    Ok((sockets, doors))
 }
 
 /// Gives the core all that has to be done now and then.
@@ -462,7 +482,7 @@ fn limited(control: &Control, door: Door) -> (Door, Limit) {
 fn listeners(
     control: &Arc<Control>,
     management: &Management,
-    doors: &[(Door, Limit)],
+    (doors, sockets): (&Doors, &Sockets),
     log: &Logger,
 ) -> Result<(impl Server + use<>, Sweeper, Vec<impl Server + use<>>)> {
     let management_here = Rc::new(management.clone());
@@ -474,7 +494,11 @@ fn listeners(
     }
     let traffic = Rc::new(Traffic::new(control.clone()));
     let doors = doors.iter().map(|(door, limit)| Listening::at(door.clone(), limit.clone(), &traffic, &gate, log)).collect();
-    Ok((grpcx::Server::bind(management.addr, gate)?.config(config), Sweeper(traffic), doors))
+    let listener = match sockets.tcp(management.addr) {
+        Some(kept) => kept,
+        None => sockets.open(log, Spot::tcp(management.addr), TcpListener::bind_reuseport)?,
+    };
+    Ok((grpcx::Server::on(listener, gate).config(config), Sweeper(traffic), doors))
 }
 
 /// Stops every core with the error one of them met while starting.
@@ -492,8 +516,6 @@ impl Server for Failed {
 
 #[cfg(test)]
 mod tests {
-    use kinetio::net::TcpListener;
-
     use super::*;
 
     #[test]

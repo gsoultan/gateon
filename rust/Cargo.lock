@@ -616,6 +616,7 @@ dependencies = [
  "kinetio-http-h3",
  "kinetio-http-service",
  "kinetio-http-tls",
+ "listenfd",
  "memchr",
  "nix",
  "pasetors",
@@ -937,17 +938,18 @@ dependencies = [
 
 [[package]]
 name = "kinetio"
-version = "0.3.6"
+version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1c3add42c3f78c34ee5e436db131d9ac929d4ee4a607fc43c1cc66d17dc18f5"
+checksum = "2c95e73ca33a7d661602f467350079376690b5b79b0ba1b0335979e2ed1711a8"
 dependencies = [
  "kinetio-macros",
 ]
 
 [[package]]
 name = "kinetio-http"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3437cd071a1c576e33c5c8e1a8cc405c74e085c835f7850a54093f8c7f860d13"
 dependencies = [
  "kinetio-http-codec",
  "kinetio-http-compress",
@@ -963,31 +965,36 @@ dependencies = [
 
 [[package]]
 name = "kinetio-http-build"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdeae0060a7cf1806265796127238c721575e36309201284e1ea6d3982ff8cb0"
 
 [[package]]
 name = "kinetio-http-codec"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54a1152f89ddce94b587293204d9d8bda5b1453187594d433b7261f4bf6eb6aa"
 dependencies = [
  "kinetio-http-core",
 ]
 
 [[package]]
 name = "kinetio-http-compress"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "afa3b7215cf0b86bc3e0cea596477d81dc10213bd6fe63df04a7b0566b8d98c5"
 
 [[package]]
 name = "kinetio-http-core"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00310cb9928bcfaf02f3de37250d364f8a950112783b184a5372eb1f5abc18a8"
 
 [[package]]
 name = "kinetio-http-grpc"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccacb59763311e84a9571fa2b998eff0d49a4b96d9bd280c5c8dcfd5b58b04e2"
 dependencies = [
  "kinetio-http-compress",
  "kinetio-http-core",
@@ -998,8 +1005,9 @@ dependencies = [
 
 [[package]]
 name = "kinetio-http-h3"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "58335456791ce1418827d50909d0e3229c7a87757bec564766d3fad632f77d54"
 dependencies = [
  "kinetio-http-codec",
  "kinetio-http-core",
@@ -1008,8 +1016,9 @@ dependencies = [
 
 [[package]]
 name = "kinetio-http-io"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4b62b1f2515757551bc56300fee7d9a69bb8e8fcec59d1dc3f4befb300bd2a7"
 dependencies = [
  "kinetio",
  "kinetio-http-codec",
@@ -1023,42 +1032,48 @@ dependencies = [
 
 [[package]]
 name = "kinetio-http-json"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e7cbf001f94ecf8b08d22dff9c192cf6b799c4c253ced0c22b34ed1196c6143"
 
 [[package]]
 name = "kinetio-http-macros"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69674476617b42d4536abcb6f84e5e0828f54e7952f11135314df85fe3b7f5d1"
 
 [[package]]
 name = "kinetio-http-protobuf"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae44ecadd9f8e64b31351bf393da5aa5c0e820d8a41a318f97862e9c08ef2a50"
 dependencies = [
  "kinetio-http-json",
 ]
 
 [[package]]
 name = "kinetio-http-quic"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59a18e2f5f850f4f79d4ac225432a4e1c38a739c120bd2458d857a1412d6e94d"
 dependencies = [
  "rustls",
 ]
 
 [[package]]
 name = "kinetio-http-service"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6395bac71e07de3054c83d1e9569b68594386bb533b18b50815e76261581d890"
 dependencies = [
  "kinetio-http-core",
 ]
 
 [[package]]
 name = "kinetio-http-tls"
-version = "0.2.7"
-source = "git+https://github.com/gsoultan/kinetio-http?rev=7ba9c7757d610e84546c8493f8c2015038f270a1#7ba9c7757d610e84546c8493f8c2015038f270a1"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89527c8e4cac263a88329c5527d35a72263e3731bf5191686e23e4bcc233b987"
 dependencies = [
  "kinetio-http-core",
  "rustls",
@@ -1067,9 +1082,9 @@ dependencies = [
 
 [[package]]
 name = "kinetio-macros"
-version = "0.3.6"
+version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebe3c9e6940059301abf97f66a4df67a6795485280750f3e92cbed4f6a0330e8"
+checksum = "815a9a9bdc87a92eb3097a282f62434836a2f78468373809241558d59c17d19f"
 
 [[package]]
 name = "kinex"
@@ -1111,6 +1126,17 @@ dependencies = [
  "pkg-config",
  "sqlite-wasm-rs",
  "vcpkg",
+]
+
+[[package]]
+name = "listenfd"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b87bc54a4629b4294d0b3ef041b64c40c611097a677d9dc07b2c67739fe39dba"
+dependencies = [
+ "libc",
+ "uuid",
+ "winapi",
 ]
 
 [[package]]
@@ -2276,6 +2302,28 @@ checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
 dependencies = [
  "rustls-pki-types",
 ]
+
+[[package]]
+name = "winapi"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+dependencies = [
+ "winapi-i686-pc-windows-gnu",
+ "winapi-x86_64-pc-windows-gnu",
+]
+
+[[package]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+
+[[package]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
 name = "windows-core"

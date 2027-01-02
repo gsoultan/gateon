@@ -15,7 +15,7 @@ publish.workspace = true
 kinetio-http = { workspace = true }
 
 [build-dependencies]
-kinetio-http-build = "0.2.7"
+kinetio-http-build = "0.2.8"
 
 [dev-dependencies]
 serde_json = "1"

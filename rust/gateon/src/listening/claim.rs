@@ -16,13 +16,23 @@ use beerus::Result;
 pub struct Claim(Arc<Mutex<bool>>);
 
 impl Claim {
-    /// What `open` opens where others of this process may. `alone` opens the
-    /// same where nobody else may be, and has to let go of it at once.
+    /// What was `kept` there, which makes it ours, or what `open` opens where
+    /// others of this process may. `alone` opens the same where nobody else
+    /// may be, and has to let go of it at once.
     ///
     /// # Errors
-    /// Those of both.
-    pub fn open<T, A>(&self, alone: impl FnOnce() -> Result<A>, open: impl FnOnce() -> Result<T>) -> Result<T> {
+    /// Those of `alone` and `open`.
+    pub fn open<T, A>(
+        &self,
+        kept: impl FnOnce() -> Option<T>,
+        alone: impl FnOnce() -> Result<A>,
+        open: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
         let mut is_ours = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = kept() {
+            *is_ours = true;
+            return Ok(kept);
+        }
         if !*is_ours {
             drop(alone()?);
         }
@@ -57,7 +67,7 @@ mod tests {
             let (ours, theirs) = (Claim::default(), Claim::default());
             let take = |claim: &Claim| {
                 let alone = || std::net::TcpListener::bind(addr).map_err(Error::from);
-                claim.open(alone, || TcpListener::bind_reuseport(addr).map_err(Error::from))
+                claim.open(|| None, alone, || TcpListener::bind_reuseport(addr).map_err(Error::from))
             };
             assert!(take(&ours).is_err(), "somebody else is there");
             drop(other);
@@ -76,7 +86,7 @@ mod tests {
             let addr = other.local_addr()?;
             let take = || {
                 let alone = || std::net::UdpSocket::bind(addr).map_err(Error::from);
-                claim.open(alone, || UdpSocket::bind_reuseport(addr).map_err(Error::from))
+                claim.open(|| None, alone, || UdpSocket::bind_reuseport(addr).map_err(Error::from))
             };
             assert!(take().is_err());
             drop(other);
