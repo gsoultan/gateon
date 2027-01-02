@@ -4,6 +4,7 @@
 //! Client addresses, and the networks they are counted by.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::LazyLock;
 
 /// The network one customer of an access provider usually has: what a sign-in
 /// is remembered and locked out by.
@@ -113,6 +114,32 @@ pub fn forwarded(peer: IpAddr, hops: Option<&str>, trusted: &[Network]) -> IpAdd
     client
 }
 
+/// Where Cloudflare calls from: <https://www.cloudflare.com/ips/>.
+const CLOUDFLARE: &str = "103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 104.16.0.0/13 104.24.0.0/14 108.162.192.0/18 \
+    131.0.72.0/22 141.101.64.0/18 162.158.0.0/15 172.64.0.0/13 173.245.48.0/20 188.114.96.0/20 190.93.240.0/20 \
+    197.234.240.0/22 198.41.128.0/17 2400:cb00::/32 2405:8100::/32 2405:b500::/32 2606:4700::/32 2803:f800::/32 \
+    2c0f:f248::/32 2a06:98c0::/29";
+
+/// Whether an address is one that Cloudflare calls from.
+pub fn is_cloudflare(ip: IpAddr) -> bool {
+    static ALL: LazyLock<Vec<Network>> = LazyLock::new(|| CLOUDFLARE.split(' ').filter_map(Network::parse).collect());
+    ALL.iter().any(|network| network.contains(ip))
+}
+
+/// As [`forwarded`], where Cloudflare may be one of the proxies and `said` is
+/// what came as its word about the client.
+///
+/// That counts only once the way back has come to Cloudflare, or to a trusted
+/// proxy that says nothing about who called it, which is how its tunnel may
+/// do. Behind a proxy that says it was somebody else, it is the word of that
+/// one.
+pub fn through_cloudflare(peer: IpAddr, hops: Option<&str>, said: &str, trusted: &[Network]) -> IpAddr {
+    let from = forwarded(peer, hops, trusted);
+    let is_silent = || hops.is_none_or(|hops| hops.trim().is_empty()) && trusted.iter().any(|n| n.contains(from));
+    let said = said.trim().parse::<IpAddr>().ok().filter(|_| is_cloudflare(from) || is_silent());
+    said.map_or(from, |ip| ip.to_canonical())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +179,28 @@ mod tests {
         ] {
             assert_eq!(forwarded(ip(peer), hops, &trusted), ip(client), "{peer} {hops:?}");
         }
+    }
+
+    #[test]
+    fn the_word_of_cloudflare_is_its_own() {
+        let trusted = [Network::parse("10.0.0.0/8")].into_iter().flatten().collect::<Vec<_>>();
+        for (peer, hops, said, client) in [
+            ("104.16.0.1", None, "198.51.100.7", "198.51.100.7"),
+            ("2606:4700::1", Some("1.1.1.1, 198.51.100.7"), "2001:db8::9", "2001:db8::9"),
+            ("10.0.0.1", Some("198.51.100.7, 172.64.0.9"), "198.51.100.7", "198.51.100.7"),
+            ("10.0.0.1", None, "198.51.100.7", "198.51.100.7"),
+            // Whoever comes to the proxy without Cloudflare, or to us.
+            ("10.0.0.1", Some("203.0.113.9"), "127.0.0.1", "203.0.113.9"),
+            ("10.0.0.1", Some("172.64.0.9, 203.0.113.9"), "127.0.0.1", "203.0.113.9"),
+            ("10.0.0.1", Some("10.0.0.2"), "127.0.0.1", "10.0.0.2"),
+            ("203.0.113.9", None, "127.0.0.1", "203.0.113.9"),
+            ("203.0.113.9", Some("172.64.0.9"), "127.0.0.1", "203.0.113.9"),
+            ("104.16.0.1", None, "junk", "104.16.0.1"),
+        ] {
+            assert_eq!(through_cloudflare(ip(peer), hops, said, &trusted), ip(client), "{peer} {hops:?}");
+        }
+        assert_eq!(CLOUDFLARE.split(' ').filter_map(Network::parse).count(), 22);
+        assert!(!is_cloudflare(ip("104.28.0.1")) && !is_cloudflare(ip("2001:db8::1")));
     }
 
     #[test]

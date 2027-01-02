@@ -33,8 +33,14 @@ pub struct ThreatEnv {
     pub enough: (Option<usize>, Option<usize>),
     /// How long a build is turned away.
     pub build: Duration,
+    /// The files and directories in which nothing should change.
+    pub watched: Vec<PathBuf>,
+    /// How often they are looked at.
+    pub looks: Duration,
 }
 
+/// The shortest time between two looks at all files.
+const SHORTEST: Duration = Duration::from_secs(10);
 /// The longest a build may be turned away: a month.
 const LONGEST: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
@@ -46,7 +52,8 @@ impl ThreatEnv {
     pub fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
         let of = |name: &str, most| text(name)?.map(|said| number(name, &said, most)).transpose();
         let is_on = |name: &str| truth(name, text(name)?);
-        let build = "GATEON_JA4_MITIGATION_TTL";
+        let (build, looks) = ("GATEON_JA4_MITIGATION_TTL", "GATEON_FIM_INTERVAL");
+        let watched = text("GATEON_FIM_PATHS")?.unwrap_or_default();
         Ok(Self {
             is_archived: is_on("GATEON_THREAT_ARCHIVE_ENABLED")?,
             archive: text("GATEON_THREAT_ARCHIVE_DIR")?.map(PathBuf::from),
@@ -56,6 +63,8 @@ impl ThreatEnv {
             acts: is_on("GATEON_MITIGATION_ENABLED")?.unwrap_or(true),
             acts_on_incidents: is_on("GATEON_MITIGATION_AUTO_SHUN")?.unwrap_or(false),
             enough: (of("GATEON_JA4_MITIGATE_AFTER", 1_000_000)?, of("GATEON_JA4_MAX_BLAST_RADIUS", 256)?),
+            watched: watched.split(':').map(str::trim).filter(|path| !path.is_empty()).map(PathBuf::from).collect(),
+            looks: time(looks, text(looks)?, Duration::from_secs(5 * 60))?.max(SHORTEST),
             build: time(build, text(build)?, Duration::from_secs(60 * 60))?.min(LONGEST),
         })
     }
@@ -74,6 +83,7 @@ mod tests {
         assert!(none.is_archived.is_none() && none.archive.is_none() && none.archive_keeps.is_none());
         assert!(none.folds.is_none() && none.open.is_none() && none.enough == (None, None));
         assert!(none.acts && !none.acts_on_incidents && none.build == Duration::from_secs(3_600));
+        assert!(none.watched.is_empty() && none.looks == Duration::from_secs(300));
         let all = of(&[
             ("GATEON_THREAT_ARCHIVE_ENABLED", "false"),
             ("GATEON_THREAT_ARCHIVE_DIR", "/a"),
@@ -85,11 +95,14 @@ mod tests {
             ("GATEON_JA4_MITIGATE_AFTER", "9"),
             ("GATEON_JA4_MAX_BLAST_RADIUS", "8"),
             ("GATEON_JA4_MITIGATION_TTL", "20m"),
+            ("GATEON_FIM_PATHS", "/etc/a: /b ::"),
+            ("GATEON_FIM_INTERVAL", "1s"),
         ])?;
         assert_eq!((all.is_archived, all.archive, all.archive_keeps), (Some(false), Some("/a".into()), Some(7)));
         assert_eq!((all.folds, all.open), (Some(Duration::from_secs(90)), Some(5)));
         assert!(!all.acts && all.acts_on_incidents && all.enough == (Some(9), Some(8)));
         assert_eq!(all.build, Duration::from_secs(1_200));
+        assert_eq!((all.watched, all.looks), (vec!["/etc/a".into(), "/b".into()], SHORTEST));
         assert!(of(&[("GATEON_JA4_MITIGATE_AFTER", "0")]).is_err() && of(&[("GATEON_JA4_MITIGATION_TTL", "0")]).is_err());
         assert!(of(&[("GATEON_THREAT_ARCHIVE_ENABLED", "maybe")]).is_err());
         assert!(of(&[("GATEON_THREAT_ARCHIVE_MAX_MB", "0")]).is_err());

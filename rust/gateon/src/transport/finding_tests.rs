@@ -178,6 +178,28 @@ fn incidents_and_who_is_trusted_the_least_are_listed() -> Result<()> {
 }
 
 #[test]
+fn the_files_that_are_watched_are_in_the_report() -> Result<()> {
+    let (dir, files) = (scratch::Dir::new()?, scratch::Dir::new()?);
+    let caller = set_up(&dir)?;
+    let set = |env: &mut Env| {
+        move_in(&dir)(env);
+        env.threats.watched = vec![files.path().to_owned()];
+    };
+    gated_with(set, |addr, control| {
+        control.look_at_files()?;
+        std::fs::write(files.path().join("a"), "one")?;
+        control.look_at_files()?;
+        let (_, told) = ask(addr, "GET /v1/security/posture", &[("authorization", caller.as_str())], "")?;
+        let fim = told.split(r#""fim":"#).nth(1).unwrap_or_default();
+        let shown =
+            format!(r#"{{"enabled":true,"watchedPaths":["{}"],"baselineFiles":1,"totalDrift":1,"#, files.path().display());
+        assert!(fim.starts_with(&shown) && fim.contains(r#"/a","change":"added","detectedAt":""#), "{told}");
+        assert!(fim.contains(r#""lastScan":""#) && fim.ends_with("\"}}"), "{told}");
+        Ok(())
+    })
+}
+
+#[test]
 fn what_was_archived_is_listed_and_opened() -> Result<()> {
     let dir = scratch::Dir::new()?;
     let caller = set_up(&dir)?;

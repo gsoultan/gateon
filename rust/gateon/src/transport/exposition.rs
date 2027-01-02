@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fmt::{Display, Write};
 
 use super::flow::{self, country, rule};
+use crate::domain::ranked::Sums;
 use crate::domain::tally::{Fate, Read, Tally, WITHIN};
 use crate::domain::threat::Outcome;
 use crate::usecase::{Control, CopyNumbers, FeedNumbers, Mark, Measures, Memory, VERSION};
@@ -238,6 +239,18 @@ fn machine(page: &mut Page, control: &Control, of: &Measures) {
     page.line("", &[], of.changes);
 }
 
+/// From where requests came. There are only so many countries; hosts and
+/// clients are not here, for whoever sends a request can make those up.
+fn countries(page: &mut Page, of: &[(String, String, Sums)]) {
+    page.metric("requests_by_country_total", "counter", "Requests by the country they came from.");
+    of.iter().for_each(|(code, _, sums)| page.line("", &[("country", code)], sums.requests));
+    page.metric("request_bytes_by_country_total", "counter", "Bytes of bodies, by country and direction.");
+    for (code, _, sums) in of {
+        page.line("", &[("country", code), ("direction", "in")], sums.taken);
+        page.line("", &[("country", code), ("direction", "out")], sums.sent);
+    }
+}
+
 /// The lists of malicious addresses.
 fn feeds(page: &mut Page, of: FeedNumbers) {
     page.metric("ip_feed_entries", "gauge", "Entries of the IP reputation feeds that are in force.");
@@ -272,6 +285,7 @@ pub fn text(control: &Control) -> String {
     page.metric("client_internal_headers_stripped_total", "counter", "Headers taken from requests that no client may send.");
     of.taken.iter().filter(|(_, count)| *count > 0).for_each(|(name, count)| page.line("", &[("header", name)], count));
     backends(&mut page, &of);
+    countries(&mut page, &control.countries());
     feeds(&mut page, control.feed_numbers());
     if let Some(of) = control.copy_numbers() {
         copies(&mut page, of);
@@ -297,6 +311,23 @@ mod tests {
         let expected =
             ["sent_total 5", "dropped_total{queue=\"account\"} 1", "dropped_total{queue=\"refused\"} 2", "connected 1"];
         assert_eq!(lines, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn requests_are_counted_by_the_country_they_came_from() -> beerus::Result<()> {
+        let dir = crate::scratch::Dir::new()?;
+        let control = crate::usecase::object_tests::started_in(&dir, |_| ())?;
+        std::fs::create_dir_all(control.env().data_dir.join("geoip"))?;
+        let file = control.env().data_dir.join("geoip").join("GeoLite2-City.mmdb");
+        std::fs::write(file, crate::data::places::tests::jakarta(28))?;
+        let clients = vec![([203, 0, 113, 7].into(), Sums { requests: 2, taken: 3, sent: 4, micros: 5 })];
+        control.hear(crate::usecase::Counts { clients, ..Default::default() });
+        control.tend_throng(true)?;
+        let shown = text(&control);
+        assert!(shown.contains("\ngateon_requests_by_country_total{country=\"ID\"} 2\n"), "{shown}");
+        assert!(shown.contains("\ngateon_request_bytes_by_country_total{country=\"ID\",direction=\"out\"} 4\n"), "{shown}");
+        assert!(!shown.contains("203.0.113.7"), "{shown}");
         Ok(())
     }
 

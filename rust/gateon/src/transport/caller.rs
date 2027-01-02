@@ -47,7 +47,18 @@ pub fn address(req: &Request<'_>, control: &Control) -> IpAddr {
         .filter(|h| h.name.eq_ignore_ascii_case("x-forwarded-for"))
         .filter_map(|h| std::str::from_utf8(h.value).ok())
         .collect();
-    network::forwarded(peer, Some(&hops.join(",")), &control.env().trusted_proxies)
+    let (hops, trusted) = (hops.join(","), &control.env().trusted_proxies);
+    match req.header("cf-connecting-ip").filter(|_| control.trusts_cloudflare()) {
+        Some(said) => network::through_cloudflare(peer, Some(&hops), said, trusted),
+        None => network::forwarded(peer, Some(&hops), trusted),
+    }
+}
+
+/// Whether Cloudflare sent it, and the settings say that it is believed. What
+/// it passes on is still the word of the client, but for what it always says
+/// itself.
+fn is_by_cloudflare(req: &Request<'_>, control: &Control) -> bool {
+    req.peer().is_some_and(|p| network::is_cloudflare(p.ip())) && control.trusts_cloudflare()
 }
 
 /// Whether a proxy sent it whose word is believed.
@@ -57,7 +68,8 @@ pub fn is_by_proxy(req: &Request<'_>, control: &Control) -> bool {
 
 /// Whether it came over HTTPS, which a proxy in front may have ended.
 pub fn is_secure(req: &Request<'_>, control: &Control) -> bool {
-    let scheme = req.header("x-forwarded-proto").filter(|_| is_by_proxy(req, control)).and_then(|p| p.split(',').next());
+    let is_believed = || is_by_proxy(req, control) || is_by_cloudflare(req, control);
+    let scheme = req.header("x-forwarded-proto").filter(|_| is_believed()).and_then(|p| p.split(',').next());
     scheme.is_some_and(|s| s.trim().eq_ignore_ascii_case("https"))
 }
 

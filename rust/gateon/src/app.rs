@@ -82,7 +82,7 @@ pub fn run() -> Result<()> {
 fn tended(app: App, control: &Arc<Control>, log: &Logger) -> App {
     let all = [
         tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file, copy, report, inform,
-        obey, replace,
+        obey, replace, watch,
     ];
     all.into_iter().fold(app, |app, job| app.server(job(control, log.clone()))).server(look(control, log))
 }
@@ -411,6 +411,20 @@ fn file(control: &Arc<Control>, log: Logger) -> Job {
     let control = control.clone();
     let work = async move |_: Ctx| control.run(Control::tend_trace_files).await;
     Job::new("trace-files", FILED, work).logger(log)
+}
+
+/// Looks whether files have changed that should not.
+fn watch(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, every) = (control.clone(), control.env().threats.looks);
+    let work = async move |ctx: Ctx| {
+        let looked = ctx.run(control.run(Control::look_at_files)).await;
+        looked.unwrap_or_else(|_| {
+            // It would be waited for.
+            control.leave_files();
+            Ok(())
+        })
+    };
+    Job::new("watched-files", every, work).logger(log)
 }
 
 /// Looks up the backends of services that do not list them.

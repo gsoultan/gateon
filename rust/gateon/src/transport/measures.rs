@@ -185,6 +185,15 @@ pub struct Labeled {
     pub value: i64,
 }
 
+/// The same of a client, and whose network it is in.
+#[derive(ToJson)]
+struct Owned {
+    label: String,
+    value: i64,
+    #[json(rename = "subtext")]
+    owner: String,
+}
+
 /// How many requests or findings there were in an hour.
 #[derive(ToJson)]
 struct Sample {
@@ -198,7 +207,7 @@ struct Sample {
 #[derive(ToJson)]
 struct Security {
     #[json(rename = "topThreatSources")]
-    clients: Vec<Labeled>,
+    clients: Vec<Owned>,
     #[json(rename = "topThreatTypes")]
     kinds: Vec<Labeled>,
     #[json(rename = "threatsByCountry")]
@@ -225,7 +234,11 @@ impl From<&Control> for Security {
             of.iter().map(|(label, value)| Labeled { label: label.clone(), value: *value }).collect::<Vec<_>>()
         };
         Self {
-            clients: labeled(&totals.clients),
+            clients: labeled(&totals.clients)
+                .into_iter()
+                .zip(&numbers.owners)
+                .map(|(of, owner)| Owned { label: of.label, value: of.value, owner: owner.clone() })
+                .collect(),
             kinds: labeled(&totals.kinds),
             countries: labeled(&totals.countries),
             trend: totals

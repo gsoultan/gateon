@@ -296,6 +296,14 @@ impl Control {
         })
     }
 
+    /// How much came from each country since the start, by its two letters.
+    pub fn countries(&self) -> Vec<(String, String, Sums)> {
+        self.throng.heard(|heard| {
+            let all = heard.countries.iter();
+            all.map(|(code, (name, sums))| (String::from_utf8_lossy(code).into_owned(), name.clone(), *sums)).collect()
+        })
+    }
+
     /// What the traffic was about, without what is known only to the
     /// database of the days before.
     pub fn crowd(&self) -> Crowd {

@@ -234,6 +234,11 @@ impl Control {
         self.globals.get()
     }
 
+    /// Whether Cloudflare is believed about who the client is.
+    pub fn trusts_cloudflare(&self) -> bool {
+        self.env.trust_cloudflare || self.config().waf.as_ref().is_some_and(|waf| waf.trust_cloudflare_headers)
+    }
+
     /// The environment the gateway was started in.
     pub fn env(&self) -> &Env {
         &self.env

@@ -119,6 +119,8 @@ pub(super) struct Found {
     pub(super) incidents: Incidents,
     /// What a Wardeon hub is told of it, and what that had blocked.
     pub(super) hubs: super::hub_blocks::Hubs,
+    /// The files that nobody should change.
+    pub(super) files: super::watched::Watched,
     /// Who is turned away for it.
     pub(super) reprisals: super::reprisals::Reprisals,
 }
@@ -128,6 +130,8 @@ pub(super) struct Found {
 pub struct Numbers {
     /// The numbers.
     pub totals: Totals,
+    /// Whose networks the clients in them are in, in the same order.
+    pub owners: Vec<String>,
     /// The newest.
     pub newest: Vec<Threat>,
 }
@@ -456,7 +460,9 @@ impl Control {
         let read = || {
             let threats = self.threats()?;
             let newest = threats.page(&Asked { size: NEWEST, ..Asked::default() })?.0;
-            Ok::<_, Error>(Numbers { totals: threats.totals(audit::now() - DAY)?, newest })
+            let totals = threats.totals(audit::now() - DAY)?;
+            let owners = self.owners(totals.clients.iter().map(|(client, _)| client.as_str()));
+            Ok::<_, Error>(Numbers { totals, owners, newest })
         };
         let numbers = match read() {
             Ok(numbers) => Arc::new(numbers),

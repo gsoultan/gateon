@@ -10,6 +10,7 @@ use gateon_proto::v1;
 
 use super::Control;
 use super::rule_tests::on_each_database;
+use crate::data::places::tests::owned;
 use crate::domain::audit;
 use crate::domain::threat::{Finding, Outcome, Severity, Sighting};
 
@@ -130,7 +131,11 @@ fn the_numbers_are_those_of_all_requests() -> Result<()> {
         see(control, finding("waf_detected", Outcome::Detected), [203, 0, 113, 0], "r");
         control.tend_threats()?;
         control.forget_numbers();
+        let dir = control.env().data_dir.join("geoip");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("GeoLite2-ASN.mmdb"), owned())?;
         let numbers = control.threat_numbers();
+        assert_eq!(numbers.owners, ["AS65538 Example, Inc."; 2]);
         let totals = &numbers.totals;
         assert_eq!((totals.all, totals.since, numbers.newest.len()), (8, (1, 7), 3));
         assert!((totals.score - 560.0).abs() < f64::EPSILON, "{totals:?}");

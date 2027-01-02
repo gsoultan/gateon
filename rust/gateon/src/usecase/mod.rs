@@ -100,6 +100,7 @@ mod updates;
 mod wardeon;
 #[cfg(test)]
 mod wardeon_tests;
+mod watched;
 mod zone;
 
 pub use crate::config::VERSION;
@@ -152,6 +153,7 @@ pub use trail::{Entry, Note};
 pub use transfer::{Bundle, Imported};
 pub use updates::{newest, release_source};
 pub use wardeon::{Course, HubCounts, HubOutlet, Telling};
+pub use watched::Drift;
 
 #[cfg(test)]
 mod assistant_tests;

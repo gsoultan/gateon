@@ -14,6 +14,7 @@ use super::files::Files;
 use crate::config::VERSION;
 use crate::data::geoip::{self, Database};
 use crate::data::host::{Interface, Usage, default_interface, interfaces};
+use crate::data::places::Places;
 use crate::domain::fail::invalid;
 use crate::domain::geofence::{Fence, fence};
 
@@ -109,13 +110,22 @@ impl Control {
     /// The database that says in which country an address is, and its file.
     pub(super) fn geoip(&self, config: Option<&v1::GeoIPConfig>) -> Option<(PathBuf, Database)> {
         let named = |of: fn(&v1::GeoIPConfig) -> &String| config.map(of).map_or("", String::as_str);
-        let given = &self.env().start.geoip;
-        let city = self.geoip_file(named(|g| &g.db_path), given.0.as_ref(), "GeoLite2-City.mmdb");
-        let country = self.geoip_file(named(|g| &g.country_db_path), given.1.as_ref(), "GeoLite2-Country.mmdb");
+        let [of_cities, of_countries, _] = &self.env().start.geoip;
+        let city = self.geoip_file(named(|g| &g.db_path), of_cities.as_ref(), "GeoLite2-City.mmdb");
+        let country = self.geoip_file(named(|g| &g.country_db_path), of_countries.as_ref(), "GeoLite2-Country.mmdb");
         [city, country].into_iter().find_map(|path| {
             let found = geoip::read(&path).filter(|d| !d.kind.contains("ASN"))?;
             Some((path, found))
         })
+    }
+
+    /// Whose networks these addresses are in; empty where nobody knows.
+    pub(super) fn owners<'a>(&self, addresses: impl Iterator<Item = &'a str>) -> Vec<String> {
+        let config = self.config();
+        let named = config.geoip.as_ref().map_or("", |geoip| &geoip.asn_db_path);
+        let [.., given] = &self.env().start.geoip;
+        let places = Places::open(&self.geoip_file(named, given.as_ref(), "GeoLite2-ASN.mmdb"));
+        addresses.map(|ip| places.as_ref().and_then(|of| of.owner(ip.parse().ok()?)).unwrap_or_default()).collect()
     }
 
     /// That database, and what the lists of countries do with it or without.

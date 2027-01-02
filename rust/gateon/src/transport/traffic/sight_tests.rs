@@ -10,7 +10,7 @@ use beerus::{Error, Result};
 use gateon_proto::v1;
 
 use super::tests::{Around, Set, ask, with_all, with_env};
-use crate::usecase::Control;
+use crate::usecase::{Control, Note};
 
 const ATTACK: &str = "GET /r/a?id=1%27%20UNION%20SELECT%20password%20FROM%20users--";
 const CARD: &str = "4111 1111 1111 1111";
@@ -186,4 +186,28 @@ fn a_limit_is_for_one_build_on_one_network() -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn cloudflare_says_who_the_client_is_once_the_settings_believe_it() -> Result<()> {
+    with_all(
+        |_| Ok(()),
+        &[],
+        async |to, Around { origin, control, .. }| {
+            let seen = async |hops: &str| -> Result<String> {
+                ask(to, &format!("GET /r/a\nX-Forwarded-For: {hops}\nCF-Connecting-IP: 11.0.0.7"), "").await?;
+                let shown = origin.shown.borrow().to_ascii_lowercase();
+                Ok(shown.lines().find_map(|line| line.strip_prefix("x-real-ip:")).unwrap_or_default().trim().to_owned())
+            };
+            assert_eq!(seen("11.0.0.7, 104.16.0.1").await?, "104.16.0.1");
+            let waf = v1::WafConfig { trust_cloudflare_headers: true, ..v1::WafConfig::default() };
+            let config = v1::GlobalConfig { waf: Some(waf), ..v1::GlobalConfig::clone(&control.config()) };
+            let ip = std::net::Ipv4Addr::LOCALHOST.into();
+            let note = Note { who: "a".into(), ip, action: "update", resource: "settings", details: String::new() };
+            control.save_settings(config, true, note)?;
+            assert_eq!(seen("11.0.0.7, 104.16.0.1").await?, "11.0.0.7");
+            assert_eq!(seen("104.16.0.1, 203.0.113.9").await?, "203.0.113.9", "that one did not come through Cloudflare");
+            Ok(())
+        },
+    )
 }

@@ -55,6 +55,29 @@ out of what is sent on, in any spelling, and no middleware sees them.
 works for the origins that are listed. `*` is ignored, and so is a preflight
 from any other site. The checks of addresses and host names come first.
 
+**Cloudflare is believed about its own callers alone.** With
+`waf.trust_cloudflare_headers` or `GATEON_TRUST_CLOUDFLARE_HEADERS`, the client is
+who `CF-Connecting-IP` names, once the way back through `X-Forwarded-For` has come
+to one of Cloudflare's addresses, or to a trusted proxy that says nothing about
+who called it, as a tunnel may. Go believed the header behind any trusted proxy,
+so whoever reached that proxy without Cloudflare could name any address. A
+fingerprint of the client's TLS is not believed from Cloudflare, which passes on
+what clients say there.
+
+**Files are watched by what is in them.** `GATEON_FIM_PATHS` names them. Up to
+100,000 are read every `GATEON_FIM_INTERVAL`, no link is followed, and the
+gateway does not wait for it when it stops. A file that can no longer be read is
+told apart from one that is gone. The posture report and the log say what
+changed.
+
+**No number is kept by the address or the host of a request.**
+`GATEON_PER_IP_METRICS` has no meaning here, and there is no series by domain:
+whoever sends a request can make up any number of them. The dashboard has the
+busiest 200 of each. There are series by country. The limits on rows of paths
+(`GATEON_PATH_STATS_MAX_*`) have no meaning either, since only the 2,048 busiest
+paths of a day are kept and the others are counted together. The gateway says at
+its start which variables are set that it does not read.
+
 ## Consequences
 
 - `GATEON_ARCHIVE_ON_RETENTION` now also goes for the audit trail and for

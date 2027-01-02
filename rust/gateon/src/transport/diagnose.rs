@@ -15,7 +15,7 @@ use crate::config::EventEnv;
 use crate::domain::audit;
 use crate::domain::posture::{Coverage, Protection, Spot, score};
 use crate::domain::role::{Action, Resource};
-use crate::usecase::{Course, HubCounts, Report, Sent as SentEvents, Taking, Telling, VERSION};
+use crate::usecase::{Course, Drift, HubCounts, Report, Sent as SentEvents, Taking, Telling, VERSION};
 
 const READ: Access = Access::Role(Action::Read, Resource::Diagnostics);
 
@@ -199,6 +199,41 @@ fn hub(telling: Telling, taking: Taking) -> More<Hub> {
     More(of, Known::of([("url", url), ("sender", sender)].into_iter().chain(course(how, "lastShippedAt"))))
 }
 
+/// The files that are watched.
+#[derive(ToJson)]
+struct Watching {
+    enabled: bool,
+    #[json(rename = "watchedPaths")]
+    paths: Vec<String>,
+    #[json(rename = "baselineFiles")]
+    files: u64,
+    #[json(rename = "totalDrift")]
+    changes: u64,
+    #[json(rename = "recentEvents")]
+    last: Vec<Changed>,
+}
+
+#[derive(ToJson)]
+struct Changed {
+    path: String,
+    change: &'static str,
+    #[json(rename = "detectedAt")]
+    at: String,
+}
+
+fn watching(control: &crate::usecase::Control) -> Option<More<Watching>> {
+    let (paths, watch) = control.watched_files()?;
+    let told = |one: Drift| Changed { path: one.path.display().to_string(), change: one.change, at: audit::written(one.at) };
+    let of = Watching {
+        enabled: true,
+        paths: paths.map(|path| path.display().to_string()).collect(),
+        files: watch.files as u64,
+        changes: watch.changes,
+        last: watch.last.into_iter().map(told).collect(),
+    };
+    Some(More(of, Known::of([("lastScan", (watch.at > 0).then(|| audit::written(watch.at)))])))
+}
+
 #[derive(ToJson)]
 struct Kernel {
     enabled: bool,
@@ -321,7 +356,7 @@ pub fn bind(api: &mut Api) {
     api.op("GetSecurityPosture", READ).rest("GET /v1/security/posture", nothing).run_json(async |at: At, (): ()| {
         let config = at.control.config();
         let report = at.run(|c| c.posture()).await?;
-        Ok(to_vec(&posture(
+        let mut told = to_vec(&posture(
             report,
             &config,
             at.control.is_clamav_there(),
@@ -329,7 +364,14 @@ pub fn bind(api: &mut Api) {
                 at.control.sent_events().map(Shipper::from).unwrap_or_default(),
                 hub(at.control.hub_telling(), at.control.hub_taking()),
             ),
-        )))
+        ));
+        if let Some(watching) = watching(&at.control) {
+            told.pop();
+            told.extend_from_slice(b",\"fim\":");
+            watching.write_json(&mut told);
+            told.push(b'}');
+        }
+        Ok(told)
     });
     let routes = Access::Role(Action::Read, Resource::Routes);
     api.op("ListRouteProblems", routes).rest("GET /v1/routes/problems", nothing).run_json(problems);

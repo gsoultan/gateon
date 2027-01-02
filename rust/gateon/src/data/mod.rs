@@ -39,6 +39,7 @@ pub mod traffic;
 mod trust;
 pub mod upstream;
 mod users;
+mod watched;
 pub mod zookeeper;
 
 pub use archive::{Archive, Filed};
@@ -52,3 +53,4 @@ pub use rules::{Added, MOST_RULES, Rules, WafRule};
 pub use tokens::{ApiToken, Tokens};
 pub use trust::{InstanceCertificate, MOST_LISTED, ManagedCertificate, ServiceCa, Trust, ZONES};
 pub use users::{User, Users};
+pub use watched::{Content, Files, look};

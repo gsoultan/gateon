@@ -463,8 +463,8 @@ pub struct StartEnv {
     pub seed: Option<PathBuf>,
     /// The session key before the one in force.
     pub previous_session_key: Option<String>,
-    /// The GeoIP databases of cities and of countries.
-    pub geoip: (Option<PathBuf>, Option<PathBuf>),
+    /// The GeoIP databases of cities, of countries and of networks' owners.
+    pub geoip: [Option<PathBuf>; 3],
     /// Variables of Gateon's that are set and that nobody here has read.
     pub unread: Vec<String>,
 }
@@ -487,7 +487,7 @@ impl StartEnv {
         Ok(Self {
             seed: path("GATEON_GLOBAL_CONFIG_SEED")?,
             previous_session_key: previous,
-            geoip: (path("GATEON_GEOIP_DB_PATH")?, path("GATEON_GEOIP_COUNTRY_DB_PATH")?),
+            geoip: [path("GATEON_GEOIP_DB_PATH")?, path("GATEON_GEOIP_COUNTRY_DB_PATH")?, path("GATEON_GEOIP_ASN_DB_PATH")?],
             unread: Vec::new(),
         })
     }

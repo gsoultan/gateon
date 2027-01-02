@@ -38,6 +38,7 @@ pub struct Place {
 enum Value {
     Text(String),
     Real(f64),
+    Whole(u64),
     Map(Vec<(String, Value)>),
     Other,
 }
@@ -50,6 +51,10 @@ impl Value {
 
     fn text(&self) -> Option<&str> {
         if let Self::Text(text) = self { Some(text) } else { None }
+    }
+
+    fn whole(&self) -> Option<u64> {
+        if let Self::Whole(whole) = self { Some(*whole) } else { None }
     }
 
     fn real(&self) -> Option<f64> {
@@ -169,6 +174,15 @@ impl<S: Source> Places<S> {
         Some(found.get("country")?.get("names")?.get("en")?.text()?.to_owned())
     }
 
+    /// Whose network an address is in, as `AS13335 Cloudflare, Inc.`.
+    pub fn owner(&self, ip: IpAddr) -> Option<String> {
+        let start = self.about.nodes * (self.about.record_size / 4) + GAP;
+        let (found, _) = Said { places: self, start, left: MOST }.value(self.find(ip)?, DEPTH)?;
+        let number = found.get("autonomous_system_number")?.whole()?;
+        let name = found.get("autonomous_system_organization").and_then(Value::text).unwrap_or_default();
+        Some(format!("AS{number} {name}").trim_end().to_owned())
+    }
+
     /// What is said of an address.
     pub fn of(&self, ip: IpAddr) -> Option<Place> {
         let start = self.about.nodes * (self.about.record_size / 4) + GAP;
@@ -268,6 +282,7 @@ impl<S: Source> Said<'_, S> {
         Some(match kind {
             2 => (Value::Text(self.text(at, size)?), at + size),
             3 => (Value::Real(f64::from_be_bytes(self.places.bytes(self.start + at)?)), at + 8),
+            5 | 6 | 9 if size <= 8 => (Value::Whole(self.places.number(self.start + at, size)?), at + size),
             7 => {
                 let mut pairs = Vec::new();
                 for _ in 0..size {
@@ -318,7 +333,9 @@ pub mod tests {
     use crate::scratch;
 
     fn text(text: &str) -> Vec<u8> {
-        [&[2 << 5 | u8::try_from(text.len()).unwrap_or(0)], text.as_bytes()].concat()
+        let length = u8::try_from(text.len()).unwrap_or(0);
+        let head = length.checked_sub(29).map_or(vec![2 << 5 | length], |more| vec![2 << 5 | 29, more]);
+        [&head, text.as_bytes()].concat()
     }
 
     fn map(pairs: &[(&str, Vec<u8>)]) -> Vec<u8> {
@@ -331,6 +348,28 @@ pub mod tests {
     }
 
     /// A database in which 128.0.0.0/1 is in Jakarta and the rest nowhere.
+    /// A database in which every address from 128.0.0.0 on is of one owner.
+    pub fn owned() -> Vec<u8> {
+        let said = map(&[
+            ("autonomous_system_number", vec![6 << 5 | 3, 1, 0, 2]),
+            ("autonomous_system_organization", text("Example, Inc.")),
+        ]);
+        let tree = [&1_u32.to_be_bytes()[1..], &17_u32.to_be_bytes()[1..]].concat();
+        [tree, vec![0; 16], said, described_as("GeoLite2-ASN", 24, 4)].concat()
+    }
+
+    #[test]
+    fn the_owner_of_a_network_is_told() -> beerus::Result<()> {
+        let dir = scratch::Dir::new()?;
+        let path = dir.path().join("x.mmdb");
+        fs::write(&path, owned())?;
+        let of = |ip: [u8; 4]| Places::open(&path)?.owner(ip.into());
+        assert_eq!((of([200, 1, 2, 3]).as_deref(), of([1, 2, 3, 4])), (Some("AS65538 Example, Inc."), None));
+        fs::write(&path, jakarta(24))?;
+        assert_eq!(of([200, 1, 2, 3]), None, "another database says nothing of that");
+        Ok(())
+    }
+
     pub fn jakarta(record_size: u8) -> Vec<u8> {
         // The name of the city is elsewhere, as such files have it.
         let mut said = text("Jakarta");
