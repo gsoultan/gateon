@@ -47,6 +47,10 @@ pub fn run() -> Result<()> {
     if let Some(token) = control.setup_token() {
         log.info("open the dashboard to set this gateway up; it asks for the setup token", &[("setup_token", &token)]);
     }
+    let unread = control.unread_variables();
+    if !unread.is_empty() {
+        log.warn("these variables are set and this gateway does not read them", &[("names", &unread.join(", "))]);
+    }
     if let Some(to) = &control.env().copies.to {
         log.info("the audit trail is copied to another host", &[("to", &to.host), ("port", &to.port)]);
     }
@@ -385,6 +389,9 @@ fn listeners(
     let gate = Rc::new(transport::service(control, &management_here, log)?);
     let mut config = Config::default();
     config.max_body_size = LEAST_BODY;
+    if let Some(head) = control.env().traffic.heads.0 {
+        config.max_head_size = head;
+    }
     let traffic = Rc::new(Traffic::new(control.clone()));
     let doors = doors.iter().map(|(door, limit)| Listening::at(door.clone(), limit.clone(), &traffic, &gate, log)).collect();
     Ok((grpcx::Server::bind(management.addr, gate)?.config(config), Sweeper(traffic), doors))

@@ -54,7 +54,7 @@ impl Globals {
 
     fn load_in(var: Var<'_>, path: &Path, encryption_key: Option<&str>) -> Result<Self> {
         let vault = Vault::new(encryption_key)?;
-        let mut config = defaults()?;
+        let mut config = defaults(var)?;
         let refused = |why: String| invalid(format!("{}: {why}", path.display()));
         let is_saved = match fs::read(path) {
             Ok(text) => {
@@ -81,6 +81,27 @@ impl Globals {
         self.state.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// Begins with the settings in `seed` where there are none at `path`, as
+    /// on a volume that is new. Says whether it did.
+    ///
+    /// # Errors
+    /// When there is a seed and it cannot be taken: without it the gateway
+    /// would be running on other settings than it was given.
+    pub fn sow(seed: Option<&Path>, path: &Path) -> Result<bool> {
+        let Some(seed) = seed.filter(|seed| *seed != path && !path.exists()) else { return Ok(false) };
+        let refused = |e: std::io::Error| invalid(format!("GATEON_GLOBAL_CONFIG_SEED {}: {e}", seed.display()));
+        let text = match fs::read(seed) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(refused(e)),
+        };
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        write_whole(path, &text)?;
+        Ok(true)
+    }
+
     /// The settings in force.
     pub fn get(&self) -> Arc<v1::GlobalConfig> {
         self.state.read().unwrap_or_else(PoisonError::into_inner).config.clone()
@@ -94,6 +115,11 @@ impl Globals {
     /// Whether the session key is named by reference rather than written.
     pub fn has_session_key_reference(&self) -> bool {
         self.read().references.has_session_key()
+    }
+
+    /// Whether a secret is in the variable `name`.
+    pub fn refers_to(&self, name: &str) -> bool {
+        self.read().references.has(name)
     }
 
     /// Changes the settings, in the file first: what could not be saved does
@@ -206,20 +232,21 @@ fn write_whole(path: &Path, text: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn advanced_defaults() -> Result<v1::SecurityAdvancedConfig> {
+fn advanced_defaults(pow: Option<String>) -> Result<v1::SecurityAdvancedConfig> {
+    let secret = pow.map_or_else(|| Ok(HEXLOWER.encode(&secret::random::<32>()?)), Ok::<_, Error>)?;
     Ok(v1::SecurityAdvancedConfig {
         deception: Some(v1::DeceptionConfig::default()),
         tarpit: Some(v1::TarpitConfig::default()),
         entropy: Some(v1::EntropyConfig::default()),
         behavioral: Some(v1::BehavioralConfig::default()),
-        pow: Some(v1::PowConfig { secret: HEXLOWER.encode(&secret::random::<32>()?), ..v1::PowConfig::default() }),
+        pow: Some(v1::PowConfig { secret, ..v1::PowConfig::default() }),
         ip_reputation: Some(v1::IPReputationConfig::default()),
         ..v1::SecurityAdvancedConfig::default()
     })
 }
 
 /// The settings of a gateway nobody has configured.
-fn defaults() -> Result<v1::GlobalConfig> {
+fn defaults(var: Var<'_>) -> Result<v1::GlobalConfig> {
     let clamav = v1::ClamavConfig {
         docker_image: "clamav/clamav:latest".into(),
         full_scan_schedule: "0 2 * * *".into(),
@@ -227,7 +254,9 @@ fn defaults() -> Result<v1::GlobalConfig> {
         clamav_addr: "tcp://localhost:3310".into(),
         ..v1::ClamavConfig::default()
     };
-    let session_key = if var("GATEON_SESSION_KEY").is_some() { "$env:GATEON_SESSION_KEY" } else { "" };
+    // Gateways that are one gateway have these from the same place. A file
+    // that has its own keeps them.
+    let secret = |name: &str| var(name).map(|_| format!("$env:{name}"));
     Ok(v1::GlobalConfig {
         tls: Some(v1::TlsConfig::default()),
         redis: Some(v1::RedisConfig::default()),
@@ -239,7 +268,7 @@ fn defaults() -> Result<v1::GlobalConfig> {
             path_stats_retention_days: 7,
             ..v1::LogConfig::default()
         }),
-        auth: Some(v1::AuthConfig { paseto_secret: session_key.into(), ..v1::AuthConfig::default() }),
+        auth: Some(v1::AuthConfig { paseto_secret: secret("GATEON_SESSION_KEY").unwrap_or_default(), ..<_>::default() }),
         transport: Some(v1::TransportConfig::default()),
         waf: Some(v1::WafConfig { paranoia_level: 1, clamav: Some(clamav), ..v1::WafConfig::default() }),
         ha: Some(v1::HaConfig::default()),
@@ -257,9 +286,12 @@ fn defaults() -> Result<v1::GlobalConfig> {
         }),
         geoip: Some(v1::GeoIPConfig { enabled: true, auto_update: true, update_interval_days: 30, ..v1::GeoIPConfig::default() }),
         debugger: Some(v1::DebuggerConfig { max_body_size: 64 * 1024, ..v1::DebuggerConfig::default() }),
-        security_advanced: Some(advanced_defaults()?),
+        security_advanced: Some(advanced_defaults(secret("GATEON_POW_SECRET"))?),
         alerting: Some(v1::AlertingConfig::default()),
-        audit: Some(v1::AuditConfig::default()),
+        audit: Some(v1::AuditConfig {
+            signature_key: secret("GATEON_AUDIT_SIGNATURE_KEY").unwrap_or_default(),
+            ..v1::AuditConfig::default()
+        }),
         profile: "standard".into(),
         ..v1::GlobalConfig::default()
     })
@@ -287,6 +319,46 @@ mod tests {
             })?;
             assert_eq!((email(&globals).as_str(), email(&Globals::load_in(&|_| None, &path, None)?).as_str()), (said, ""));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_secret_of_the_environment_is_written_as_where_it_is() -> Result<()> {
+        let dir = scratch::Dir::new()?;
+        let path = dir.path().join("global.json");
+        let var = |name: &str| (name != "GATEON_ENCRYPTION_KEY").then(|| format!("the value of {name}"));
+        let secrets = |globals: &Globals| {
+            let config = globals.get();
+            let pow = config.security_advanced.clone().and_then(|a| a.pow).unwrap_or_default().secret;
+            (config.audit.clone().unwrap_or_default().signature_key, pow)
+        };
+        let of = |names: [&str; 2]| {
+            let [key, pow] = names.map(|name| format!("the value of {name}"));
+            (key, pow)
+        };
+        let globals = Globals::load_in(&var, &path, None)?;
+        assert_eq!(secrets(&globals), of(["GATEON_AUDIT_SIGNATURE_KEY", "GATEON_POW_SECRET"]));
+        assert!(globals.refers_to("GATEON_POW_SECRET") && !globals.refers_to("GATEON_POW"));
+        globals.update(|_| Ok(()))?;
+        let text = fs::read_to_string(&path)?;
+        assert!(text.contains("$env:GATEON_AUDIT_SIGNATURE_KEY") && !text.contains("the value of"), "{text}");
+        // Who has keys already keeps what was signed with them.
+        let own = r#"{"audit": {"signature_key": "own"}, "security_advanced": {"pow": {"secret": "own too"}}}"#;
+        fs::write(&path, own)?;
+        assert_eq!(secrets(&Globals::load_in(&var, &path, None)?), ("own".into(), "own too".into()));
+        Ok(())
+    }
+
+    #[test]
+    fn a_seed_is_sown_once() -> Result<()> {
+        let dir = scratch::Dir::new()?;
+        let (seed, path) = (dir.path().join("seed.json"), dir.path().join("new/global.json"));
+        assert!(!Globals::sow(None, &path)? && !Globals::sow(Some(&seed), &path)? && !path.exists());
+        assert!(Globals::sow(Some(dir.path()), &path).is_err(), "what is there and cannot be read stops the start");
+        fs::write(&seed, "{}")?;
+        assert!(Globals::sow(Some(&seed), &path)? && fs::read(&path)? == b"{}");
+        fs::write(&path, r#"{"profile": "minimal"}"#)?;
+        assert!(!Globals::sow(Some(&seed), &path)? && fs::read(&path)? != b"{}");
         Ok(())
     }
 

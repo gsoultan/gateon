@@ -182,6 +182,33 @@ fn whoever_has_the_host_gets_back_in_and_nobody_else_stays() -> Result<()> {
 }
 
 #[test]
+fn a_second_factor_comes_over_from_the_key_before() -> Result<()> {
+    const NEXT: &str = "abcdef0123456789abcdef0123456789";
+    let dir = scratch::Dir::new()?;
+    for place in scratch::databases(dir.path())? {
+        let before = {
+            let mut accounts = Accounts::new(Db::open(&place)?, KEY, 2)?;
+            accounts.clock = || NOW;
+            accounts
+        };
+        let ann = enrolled(&before, "ann", "viewer")?;
+        before.save(&user("new", "viewer"))?;
+        let mut accounts = Accounts::new(Db::open(&place)?, NEXT, 2)?;
+        accounts.clock = || NOW;
+        assert!(accounts.settle_factors(Some("short")).is_err_and(|e| e.message.contains("GATEON_PREVIOUS_SESSION_KEY")));
+        assert_eq!(accounts.settle_factors(None)?, (0, 1));
+        assert_eq!(accounts.settle_factors(Some("another key of thirty-two bytes!"))?, (0, 1));
+        assert_eq!(accounts.settle_factors(Some(KEY))?, (1, 0));
+        assert_eq!(accounts.settle_factors(None)?, (0, 0));
+        let step = accounts.sign_in("ann", PASSWORD, HOME)?;
+        accounts.verify(&step.challenge, &ann.id, &totp::code(&ann.secret, NOW))?;
+        // A session that the key before signed is none.
+        assert!(!is_signed_in(&accounts, &ann.token));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_second_factor_outlives_its_key_and_its_replacement_is_staged() -> Result<()> {
     each(|accounts| {
         let ann = enrolled(accounts, "ann", "viewer")?;

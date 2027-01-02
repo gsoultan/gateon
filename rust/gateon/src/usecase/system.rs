@@ -104,9 +104,9 @@ impl Control {
     }
 
     /// The file a GeoIP setting names, or else the usual one.
-    fn geoip_file(&self, named: &str, usual: &str) -> PathBuf {
+    fn geoip_file(&self, named: &str, given: Option<&PathBuf>, usual: &str) -> PathBuf {
         match named.trim() {
-            "" => self.env().data_dir.join(GEOIP).join(usual),
+            "" => given.cloned().unwrap_or_else(|| self.env().data_dir.join(GEOIP).join(usual)),
             named => Files::of(self.env()).find(named),
         }
     }
@@ -114,8 +114,9 @@ impl Control {
     /// The database that says in which country an address is, and its file.
     pub(super) fn geoip(&self, config: Option<&v1::GeoIPConfig>) -> Option<(PathBuf, Database)> {
         let named = |of: fn(&v1::GeoIPConfig) -> &String| config.map(of).map_or("", String::as_str);
-        let city = self.geoip_file(named(|g| &g.db_path), "GeoLite2-City.mmdb");
-        let country = self.geoip_file(named(|g| &g.country_db_path), "GeoLite2-Country.mmdb");
+        let given = &self.env().start.geoip;
+        let city = self.geoip_file(named(|g| &g.db_path), given.0.as_ref(), "GeoLite2-City.mmdb");
+        let country = self.geoip_file(named(|g| &g.country_db_path), given.1.as_ref(), "GeoLite2-Country.mmdb");
         [city, country].into_iter().find_map(|path| {
             let found = geoip::read(&path).filter(|d| !d.kind.contains("ASN"))?;
             Some((path, found))
@@ -151,5 +152,24 @@ impl Control {
     /// [`Code::UNAUTHORIZED`].
     pub fn check_scraper(&self, token: &str) -> Result<()> {
         if self.is_scraper(token)? { Ok(()) } else { Err(Error::new(Code::UNAUTHORIZED, "invalid or expired token")) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_geoip_file_is_where_the_settings_or_the_environment_say() -> beerus::Result<()> {
+        let dir = crate::scratch::Dir::new()?;
+        let control = crate::usecase::object_tests::started(&dir)?;
+        let given = PathBuf::from("/given.mmdb");
+        let usual = dir.path().join("geoip/x.mmdb");
+        for (named, given, expected) in
+            [("", None, &usual), ("", Some(&given), &given), ("/own.mmdb", Some(&given), &"/own.mmdb".into())]
+        {
+            assert_eq!(control.geoip_file(named, given, "x.mmdb"), *expected);
+        }
+        Ok(())
     }
 }

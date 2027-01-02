@@ -129,6 +129,13 @@ fn down(why: &str) -> Error {
     Error::new(Code::UNAVAILABLE, format!("sign-in is unavailable: {why}"))
 }
 
+/// Makes the data directory, and the settings where they come from a seed:
+/// says whether they do.
+fn prepared(env: &Env) -> Result<bool> {
+    std::fs::create_dir_all(&env.data_dir)?;
+    Globals::sow(env.start.seed.as_deref(), &env.files.global)
+}
+
 impl Control {
     /// Opens what the configuration names. A database that is down is not an
     /// error: the gateway goes on carrying traffic, and tries again.
@@ -136,7 +143,7 @@ impl Control {
     /// # Errors
     /// When the configuration cannot be used.
     pub fn open(env: Env) -> Result<Arc<Self>> {
-        std::fs::create_dir_all(&env.data_dir)?;
+        let is_sown = prepared(&env)?;
         Self {
             budget: Budget::new(env.sign_ins_per_minute),
             globals: Globals::load(&env.files.global, env.encryption_key.as_deref())?,
@@ -185,10 +192,13 @@ impl Control {
             hindsight: <_>::default(),
             receiving: AtomicBool::new(false),
         }
-        .begun()
+        .begun(is_sown)
     }
 
-    fn begun(mut self) -> Result<Arc<Self>> {
+    fn begun(mut self, is_sown: bool) -> Result<Arc<Self>> {
+        if is_sown {
+            self.log(Level::Info, "the settings began with the seed, which is not read again", &[]);
+        }
         self.begin()?;
         Ok(Arc::new(self))
     }
@@ -209,6 +219,15 @@ impl Control {
             self.token = Mutex::new(Some(Token::issue(self.env.setup_token.as_deref(), &self.env.data_dir)?));
         }
         Ok(())
+    }
+
+    /// The variables of Gateon's that are set and that nobody reads.
+    pub fn unread_variables(&self) -> Vec<&str> {
+        let is_read = |name: &str| {
+            let allowed = &self.env.secret_references;
+            self.globals.refers_to(name) || allowed.iter().any(|one| one.strip_prefix("$env:").unwrap_or(one) == name)
+        };
+        self.env.start.unread.iter().map(String::as_str).filter(|name| !is_read(name)).collect()
     }
 
     /// The settings in force.
@@ -236,7 +255,20 @@ impl Control {
     /// What there is once `db` is open.
     pub(super) fn stand_in(&self, db: Db, session_key: &str) -> Result<Standing> {
         self.tell_left_out(&self.objects.load(&Records::new(db.clone()), &self.env)?);
-        Ok(Standing::Open(Arc::new(Accounts::new(db.clone(), session_key, self.env.password_checks)?), db))
+        let accounts = Accounts::new(db.clone(), session_key, self.env.password_checks)?;
+        let (moved, lost) = accounts.settle_factors(self.env.start.previous_session_key.as_deref())?;
+        if moved > 0 {
+            self.log(Level::Info, "second factors were moved from the previous session key", &[("accounts", &moved)]);
+        }
+        if lost > 0 {
+            self.log(
+                Level::Error,
+                "the session key was changed and these accounts cannot sign in: start once with the one before in \
+                 GATEON_PREVIOUS_SESSION_KEY, or reset their second factors",
+                &[("accounts", &lost)],
+            );
+        }
+        Ok(Standing::Open(Arc::new(accounts), db))
     }
 
     pub(super) fn stand(&self, standing: Standing) {

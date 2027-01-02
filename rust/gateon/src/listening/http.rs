@@ -21,6 +21,18 @@ const MOST_HEAD: usize = 64 * 1024;
 /// How long an idle client is kept.
 const IDLE: Duration = Duration::from_secs(60);
 
+/// What a client may send: a request within `reading`, with a head and with
+/// others beside it as the environment says, if it does.
+fn limits(reading: Duration, (head, streams): (Option<usize>, Option<usize>)) -> Config {
+    let mut config = Config::default();
+    (config.max_body_size, config.max_head_size) = (MOST_BODY, head.unwrap_or(MOST_HEAD));
+    (config.request_timeout, config.keep_alive_timeout) = (reading, IDLE);
+    if let Some(streams) = streams.and_then(|most| u32::try_from(most).ok()) {
+        config.max_concurrent_streams = streams;
+    }
+    config
+}
+
 impl<S: Service + 'static> Listening<S> {
     fn listener(&self) -> Result<(TcpListener, Option<Arc<ServerConfig>>)> {
         let tls = if self.door.is_tls { Some(self.traffic.control().server_tls()?) } else { None };
@@ -31,9 +43,7 @@ impl<S: Service + 'static> Listening<S> {
     pub(super) async fn requests(&self) -> Result<()> {
         let Some((listener, tls)) = self.ready(|| self.listener()).await else { return Ok(()) };
         let _listened = self.begin();
-        let mut config = Config::default();
-        (config.max_body_size, config.max_head_size) = (MOST_BODY, MOST_HEAD);
-        (config.request_timeout, config.keep_alive_timeout) = (self.door.reading, IDLE);
+        let config = limits(self.door.reading, self.traffic.control().env().traffic.heads);
         let service = self.traffic.serve(self.door.clone(), self.gate.clone());
         let server =
             CoreServer::new(service, config).with_shutdown(self.requests.clone()).limit_connections(&self.limit.requests);
@@ -42,5 +52,20 @@ impl<S: Service + 'static> Listening<S> {
             None => server.listen(listener),
         };
         server.serve().await.map_err(Error::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_environment_says_how_much_a_client_may_send() {
+        let of = |heads| {
+            let config = limits(Duration::from_secs(7), heads);
+            (config.request_timeout.as_secs(), config.max_head_size, config.max_concurrent_streams)
+        };
+        assert_eq!(of((None, None)), (7, 64 * 1024, 100));
+        assert_eq!(of((Some(4_096), Some(20))), (7, 4_096, 20));
     }
 }

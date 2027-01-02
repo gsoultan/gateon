@@ -191,6 +191,11 @@ impl References {
         self.0.iter().find(|r| r.place == secret.place && r.value == *secret.value)
     }
 
+    /// Whether one is to the variable `name`.
+    pub fn has(&self, name: &str) -> bool {
+        self.0.iter().any(|r| r.text.trim().strip_prefix("$env:") == Some(name))
+    }
+
     /// Whether the session key is the environment's, which then decides it.
     pub fn has_session_key(&self) -> bool {
         self.0.iter().any(|r| r.place == "auth.paseto_secret")

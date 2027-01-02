@@ -31,6 +31,11 @@ const LISTS: [(&str, List); 2] =
 /// with commas between them and semicolons between certificates.
 const CERTIFICATES: &str = "GATEON_TLS_CERTS";
 
+/// The variables that are read here.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    TEXTS.iter().map(|(name, _)| *name).chain(LISTS.iter().map(|(name, _)| *name)).chain([CERTIFICATES])
+}
+
 fn acme(tls: &mut TlsConfig) -> &mut AcmeConfig {
     tls.acme.get_or_insert_default()
 }

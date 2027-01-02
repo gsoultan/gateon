@@ -3,12 +3,15 @@
 
 //! The environment the gateway is started in.
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use beerus::Result;
 
+use super::given;
 use super::updates::UpdatesEnv;
 use crate::domain::fail::invalid;
 use crate::domain::network::Network;
@@ -21,6 +24,8 @@ use crate::domain::target::{Scheme, Target};
 pub struct Env {
     /// Where the gateway keeps what it writes.
     pub data_dir: PathBuf,
+    /// What it says for the start alone.
+    pub start: StartEnv,
     /// What is configured in files.
     pub files: Files,
     /// The management port when `global.json` names none.
@@ -126,6 +131,9 @@ pub struct TrafficEnv {
     /// How long neither side of a connection that is no HTTP may say
     /// anything.
     pub quiet_relay: Option<Duration>,
+    /// The longest head of a request in bytes, and the most requests that a
+    /// connection may have open at once.
+    pub heads: (Option<usize>, Option<usize>),
     /// The most connections one client may have at an entrypoint.
     pub most_of_one: Option<usize>,
     /// How many lines of the access log are written in a second; 0 is all.
@@ -275,6 +283,7 @@ impl TrafficEnv {
             longest_stream: bound("GATEON_STREAM_MAX_LIFETIME", LONGEST_STREAM)?,
             quiet_stream: bound("GATEON_STREAM_IDLE_TIMEOUT", QUIET_STREAM)?,
             quiet_relay: bound("GATEON_L4_IDLE_TIMEOUT", QUIET_RELAY)?,
+            heads: (bytes("GATEON_MAX_HEADER_BYTES")?, most("GATEON_H2_MAX_CONCURRENT_STREAMS")?),
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
             most_lines: text("GATEON_ACCESS_LOG_MAX_PER_SECOND")?.map(|most| lines(&most)).transpose()?,
             one_line_in: text(LINES_ONE_IN)?.map_or(Ok(Some(1)), |rate| one_in(LINES_ONE_IN, &rate))?,
@@ -400,6 +409,48 @@ impl Registries {
     }
 }
 
+/// The session key before this one.
+const PREVIOUS_KEY: &str = "GATEON_PREVIOUS_SESSION_KEY";
+
+/// What counts when the gateway starts, and where nothing else says it.
+#[derive(Clone, Default)]
+pub struct StartEnv {
+    /// A `global.json` to begin with where there is none.
+    pub seed: Option<PathBuf>,
+    /// The session key before the one in force.
+    pub previous_session_key: Option<String>,
+    /// The GeoIP databases of cities and of countries.
+    pub geoip: (Option<PathBuf>, Option<PathBuf>),
+    /// Variables of Gateon's that are set and that nobody here has read.
+    pub unread: Vec<String>,
+}
+
+// One of them is a secret.
+impl std::fmt::Debug for StartEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let has_key = self.previous_session_key.is_some();
+        f.debug_struct("StartEnv").field("seed", &self.seed).field("has_previous_key", &has_key).finish_non_exhaustive()
+    }
+}
+
+impl StartEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        let path = |name: &str| text(name).map(|said| said.map(PathBuf::from));
+        Ok(Self {
+            seed: path("GATEON_GLOBAL_CONFIG_SEED")?,
+            previous_session_key: long_enough(PREVIOUS_KEY, text(PREVIOUS_KEY)?)?,
+            geoip: (path("GATEON_GEOIP_DB_PATH")?, path("GATEON_GEOIP_COUNTRY_DB_PATH")?),
+            unread: Vec::new(),
+        })
+    }
+}
+
+/// Those that are read elsewhere than here.
+fn is_read_elsewhere(name: &str) -> bool {
+    let all = ["GATEON_TOKEN", "GATEON_SESSION_KEY", "GATEON_AUDIT_SIGNATURE_KEY", "GATEON_POW_SECRET"];
+    all.contains(&name) || name.starts_with("GATEON_TEST_") || given::names().any(|given| given == name)
+}
+
 /// The environment's word on the management listener, which goes before the
 /// configuration's.
 #[derive(Clone, Debug, Default)]
@@ -436,7 +487,26 @@ impl Env {
     /// Which variable cannot be used, and why: one that is set and not
     /// understood is not a default.
     pub fn read() -> Result<Self> {
-        Self::from(&|name| std::env::var_os(name).filter(|v| !v.is_empty()), &|path| Path::new(path).is_dir())
+        let set = std::env::vars_os().filter(|(_, value)| !value.is_empty());
+        Self::of(&set.filter_map(|(name, value)| Some((name.into_string().ok()?, value))).collect(), &|path| {
+            Path::new(path).is_dir()
+        })
+    }
+
+    /// Reads what is `set`, and remembers what it did not ask for: a limit
+    /// that somebody believes in and that is not there is worse than none.
+    fn of(set: &HashMap<String, OsString>, is_dir: &dyn Fn(&str) -> bool) -> Result<Self> {
+        let asked = RefCell::new(HashSet::new());
+        let var = |name: &str| {
+            asked.borrow_mut().insert(name.to_owned());
+            set.get(name).cloned()
+        };
+        let mut env = Self::from(&var, is_dir)?;
+        let asked = asked.borrow();
+        let is_unread = |name: &&String| name.starts_with("GATEON_") && !asked.contains(*name) && !is_read_elsewhere(name);
+        env.start.unread = set.keys().filter(is_unread).cloned().collect();
+        env.start.unread.sort_unstable();
+        Ok(env)
     }
 
     fn from(var: &dyn Fn(&str) -> Option<OsString>, is_dir: &dyn Fn(&str) -> bool) -> Result<Self> {
@@ -454,6 +524,7 @@ impl Env {
         let port = |name: &str| text(name)?.map(|said| count(name, &said)).transpose().map(port);
         let is_on = |name: &str| text(name).map(|text| text.is_some_and(|text| is_yes(&text)));
         Ok(Self {
+            start: StartEnv::from(&text)?,
             files: Files::find(file),
             data_dir: data.map_or_else(|| packaged("/var/lib/gateon"), PathBuf::from),
             port: port("PORT")?,
@@ -576,8 +647,24 @@ mod tests {
     use super::*;
 
     fn env(set: &[(&str, &str)], dirs: &[&str]) -> Result<Env> {
-        let var = |name: &str| set.iter().find(|(n, _)| *n == name).map(|(_, v)| OsString::from(v));
-        Env::from(&var, &|path| dirs.contains(&path))
+        let set = set.iter().map(|(name, value)| ((*name).to_owned(), OsString::from(value))).collect();
+        Env::of(&set, &|path| dirs.contains(&path))
+    }
+
+    #[test]
+    fn what_is_set_and_not_read_is_known() -> Result<()> {
+        let set = [
+            ("GATEON_SIEM_TOKEN", "x"),
+            ("GATEON_MAX_HEADER_BYTES", "4096"),
+            ("GATEON_MAX_CONN_PER_IP", "5"),
+            ("GATEON_TLS_EMAIL", "a@a.example"),
+            ("GATEON_SESSION_KEY", "x"),
+            ("HOME", "/"),
+        ];
+        let env = env(&set, &[])?;
+        assert_eq!(env.start.unread, ["GATEON_MAX_CONN_PER_IP", "GATEON_SIEM_TOKEN"]);
+        assert_eq!(env.traffic.heads, (Some(4096), None));
+        Ok(())
     }
 
     #[test]
@@ -720,6 +807,7 @@ mod tests {
             ("GATEON_MITIGATION_ALLOWLIST", "10.0.0.0/8 192.0.2.1"),
             ("GATEON_SETUP_TOKEN", "short"),
             ("GATEON_ENCRYPTION_KEY", "short"),
+            ("GATEON_PREVIOUS_SESSION_KEY", "short"),
             ("GATEON_AUTH_ATTEMPTS_PER_MINUTE", "0"),
             ("GATEON_STREAM_MAX_LIFETIME", "long"),
             ("GATEON_PUBLISH_TIMEOUT", "0s"),

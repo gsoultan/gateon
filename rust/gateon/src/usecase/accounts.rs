@@ -124,20 +124,46 @@ impl Accounts {
     pub fn set_session_key(&self, session_key: &str) -> Result<()> {
         let next = Keys::new(session_key)?;
         let mut keys = self.keys.write().unwrap_or_else(PoisonError::into_inner);
-        let mut page = 0;
-        loop {
+        self.each_sealed_otherwise(&next.seal, |user| {
+            let moved = next.seal.close(&keys.seal.open(&user.two_factor_secret)?)?;
+            self.users.set(&user.id, vec![User::TWO_FACTOR_SECRET.set(moved)]).map(drop)
+        })?;
+        *keys = next;
+        Ok(())
+    }
+
+    /// Moves the second factors that are still under the `previous` session
+    /// key to the one in force. Says how many it moved, and how many are
+    /// under neither.
+    ///
+    /// # Errors
+    /// When the previous key is too short, or the database fails.
+    pub fn settle_factors(&self, previous: Option<&str>) -> Result<(usize, usize)> {
+        let about = |e: Error| fail::invalid(format!("GATEON_PREVIOUS_SESSION_KEY: {}", e.message));
+        let (previous, now) = (previous.map(Keys::new).transpose().map_err(about)?, self.keys());
+        let (mut moved, mut lost) = (0, 0);
+        self.each_sealed_otherwise(&now.seal, |user| {
+            let Some(secret) = previous.as_ref().and_then(|keys| keys.seal.open(&user.two_factor_secret).ok()) else {
+                lost += 1;
+                return Ok(());
+            };
+            self.users.set(&user.id, vec![User::TWO_FACTOR_SECRET.set(now.seal.close(&secret)?)])?;
+            moved += 1;
+            Ok(())
+        })?;
+        Ok((moved, lost))
+    }
+
+    /// Goes through the accounts whose second factor `seal` does not open.
+    fn each_sealed_otherwise(&self, seal: &Seal, mut each: impl FnMut(&User) -> Result<()>) -> Result<()> {
+        for page in 0.. {
             let users = self.users.list(page, 0, "")?.users;
             if users.is_empty() {
                 break;
             }
-            for user in users.iter().filter(|u| !u.two_factor_secret.is_empty() && next.seal.open(&u.two_factor_secret).is_err())
-            {
-                let moved = next.seal.close(&keys.seal.open(&user.two_factor_secret)?)?;
-                self.users.set(&user.id, vec![User::TWO_FACTOR_SECRET.set(moved)])?;
-            }
-            page += 1;
+            let other = |user: &&User| !user.two_factor_secret.is_empty() && seal.open(&user.two_factor_secret).is_err();
+            users.iter().filter(other).try_for_each(&mut each)?;
         }
-        *keys = next;
         Ok(())
     }
 
