@@ -45,8 +45,7 @@ some other change, or a restart.
 
 - After a route is saved it takes up to a minute and the authority's time until the host has its
   certificate. Until then it is served with the certificates of the settings, if there are any.
-- Port 80 has to reach the gateway, as with the Go one. TLS-ALPN-01, which would need only
-  port 443, has to wait until the listener can choose by what a client offers. The setting for it
-  is taken and HTTP-01 is used.
+- Port 80 has to reach the gateway, as with the Go one. TLS-ALPN-01, which needs only
+  port 443, came later (ADR 0151).
 - Certificates that the Go gateway has in its own directory are not taken over. They are signed
   anew.

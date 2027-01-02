@@ -21,7 +21,8 @@ pub enum Signer {
     Cloudflare,
     /// Let's Encrypt, shown a record of the zone.
     LetsEncrypt,
-    /// Let's Encrypt, shown an answer of the host itself.
+    /// Let's Encrypt, shown an answer of the host itself: at a path of it,
+    /// or in a handshake.
     OverHttp,
     /// This gateway, for Cloudflare to show.
     OriginPull,

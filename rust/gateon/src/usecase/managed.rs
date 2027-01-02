@@ -13,7 +13,6 @@ use gateon_proto::v1;
 use super::acme::{self, Account, Authority, Deadline, Prove};
 use super::cloudflare::{Cloudflare, Record, ServicesAt};
 use super::control::Control;
-use super::on_demand::Answered;
 use super::trail::Note;
 use super::trust::{MANAGED, seconds};
 use crate::config::seal;
@@ -133,7 +132,7 @@ impl Control {
                 let by = Records { cloudflare, zone: &wish.zone, control: self, deadline };
                 (String::new(), self.sign_by_acme(host, signing, &by, deadline).await?)
             }
-            _ => (String::new(), self.sign_by_acme(host, signing, &Answered, deadline).await?),
+            _ => (String::new(), self.sign_for_itself(host, signing, deadline).await?),
         };
         let checked = pair(cert_pem.as_bytes(), request.key.as_bytes()).map(drop);
         let ends = checked.and_then(|()| {
@@ -177,7 +176,13 @@ impl Control {
         })
     }
 
-    async fn sign_by_acme(self: &Arc<Self>, host: &str, signing: &[u8], by: &impl Prove, deadline: Deadline) -> Result<String> {
+    pub(super) async fn sign_by_acme(
+        self: &Arc<Self>,
+        host: &str,
+        signing: &[u8],
+        by: &impl Prove,
+        deadline: Deadline,
+    ) -> Result<String> {
         let (at, account) = self.run(|control| control.acme_account()).await?;
         let authority = Authority::meet(&at, &account, deadline, self.services(ServicesAt::is_test)).await?;
         authority.sign(host, signing, by).await

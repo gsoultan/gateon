@@ -11,6 +11,7 @@ use gateon_proto::v1::{AIConfig, GeoIPConfig, GlobalConfig, UpdateConfig, Wardeo
 
 use super::cron::Cron;
 use super::fail::invalid;
+use super::on_demand::Way;
 use super::opinion::is_askable;
 use super::release::clock;
 use super::{boundary, target};
@@ -69,6 +70,7 @@ pub fn check(stored: &GlobalConfig, proposed: &GlobalConfig, host: &Host<'_>) ->
     if proposed.wardeon != stored.wardeon {
         proposed.wardeon.as_ref().map_or(Ok(()), hub)?;
     }
+    challenge(stored, proposed)?;
     image(stored, proposed, host.clamav_images)?;
     schedules(stored, proposed)?;
     if let Some(geoip) = &proposed.geoip {
@@ -232,6 +234,20 @@ fn updates(update: &UpdateConfig) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// How a certificate authority is shown that a host is ours. It would not
+/// be, in a way there is none of.
+fn challenge(stored: &GlobalConfig, proposed: &GlobalConfig) -> Result<()> {
+    let of = |c: &GlobalConfig| c.tls.as_ref().and_then(|tls| tls.acme.as_ref()).map(|acme| acme.challenge_type.clone());
+    let wanted = of(proposed).unwrap_or_default();
+    if Way::named(&wanted).is_some() || Some(&wanted) == of(stored).as_ref() {
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "tls.acme.challenge_type {wanted:?} is neither \"http\" nor \"tls-alpn\"; a route on a Cloudflare zone can have a \
+         certificate that is shown by DNS"
+    )))
 }
 
 /// An image's repository, as docker finds it.
@@ -419,6 +435,12 @@ mod tests {
         assert!(!window("", "") && !window("23:30", "04:00"));
         assert!(window("2:00", "04:00") && window("02:00", "") && window("24:00", "04:00") && window("02:60", "04:00"));
         assert!(refuses(|c| c.update.get_or_insert_default().source_url = "http://mirror.example".into()));
+
+        let challenge = |name: &str| {
+            let name = name.to_owned();
+            refuses(|c| c.tls.get_or_insert_default().acme.get_or_insert_default().challenge_type = name)
+        };
+        assert!(!challenge("") && !challenge("http") && !challenge("tls-alpn") && challenge("dns"));
 
         let image = |name: &str| {
             let name = name.to_owned();

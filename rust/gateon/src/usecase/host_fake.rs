@@ -4,7 +4,8 @@
 //! A certificate authority that visits the hosts it signs for, and somebody
 //! who looks what they present.
 
-use std::net::SocketAddr;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -13,10 +14,12 @@ use kinetio_http::tls::Hello;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, ServerConnection, SignatureScheme};
+use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, ServerConnection, SignatureScheme, StreamOwned};
 
+use super::acme::Prove;
 use super::cloudflare::ServicesAt;
 use super::control::Control;
+use super::greeted::{InHandshake, SPOKEN};
 use super::publish_fake::{Fake, visit};
 use crate::domain::on_demand;
 
@@ -47,6 +50,16 @@ impl Visiting {
     pub(crate) fn loses_its_way(&self, is_lost: bool, at: SocketAddr) {
         self.0.told().visits = (!is_lost).then_some(at);
     }
+}
+
+/// Has `host` present what shows it to be ours, until that is taken back.
+pub(crate) async fn show(control: &Control, host: &str, is_shown: bool) -> Result<()> {
+    let by = InHandshake(&control.mark.greeted);
+    if is_shown {
+        return by.show(host, "a proof").await.map(drop);
+    }
+    by.hide(host.to_owned()).await;
+    Ok(())
 }
 
 /// What the host says to who visits it.
@@ -102,12 +115,52 @@ impl ServerCertVerifier for Looker {
     }
 }
 
+/// How a client does TLS that only looks.
+fn looking(looker: Arc<Looker>) -> Result<ClientConfig> {
+    let builder = ClientConfig::builder_with_provider(Arc::new(default_provider()));
+    let builder = builder.with_safe_default_protocol_versions().map_err(Error::internal)?;
+    Ok(builder.dangerous().with_custom_certificate_verifier(looker).with_no_client_auth())
+}
+
+/// A connection over TLS.
+type Line = StreamOwned<ClientConnection, TcpStream>;
+
+/// Greets `host` at this address as an authority does, and answers with the
+/// certificate it presents.
+fn reach(at: SocketAddr, host: &str) -> Result<(Line, Option<Vec<u8>>)> {
+    let looker = Arc::new(Looker::default());
+    let mut config = looking(looker.clone())?;
+    config.alpn_protocols = vec![SPOKEN.to_vec()];
+    let name = ServerName::try_from(host.to_owned()).map_err(Error::internal)?;
+    let mut client = ClientConnection::new(Arc::new(config), name).map_err(Error::internal)?;
+    let mut stream = TcpStream::connect(at)?;
+    while client.is_handshaking() {
+        client.complete_io(&mut stream)?;
+    }
+    let is_agreed = client.alpn_protocol() == Some(SPOKEN);
+    let seen = looker.0.lock().unwrap_or_else(PoisonError::into_inner).take().filter(|_| is_agreed);
+    Ok((StreamOwned::new(client, stream), seen))
+}
+
+/// The certificate that `host` presents to an authority, if it agrees to
+/// speak with one.
+pub(crate) fn greet(at: SocketAddr, host: &str) -> Result<Option<Vec<u8>>> {
+    reach(at, host).map(|(_, seen)| seen)
+}
+
+/// What is said to who greets it like that and then asks for something.
+pub(crate) fn ask_greeted(at: SocketAddr, host: &str, path: &str) -> Result<String> {
+    let (mut stream, _) = reach(at, host)?;
+    stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes())?;
+    let mut said = String::new();
+    stream.read_to_string(&mut said)?;
+    Ok(said)
+}
+
 /// The certificate a client sees that asks for `host` over TLS.
 pub(crate) fn presented(control: &Arc<Control>, host: &str) -> Result<Option<Vec<u8>>> {
     let looker = Arc::new(Looker::default());
-    let builder = ClientConfig::builder_with_provider(Arc::new(default_provider()));
-    let builder = builder.with_safe_default_protocol_versions().map_err(Error::internal)?;
-    let config = builder.dangerous().with_custom_certificate_verifier(looker.clone()).with_no_client_auth();
+    let config = looking(looker.clone())?;
     let name = ServerName::try_from(host.to_owned()).map_err(Error::internal)?;
     let mut client = ClientConnection::new(Arc::new(config), name).map_err(Error::internal)?;
     let mut wire = Vec::new();

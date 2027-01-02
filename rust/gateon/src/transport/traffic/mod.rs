@@ -311,6 +311,10 @@ const MISDIRECTED: &str = "Misdirected Request\n";
 /// What is answered to who comes without TLS and has to.
 const HTTPS_ONLY: &str = "HTTPS required";
 
+fn misdirected() -> Said {
+    Said::text(StatusCode::from_u16(421).unwrap_or(StatusCode::BAD_REQUEST), MISDIRECTED).because(Cause::Misdirected)
+}
+
 /// A route that takes a request.
 ///
 /// # Errors
@@ -322,9 +326,7 @@ fn open(way: Option<&Arc<Way>>, is_secure: bool, is_met: impl Fn(&str) -> bool) 
     }
     if way.option.as_deref().is_some_and(|option| !is_met(option)) {
         // A browser comes again over a connection of its own.
-        return Err(
-            Said::text(StatusCode::from_u16(421).unwrap_or(StatusCode::BAD_REQUEST), MISDIRECTED).because(Cause::Misdirected)
-        );
+        return Err(misdirected());
     }
     if way.broken.is_some() {
         return Err(Said::text(StatusCode::SERVICE_UNAVAILABLE, NOT_AVAILABLE).because(Cause::Broken));
@@ -416,7 +418,7 @@ impl<S: Service> Entrance<S> {
     }
 
     fn is_ours(&self, req: &Request<'_>) -> bool {
-        if self.onward(req).is_some() || self.proof(req).is_some() {
+        if self.is_unmet(req) || self.onward(req).is_some() || self.proof(req).is_some() {
             return false;
         }
         let Ok(path) = Path::read(req.path()) else { return false };
@@ -463,6 +465,13 @@ impl<S: Service> Entrance<S> {
         (is_wanted && !self.is_secure(req)).then_some(port)
     }
 
+    /// Whether its connection was made on no terms at all: it greeted a host
+    /// as a certificate authority does, which is asked for nothing. It might
+    /// have had to show a certificate.
+    fn is_unmet(&self, req: &Request<'_>) -> bool {
+        self.door.is_tls && draft::met(req).is_none()
+    }
+
     /// Why who sends it is turned away whatever it is, if they are.
     fn fence(&self, req: &Request<'_>) -> Option<Fence> {
         let client = caller::address(req, &self.traffic.control);
@@ -476,6 +485,9 @@ impl<S: Service> Entrance<S> {
     /// # Errors
     /// What it is answered.
     fn arrive<'a>(&self, req: &Request<'a>, plan: &Plan) -> Result<Path<'a>, Said> {
+        if self.is_unmet(req) {
+            return Err(misdirected());
+        }
         // Before anything else: an authority looks from where it likes, and
         // without TLS.
         if let Some(proof) = self.proof(req) {

@@ -9,7 +9,8 @@ use beerus::Result;
 use gateon_proto::v1;
 
 use super::tests::{Around, with_all};
-use crate::usecase::host_fake::{Visiting, age, presented, says};
+use super::tls_tests::with_tls;
+use crate::usecase::host_fake::{Visiting, age, ask_greeted, greet, presented, says, show};
 use crate::usecase::object_tests::{entrypoint, route};
 use crate::usecase::{Control, Note};
 
@@ -131,6 +132,61 @@ fn a_listed_host_without_a_route_answers_before_the_dashboard_does() -> Result<(
         for host in ["x.example.com", "y.example.org"] {
             assert!(presented(&control, host)?.is_some(), "{host}");
         }
+        Ok(())
+    })
+}
+
+/// Has hosts shown to be ours in this way, in whatever else is set.
+fn way(control: &Control, directory: String, name: &str) -> Result<()> {
+    let mut all = (*control.config()).clone();
+    let acme = v1::AcmeConfig { ca_server: directory, challenge_type: name.into(), ..v1::AcmeConfig::default() };
+    all.tls.get_or_insert_default().acme = Some(acme);
+    let ip = std::net::Ipv4Addr::LOCALHOST.into();
+    control.save_settings(all, true, Note { who: "a".into(), ip, action: "update", resource: "settings", details: String::new() })
+}
+
+#[test]
+fn a_host_can_be_shown_to_be_ours_in_a_handshake() -> Result<()> {
+    with_tls("RequireAndVerifyClientCert", &[], async |safe, Around { control, .. }| {
+        let authority = Visiting::of(&control, safe.at)?;
+        control.save_object(host("app", "Host(`app.example.com`)", true), true)?;
+        let was = age(&control, "app.example.com")?;
+        way(&control, authority.directory(), "http")?;
+        tend(&control).await?;
+        let failed = age(&control, "app.example.com")?.unwrap_or_default();
+        assert!(was.is_none() && failed.0.is_empty(), "nobody answers without TLS here");
+        way(&control, authority.directory(), "tls-alpn")?;
+        tend(&control).await?;
+        let (held, why) = age(&control, "app.example.com")?.unwrap_or_default();
+        assert!(held.starts_with("-----BEGIN CERTIFICATE"), "{why}");
+        let at = safe.at;
+        let after = kinetio::spawn_blocking(move || greet(at, "app.example.com")).await;
+        assert!(after.is_err(), "nothing is shown any longer");
+        Ok(())
+    })
+}
+
+#[test]
+fn who_greets_a_host_as_an_authority_is_served_nothing() -> Result<()> {
+    with_tls("RequireAndVerifyClientCert", &[], async |safe, Around { control, origin, .. }| {
+        control.save_object(host("open", "Host(`open.example`)", false), true)?;
+        let at = safe.at;
+        show(&control, "open.example", true).await?;
+        let seen = kinetio::spawn_blocking(move || greet(at, "open.example")).await?;
+        assert!(seen.is_some());
+        for host in ["new.example", "Open.Example"] {
+            // Only the host that is being looked at, by whatever case.
+            let seen = kinetio::spawn_blocking(move || greet(at, host)).await;
+            assert_eq!(seen.is_ok(), host == "Open.Example", "{host}");
+        }
+        // Everybody has to show a certificate here, and it did not.
+        for path in ["/r/a", "/healthz", "/v1/status"] {
+            let said = kinetio::spawn_blocking(move || ask_greeted(at, "open.example", path)).await?;
+            assert!(said.starts_with("HTTP/1.1 421"), "{path} {said}");
+        }
+        assert!(origin.asked.borrow().is_empty());
+        show(&control, "open.example", false).await?;
+        assert!(kinetio::spawn_blocking(move || greet(at, "open.example")).await.is_err());
         Ok(())
     })
 }

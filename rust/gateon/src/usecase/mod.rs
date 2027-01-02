@@ -35,6 +35,7 @@ mod files;
 mod fixes;
 mod forward;
 mod geoip_update;
+mod greeted;
 mod guard;
 mod health;
 mod holding;

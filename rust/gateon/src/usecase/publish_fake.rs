@@ -19,6 +19,10 @@ use rcgen::{
     BasicConstraints, CertificateParams, CertificateSigningRequestParams, IsCa, Issuer, KeyPair, PKCS_ECDSA_P256_SHA256,
 };
 use rustls::pki_types::CertificateSigningRequestDer;
+use x509_parser::parse_x509_certificate;
+use x509_parser::prelude::GeneralName;
+
+use super::host_fake::greet;
 
 /// What it remembers.
 #[derive(Debug, Default)]
@@ -204,11 +208,26 @@ impl Told {
         said.starts_with("HTTP/1.1 200") && said.ends_with(&format!("\r\n\r\nv1sit.{}", self.mark()))
     }
 
+    /// Whether the host presents it to who greets it as an authority.
+    fn is_presented(&self) -> bool {
+        let proof = digest(&SHA256, format!("gr33t.{}", self.mark()).as_bytes());
+        let seen = self.visits.and_then(|at| greet(at, &self.order.0).ok().flatten());
+        seen.is_some_and(|seen| is_shown(&seen, &self.order.0, proof.as_ref()))
+    }
+
     fn is_proven(&self) -> bool {
         let proof = digest(&SHA256, format!("t0ken.{}", self.mark()).as_bytes());
         let wanted =
             ("TXT".to_owned(), format!("_acme-challenge.{}", self.order.0), BASE64URL_NOPAD.encode(proof.as_ref()), false);
         self.records.values().any(|record| *record == wanted)
+    }
+
+    fn is_ours(&self, by: &str) -> bool {
+        match by {
+            "/acme/check" => self.is_proven(),
+            "/acme/check-http" => self.is_answered(),
+            _ => self.is_presented(),
+        }
     }
 
     fn ordered(&mut self, asked: &Value, proof: &str) -> (u16, String) {
@@ -251,15 +270,16 @@ impl Told {
             "/acme/proof" => (
                 200,
                 format!(
-                    r#"{{"status":"{}","identifier":{{"type":"dns","value":"{}"}},"challenges":[{{"type":"http-01","url":"{}","token":"v1sit"}},{{"type":"dns-01","url":"{}","token":"t0ken"}}]}}"#,
+                    r#"{{"status":"{}","identifier":{{"type":"dns","value":"{}"}},"challenges":[{{"type":"http-01","url":"{}","token":"v1sit"}},{{"type":"dns-01","url":"{}","token":"t0ken"}},{{"type":"tls-alpn-01","url":"{}","token":"gr33t"}}]}}"#,
                     status(self.order.1, "valid"),
                     self.other_host.as_ref().unwrap_or(&self.order.0),
                     of("check-http"),
                     of("check"),
+                    of("check-tls"),
                 ),
             ),
-            "/acme/check" | "/acme/check-http" => {
-                self.order.1 = if path == "/acme/check" { self.is_proven() } else { self.is_answered() };
+            "/acme/check" | "/acme/check-http" | "/acme/check-tls" => {
+                self.order.1 = self.is_ours(path);
                 if self.order.1 { (200, "{}".into()) } else { (403, r#"{"detail":"no such record"}"#.into()) }
             }
             "/acme/finish" if self.order.1 => {
@@ -281,6 +301,16 @@ pub(super) fn visit(at: SocketAddr, host: &str, path: &str) -> Result<String> {
     let mut said = String::new();
     stream.read_to_string(&mut said)?;
     Ok(said)
+}
+
+/// Whether a certificate is for `host` alone, and has to be understood to
+/// show this (RFC 8737, section 3).
+fn is_shown(certificate: &[u8], host: &str, proof: &[u8]) -> bool {
+    let Ok((_, seen)) = parse_x509_certificate(certificate) else { return false };
+    let names = seen.subject_alternative_name().ok().flatten().map(|names| names.value.general_names.clone());
+    let shown = seen.extensions().iter().find(|one| one.oid.to_id_string() == "1.3.6.1.5.5.7.1.31");
+    names.is_some_and(|names| names == [GeneralName::DNSName(host)])
+        && shown.is_some_and(|one| one.critical && one.value == [&[4, 32], proof].concat())
 }
 
 /// A whole request: its first line, and its body.

@@ -3,7 +3,7 @@
 
 //! Which hosts get a certificate without anybody adding one, and how they
 //! are shown to be ours: by an answer at a path of theirs (HTTP-01 of
-//! RFC 8555).
+//! RFC 8555), or in a handshake (TLS-ALPN-01 of RFC 8737).
 
 use std::collections::BTreeSet;
 
@@ -42,6 +42,26 @@ pub fn wanted<'a>(routes: impl Iterator<Item = (&'a v1::Route, Option<&'a str>)>
     }
     all.retain(|host| !zones(host).is_empty());
     all
+}
+
+/// How a host is shown to be ours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// By an answer at a path of it, without TLS.
+    Path,
+    /// By what it presents in a handshake.
+    Handshake,
+}
+
+impl Way {
+    /// The one a setting names; the usual one when it names none.
+    pub fn named(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "" | "http" => Some(Self::Path),
+            "tls-alpn" => Some(Self::Handshake),
+            _ => None,
+        }
+    }
 }
 
 /// What the certificate for `host` is stored as. Every gateway on the
@@ -88,6 +108,13 @@ mod tests {
         assert_eq!(all(&settings), ["a.example.com", "b.example.com", "e.example.com", "x.b.example.com"]);
         settings.certificates.push(v1::Certificate::default());
         assert_eq!(all(&settings), ["a.example.com", "x.b.example.com"], "there are certificates for everybody else");
+    }
+
+    #[test]
+    fn a_way_is_one_there_is() {
+        assert!(["", "http", " HTTP "].iter().all(|name| Way::named(name) == Some(Way::Path)));
+        assert_eq!(Way::named("TLS-ALPN"), Some(Way::Handshake));
+        assert!(["dns", "tls-alpn-01", "x"].iter().all(|name| Way::named(name).is_none()));
     }
 
     #[test]

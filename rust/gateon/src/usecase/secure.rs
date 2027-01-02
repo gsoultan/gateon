@@ -229,6 +229,6 @@ impl Control {
         let own = plan.secured.terms.get(OWN).ok_or_else(|| invalid("there is nothing to do TLS with"))?;
         let config = own.as_ref().map_err(|e| invalid(e.message.clone()))?.config().clone();
         let control = self.clone();
-        Ok(config.choose_with(move |hello| control.plan().secured.choose(hello)))
+        Ok(config.choose_with(move |hello| control.mark.greeted.meet(hello).or_else(|| control.plan().secured.choose(hello))))
     }
 }
