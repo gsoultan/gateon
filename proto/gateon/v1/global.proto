@@ -90,6 +90,11 @@ message WardeonConfig {
   string token = 3;
   // How the hub names this gateway. Empty means "gateon@<host name>".
   string sender = 4;
+  // Lets the hub block addresses at this gateway, for a time it says and at
+  // most 31 days (ADR 0117). Needs a token: the hub gives work only to a
+  // sender it knows. The hub can ask for nothing else, and never for an
+  // address the gateway itself depends on.
+  bool may_block = 5;
 }
 
 // CloudflareConfig holds the credential gateon calls Cloudflare's API with.

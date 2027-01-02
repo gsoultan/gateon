@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -3714,32 +3715,11 @@ func markIPMitigated(ip string, reason string, duration time.Duration) error {
 		logger.Default().LogError("failed to mark IP as mitigated", "ip", ip, "error", err)
 	}
 
-	// Seeded only on success. This used to run unconditionally, and
-	// IsIPMitigated reads the cache before the database -- so MitigateThreat's
-	// read-back verification, which exists precisely because these writes can
-	// fail silently, was answering from what the failed writer had just told
-	// it. The operator saw "successfully mitigated" for a block that existed
-	// nowhere but in a bounded ARC cache, and vanished on eviction or restart.
-	//
-	// On failure the cache is left alone, so IsIPMitigated falls through to
-	// the database, finds nothing, and the verification reports the truth.
+	// On failure nothing but the kernel is told, so IsIPMitigated falls
+	// through to the database, finds nothing, and the verification reports the
+	// truth.
 	if err == nil {
-		s.lookups.noteWrite()
-	}
-	if err == nil && s.unmitigatedCache != nil {
-		s.unmitigatedCache.Add(addressCacheKey(ip), cacheEnd)
-	}
-	if err == nil {
-		s.noteIPBlock(ip, int64(cacheEnd))
-	}
-
-	// A block reaches the entrypoints' open sessions, not only connections
-	// accepted after it. Fired only on a successful write, after the cache is
-	// seeded so a hook that re-reads the list sees the block. The hook honours
-	// the same exemption the accept-time check does, so an allowlisted address
-	// an operator also blocked is not cut (ADR 0036).
-	if err == nil {
-		fireIPBlocked(ip)
+		s.blockInForce(ip, cacheEnd)
 	}
 
 	// Real-time eBPF synchronization for immediate effect at XDP layer. A
@@ -3747,6 +3727,132 @@ func markIPMitigated(ip string, reason string, duration time.Duration) error {
 	// automatic shun does; an open-ended block holds until released.
 	markIPMitigatedInKernel(ip, now, duration)
 	return err
+}
+
+// blockInForce makes a block of ip that was just written take effect above the
+// kernel: the cache the request path reads, and the sessions that are open.
+//
+// Only for a write that succeeded. Seeding the cache used to run
+// unconditionally, and IsIPMitigated reads it before the database -- so
+// MitigateThreat's read-back verification, which exists precisely because
+// these writes can fail silently, was answering from what the failed writer
+// had just told it. The operator saw "successfully mitigated" for a block that
+// existed nowhere but in a bounded ARC cache, and vanished on eviction or
+// restart.
+func (s *pathStatsStore) blockInForce(ip string, end shunUntil) {
+	s.lookups.noteWrite()
+	if s.unmitigatedCache != nil {
+		s.unmitigatedCache.Add(addressCacheKey(ip), end)
+	}
+	s.noteIPBlock(ip, int64(end))
+	// A block reaches the entrypoints' open sessions, not only connections
+	// accepted after it. Fired after the cache is seeded so a hook that
+	// re-reads the list sees the block. The hook honours the same exemption the
+	// accept-time check does, so an allowlisted address an operator also
+	// blocked is not cut (ADR 0036).
+	fireIPBlocked(ip)
+}
+
+// hubReason begins the reason of a block the Wardeon hub asked for; the number
+// of its action follows. The dashboard shows it, and HubBlocks finds the
+// blocks by it, so the block list is the one place that says what stands.
+const hubReason = "Asked for by the Wardeon hub, action "
+
+// BlockedLongerError is BlockForHub's answer for an address that somebody else
+// blocked here for as long or longer. The zero time means until it is lifted.
+type BlockedLongerError struct{ Until time.Time }
+
+func (e *BlockedLongerError) Error() string {
+	if e.Until.IsZero() {
+		return "it is blocked here already, until somebody lifts it"
+	}
+	return "it is blocked here already, until " + e.Until.UTC().Format(time.DateTime) + " UTC"
+}
+
+// BlockForHub blocks ip for duration because the Wardeon hub asked for it in
+// its action id (ADR 0117). It holds as an operator's bounded block does and
+// gives way to one that holds longer (BlockedLongerError).
+func BlockForHub(ctx context.Context, id uint64, ip string, duration time.Duration) error {
+	s := getStore()
+	if s == nil {
+		return errNoTelemetryStore
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	until := now.Add(duration)
+	key := repid.AddressKey(ip)
+	res, err := s.db.ExecContext(ctx, s.dialect.Rebind(QueryBlockForHub), key, hubReason+strconv.FormatUint(id, 10),
+		sqlUTC(now), sqlUTC(until), sqlUTC(now), sqlUTC(until))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		row, err := s.readIPShun(key)
+		if err != nil {
+			return err
+		}
+		return &BlockedLongerError{Until: row.expiresAt.Time}
+	}
+	s.blockInForce(ip, shunUntil(until.UnixNano()))
+	shunInKernelUntil(ip, until)
+	return nil
+}
+
+// HubBlock is an address the Wardeon hub had blocked and that is blocked still.
+type HubBlock struct {
+	ID    uint64 // the hub's action
+	IP    string // as the block list keys it: a /64's first address for IPv6
+	Until time.Time
+}
+
+// HubBlocks lists at most limit of them. One that lapsed, that an operator
+// lifted or that another block replaced is not among them.
+func HubBlocks(ctx context.Context, limit int) ([]HubBlock, error) {
+	s := getStore()
+	if s == nil {
+		return nil, errNoTelemetryStore
+	}
+	rows, err := s.db.QueryContext(ctx, s.dialect.Rebind(QueryListHubBlocks), sqlUTC(time.Now()), hubReason+"%", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []HubBlock
+	for rows.Next() {
+		var b HubBlock
+		var reason string
+		if err := rows.Scan(&b.IP, &reason, &b.Until); err != nil {
+			return nil, err
+		}
+		// An operator may have typed a reason that only begins like one.
+		if b.ID, err = strconv.ParseUint(strings.TrimPrefix(reason, hubReason), 10, 64); err == nil {
+			out = append(out, b)
+		}
+	}
+	return out, rows.Err()
+}
+
+// ReleaseForHub ends the block b because the hub asked for it. What replaced b
+// meanwhile stays.
+func ReleaseForHub(ctx context.Context, b HubBlock) error {
+	s := getStore()
+	if s == nil {
+		return errNoTelemetryStore
+	}
+	res, err := s.db.ExecContext(ctx, s.dialect.Rebind(QueryReleaseHubBlock),
+		sqlUTC(time.Now()), b.IP, hubReason+strconv.FormatUint(b.ID, 10))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	s.releaseInForce(b.IP)
+	unshunInKernel(b.IP)
+	return nil
 }
 
 // markIPMitigatedInKernel pushes an operator's block to the kernel shun map: a
@@ -3785,26 +3891,31 @@ func MarkIPUnmitigated(ip string) error {
 		logger.Default().LogError("failed to mark IP as unmitigated", "ip", ip, "error", err)
 	}
 
-	// Same reasoning as MarkIPMitigated, mirrored. A release that failed to
-	// persist used to seed the cache anyway, so the API answered "removed
-	// successfully" while the row still said mitigated -- and once the cache
-	// entry was evicted the block came back on its own.
 	if err == nil {
-		s.lookups.noteWrite()
+		s.releaseInForce(ip)
 	}
-	if err == nil && s.unmitigatedCache != nil {
+	unshunInKernel(ip)
+	return err
+}
+
+// releaseInForce makes a release of ip that was just written take effect above
+// the kernel. Only for a write that succeeded, as blockInForce: a release that
+// failed to persist used to seed the cache anyway, so the API answered
+// "removed successfully" while the row still said mitigated -- and once the
+// cache entry was evicted the block came back on its own.
+func (s *pathStatsStore) releaseInForce(ip string) {
+	s.lookups.noteWrite()
+	if s.unmitigatedCache != nil {
 		s.unmitigatedCache.Add(addressCacheKey(ip), notBlocked())
 	}
-	if err == nil {
-		s.noteIPBlock(ip, blocklist.Released)
-	}
+	s.noteIPBlock(ip, blocklist.Released)
 	// A release is a ruling on the evidence that earned the shun, so none of
 	// it may count towards another (ADR 0029).
-	if err == nil {
-		forgetAddressEvidence(key)
-	}
+	forgetAddressEvidence(repid.AddressKey(ip))
+}
 
-	// Real-time eBPF synchronization to restore access immediately
+// unshunInKernel lifts ip's kernel entry at once.
+func unshunInKernel(ip string) {
 	if val := globalEbpfManager.Load(); val != nil {
 		if container, ok := val.(*ebpfProviderContainer); ok && container.p != nil {
 			// ONLY unshun if it's a valid IP.
@@ -3813,7 +3924,6 @@ func MarkIPUnmitigated(ip string) error {
 			}
 		}
 	}
-	return err
 }
 
 // GetMitigatedIPs returns the addresses shunned now (plain strings).

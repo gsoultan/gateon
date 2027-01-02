@@ -76,3 +76,20 @@ func TestWardeonSaveRefusesEnablingWithNoHub(t *testing.T) {
 		t.Fatalf("export enabled with no URL saved: err = %v, want InvalidArgument", err)
 	}
 }
+
+// Who may let the hub block addresses is who may say where the hub is, and the
+// hub has to be one that knows this gateway.
+func TestWardeonSaveOfThePermissionToBlock(t *testing.T) {
+	_, err := saveWardeon(t, auth.RoleOperator, func(w *gateonv1.WardeonConfig) { w.MayBlock = true })
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("operator let the hub block: err = %v, want PermissionDenied", err)
+	}
+	_, err = saveWardeon(t, auth.RoleAdmin, func(w *gateonv1.WardeonConfig) { w.MayBlock, w.Token = true, "" })
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("without a token: err = %v, want InvalidArgument", err)
+	}
+	svc, err := saveWardeon(t, auth.RoleAdmin, func(w *gateonv1.WardeonConfig) { w.MayBlock = true })
+	if err != nil || !svc.Globals.Get(withRole(auth.RoleAdmin)).GetWardeon().GetMayBlock() {
+		t.Errorf("with the stored token: err = %v, or it was not saved", err)
+	}
+}

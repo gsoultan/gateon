@@ -41,6 +41,7 @@ import (
 	"github.com/gsoultan/gateon/internal/security/waf/advisory"
 	"github.com/gsoultan/gateon/internal/security/waf/corpus"
 	"github.com/gsoultan/gateon/internal/security/waf/features"
+	"github.com/gsoultan/gateon/internal/security/wardeon/blocklist"
 	"github.com/gsoultan/gateon/internal/selfupdate/helper"
 	"github.com/gsoultan/gateon/internal/selfupdate/upgrade"
 	"github.com/gsoultan/gateon/internal/server"
@@ -336,6 +337,9 @@ func main() {
 		tlsOptStore = config.NewTLSOptionRegistry(getEnvDefault(tlsOptionsFileEnv, tlsOptionsFileDefault))
 		logger.L.LogInfo("using file-based configuration storage")
 	}
+
+	// Lets that hub block addresses here, if the dashboard says so (ADR 0117).
+	blocklist.Start(ctx, globalReg, serviceStore)
 
 	s, err := server.NewServer(
 		server.WithLogger(logger.Default()),
