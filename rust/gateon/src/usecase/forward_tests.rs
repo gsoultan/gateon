@@ -137,7 +137,7 @@ async fn ask(
     body: &[u8],
 ) -> (Got, std::result::Result<Option<HeaderList>, Trouble>) {
     let (reader, _answer, client) = exchange();
-    let mut reader = Incoming::new(reader, 1 << 20);
+    let mut reader = Incoming::new(reader, 1 << 20, std::time::Duration::from_secs(5));
     client.deliver(|to| to.extend_from_slice(body));
     client.end();
     let passing = Passing {

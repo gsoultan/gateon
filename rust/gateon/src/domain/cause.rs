@@ -83,6 +83,8 @@ causes! {
     Crowd: Other, "max_connections", None;
     /// It is too large.
     Large: Other, "max_request_body_bytes", None;
+    /// Its client took too long to send it.
+    Slow: Other, "read_timeout", None;
     /// It is from a country nobody may come from.
     Abroad: Countries, "geoip", None;
     /// It has no JWT that is good.

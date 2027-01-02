@@ -95,7 +95,7 @@ pub use certificates::Stored;
 pub use conduct::Fault;
 pub use control::Control;
 pub use copies::{CopyNumbers, Link as CopyLink};
-pub use doors::{Door, Kind};
+pub use doors::{Door, Kind, Quic};
 pub use feeds::FeedNumbers;
 pub use fixes::Fixer;
 pub use forward::{Body, Forwarder, Gone, Heading, Listener, Passing, Sink, Trouble, add};

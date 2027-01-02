@@ -380,16 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn what_could_not_be_carried_out_is_refused() {
-        let ai = |provider: &str, model: &str, url: &str, key: &str| {
-            let (provider, model, base_url, api_key) = (provider.into(), model.into(), url.into(), key.into());
-            refuses(|c| c.ai = Some(AIConfig { enabled: true, provider, model, base_url, api_key, ..AIConfig::default() }))
-        };
-        assert!(!ai("anthropic", "", "", "key") && !ai("openai_compatible", "m", "http://10.0.0.1/v1", ""));
-        assert!(ai("other", "", "", "key") && ai("openai", "", "", "") && ai("openai", "a b", "", "key"));
-        assert!(ai("openai_compatible", "", "http://10.0.0.1/v1", "") && ai("openai_compatible", "m", "", ""));
-        assert!(ai("openai", "", "https://x.example/v1?a=b", "key") && ai("openai", "", "", "k\ney"));
-
+    fn a_hub_is_one_that_can_be_reached_and_knows_who_asks() {
         let hub = |enabled: bool, url: &str, token: &str, sender: &str| {
             let (url, token, sender) = (url.into(), token.into(), sender.into());
             refuses(|c| c.wardeon = Some(WardeonConfig { enabled, url, token, sender, may_block: false }))
@@ -405,6 +396,18 @@ mod tests {
         assert!(hub(true, "ftp://hub.example", "", "") && hub(true, "https://a:b@hub.example", "", ""));
         assert!(hub(true, "https://hub.example?x=1", "", "") && hub(true, "http://169.254.169.254", "", ""));
         assert!(hub(false, "", "", &"x".repeat(129)) && hub(false, "", "", "a\nb") && hub(false, "", "a\r\nb", ""));
+    }
+
+    #[test]
+    fn what_could_not_be_carried_out_is_refused() {
+        let ai = |provider: &str, model: &str, url: &str, key: &str| {
+            let (provider, model, base_url, api_key) = (provider.into(), model.into(), url.into(), key.into());
+            refuses(|c| c.ai = Some(AIConfig { enabled: true, provider, model, base_url, api_key, ..AIConfig::default() }))
+        };
+        assert!(!ai("anthropic", "", "", "key") && !ai("openai_compatible", "m", "http://10.0.0.1/v1", ""));
+        assert!(ai("other", "", "", "key") && ai("openai", "", "", "") && ai("openai", "a b", "", "key"));
+        assert!(ai("openai_compatible", "", "http://10.0.0.1/v1", "") && ai("openai_compatible", "m", "", ""));
+        assert!(ai("openai", "", "https://x.example/v1?a=b", "key") && ai("openai", "", "", "k\ney"));
 
         let window = |from: &str, to: &str| {
             let (from, to) = (from.to_owned(), to.to_owned());

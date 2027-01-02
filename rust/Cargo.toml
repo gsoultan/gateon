@@ -41,17 +41,17 @@ opt-level = 3
 # https://github.com/gsoultan/kinetio-http/pull/41, which no release has yet.
 # beerus and the others take the same copy. To go once 0.2.8 is there.
 [patch.crates-io]
-kinetio-http = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-build = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-codec = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-compress = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-core = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-grpc = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-io = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-json = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-macros = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-protobuf = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-service = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-tls = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-h3 = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
-kinetio-http-quic = { git = "https://github.com/gsoultan/kinetio-http", rev = "a9589d435635574f51794e3ba666c758f2bdb906" }
+kinetio-http = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-build = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-codec = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-compress = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-core = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-grpc = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-io = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-json = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-macros = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-protobuf = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-service = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-tls = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-h3 = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }
+kinetio-http-quic = { git = "https://github.com/gsoultan/kinetio-http", rev = "7ba9c7757d610e84546c8493f8c2015038f270a1" }

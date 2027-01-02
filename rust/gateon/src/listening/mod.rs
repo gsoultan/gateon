@@ -5,6 +5,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use beerus::app::Lifecycle;
@@ -36,6 +37,9 @@ pub struct Limit {
     streams: Arc<Places>,
     most: usize,
     claim: Claim,
+    /// Whether a core has taken it on itself to speak HTTP/3: its datagrams
+    /// cannot be shared out.
+    has_quic: Arc<AtomicBool>,
 }
 
 impl Limit {
@@ -46,7 +50,13 @@ impl Limit {
             streams: Places::new(most, each),
             most,
             claim: Claim::default(),
+            has_quic: Arc::default(),
         }
+    }
+
+    /// Whether this core is the one to speak HTTP/3.
+    fn take_quic(&self) -> bool {
+        !self.has_quic.swap(true, Ordering::Relaxed)
     }
 }
 
@@ -129,6 +139,7 @@ impl<S: Service + 'static> Server for Listening<S> {
     }
 
     fn shutdown(&self, ctx: Ctx) -> BoxFuture<'_, Result<()>> {
+        self.door.quic.iter().for_each(|quic| quic.set_open(false));
         self.requests.shutdown();
         Box::pin(async move { self.life.stop_and_wait(&ctx).await })
     }

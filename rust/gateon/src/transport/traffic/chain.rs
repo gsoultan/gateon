@@ -89,6 +89,7 @@ fn seconds(wait: Duration) -> String {
 pub fn no_body(trouble: &Trouble, draft: &Draft<'_>) -> Said {
     match trouble {
         Trouble::TooLarge => Said::json(StatusCode::PAYLOAD_TOO_LARGE, draft.id, "request body too large").because(Cause::Large),
+        Trouble::Slow => Said::nothing(StatusCode::REQUEST_TIMEOUT).because(Cause::Slow),
         // Nobody reads it, unless only half of the connection is gone.
         Trouble::Left => Said::nothing(StatusCode::BAD_REQUEST).because(Cause::Left),
         _ => Said::nothing(StatusCode::BAD_REQUEST).because(Cause::Malformed),

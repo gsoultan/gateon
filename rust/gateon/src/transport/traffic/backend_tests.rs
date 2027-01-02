@@ -18,14 +18,14 @@ use crate::usecase::Control;
 use crate::usecase::object_tests::service;
 
 const SHORT: Duration = Duration::from_millis(100);
-const LONG: Duration = Duration::from_secs(20);
+pub(super) const LONG: Duration = Duration::from_secs(20);
 
 /// A backend that the test itself is.
-struct Own(TcpListener);
+pub(super) struct Own(TcpListener);
 
 impl Own {
     /// Puts it behind the route, told who the client is as `target` says.
-    fn new(control: &Control, scheme: &str, target: Target) -> Result<Self> {
+    pub(super) fn new(control: &Control, scheme: &str, target: Target) -> Result<Self> {
         let own = Self(TcpListener::bind("127.0.0.1:0")?);
         own.set(control, scheme, target)?;
         Ok(own)
@@ -39,7 +39,7 @@ impl Own {
     }
 
     /// The next connection, and all that came before the end of a head.
-    async fn next(&self, within: Duration) -> Result<(TcpStream, Vec<u8>)> {
+    pub(super) async fn next(&self, within: Duration) -> Result<(TcpStream, Vec<u8>)> {
         let (stream, _) = timeout(within, self.0.accept()).await.map_err(|_| invalid("nobody came"))??;
         let mut all = Vec::new();
         while !all.ends_with(b"\r\n\r\n") || all.len() < 20 {
@@ -53,11 +53,11 @@ impl Own {
     }
 }
 
-async fn say(stream: &TcpStream, answer: &str) -> Result<()> {
+pub(super) async fn say(stream: &TcpStream, answer: &str) -> Result<()> {
     Ok(stream.write_all(answer.as_bytes().to_vec()).await.0?)
 }
 
-const DONE: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+pub(super) const DONE: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
 
 fn get(to: SocketAddr, head: &'static str) -> kinetio::JoinHandle<Result<(String, Vec<u8>)>> {
     kinetio::spawn(async move { ask(to, head, "").await })

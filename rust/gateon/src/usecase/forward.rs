@@ -53,6 +53,8 @@ pub enum Trouble {
     Full,
     /// The client has gone.
     Left,
+    /// The client took too long over the request's body.
+    Slow,
     /// The request's body is none that it says to be.
     Garbled,
     /// The request's body is larger than it may be.
@@ -189,7 +191,10 @@ impl Forwarder {
             let began = one.began.get();
             let is_failed = one.status.get() >= 500
                 || (done.is_err()
-                    && !matches!(done, Err(Trouble::Left | Trouble::Garbled | Trouble::TooLarge | Trouble::Ended(_))));
+                    && !matches!(
+                        done,
+                        Err(Trouble::Left | Trouble::Slow | Trouble::Garbled | Trouble::TooLarge | Trouble::Ended(_))
+                    ));
             backend.record(is_failed, began.unwrap_or_else(Instant::now) - begun, begun.elapsed());
             match &done {
                 Ok(_) => self.upstream.tell(backend, Ok(())),
@@ -281,7 +286,7 @@ impl Forwarder {
         let tunnel = Tunnel::new(self.quiet, self.longest);
         let sending = async {
             if passing.body != Body::None {
-                send_body(wire, body, passing, &mut out).await?;
+                send_body(wire, body, one, &mut out).await?;
             }
             one.is_sent.set(true);
             if passing.is_upgrade {
@@ -452,13 +457,24 @@ fn no_http(e: impl std::fmt::Debug) -> io::Error {
     io::Error::other(format!("it does not answer in HTTP/1.1: {e:?}"))
 }
 
+/// What comes next of a request's body. Once the backend answers, the two may
+/// talk for as long as the answer may last.
+async fn next_of(body: &mut Incoming, piece: &mut Vec<u8>, one: &Exchange<'_>) -> Result<usize, Trouble> {
+    loop {
+        match body.read(piece).await {
+            Err(Trouble::Slow) if one.began.get().is_some() => body.relax(),
+            read => return read,
+        }
+    }
+}
+
 /// Sends a request's body as it comes.
-async fn send_body(wire: &Wire, body: &mut Incoming, passing: &Passing<'_>, out: &mut Vec<u8>) -> Result<(), Trouble> {
+async fn send_body(wire: &Wire, body: &mut Incoming, one: &Exchange<'_>, out: &mut Vec<u8>) -> Result<(), Trouble> {
     let mut piece = Vec::new();
     loop {
         piece.clear();
-        let is_end = body.read(&mut piece).await? == 0;
-        if passing.body == Body::Sized {
+        let is_end = next_of(body, &mut piece, one).await? == 0;
+        if one.passing.body == Body::Sized {
             wire.send(&mut piece).await.map_err(Trouble::Lost)?;
         } else {
             if is_end {
@@ -487,7 +503,9 @@ async fn both(
     poll_fn(|cx| {
         if is_sending && let Poll::Ready(sent) = sending.as_mut().poll(cx) {
             is_sending = false;
-            if let Err(trouble @ (Trouble::Left | Trouble::Garbled | Trouble::TooLarge | Trouble::Ended(_))) = sent {
+            if let Err(trouble @ (Trouble::Left | Trouble::Slow | Trouble::Garbled | Trouble::TooLarge | Trouble::Ended(_))) =
+                sent
+            {
                 return Poll::Ready(Err(trouble));
             }
         }

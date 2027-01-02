@@ -29,27 +29,28 @@ use crate::usecase::object_tests::{entrypoint, route};
 use crate::usecase::{Control, Note};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
-const YEARS: (i32, i32) = (2020, 2100);
+pub(super) const YEARS: (i32, i32) = (2020, 2100);
 
 /// Who signs, and a gateway that speaks TLS at this address.
-struct Safe {
-    at: SocketAddr,
-    by: Issuer<'static, KeyPair>,
-    root: String,
+pub(super) struct Safe {
+    pub(super) at: SocketAddr,
+    pub(super) by: Issuer<'static, KeyPair>,
+    pub(super) root: String,
 }
 
 /// A client, as it does TLS.
 #[derive(Clone, Copy)]
-struct Client<'a> {
-    host: &'a str,
-    shows: Option<&'a Made>,
-    versions: &'static [&'static SupportedProtocolVersion],
-    protocol: Option<&'static str>,
+pub(super) struct Client<'a> {
+    pub(super) host: &'a str,
+    pub(super) shows: Option<&'a Made>,
+    pub(super) versions: &'static [&'static SupportedProtocolVersion],
+    pub(super) protocol: Option<&'static str>,
 }
 
 const OLD: &[&SupportedProtocolVersion] = &[&rustls::version::TLS12];
 const NEW: &[&SupportedProtocolVersion] = &[&rustls::version::TLS13];
-const ANY: Client<'_> = Client { host: "open.example", shows: None, versions: rustls::ALL_VERSIONS, protocol: Some("http/1.1") };
+pub(super) const ANY: Client<'_> =
+    Client { host: "open.example", shows: None, versions: rustls::ALL_VERSIONS, protocol: Some("http/1.1") };
 
 fn note() -> Note {
     let ip = std::net::Ipv4Addr::LOCALHOST.into();
@@ -58,7 +59,13 @@ fn note() -> Note {
 
 impl Safe {
     /// Connects as that client.
-    async fn connect(&self, as_: Client<'_>) -> Result<Line> {
+    pub(super) async fn connect(&self, as_: Client<'_>) -> Result<Line> {
+        let config = ClientConfig::from_rustls(self.terms_of(as_)?);
+        Line::open("127.0.0.1", self.at.port(), Some((&config, as_.host)), &|_| Ok(())).await
+    }
+
+    /// How that client does TLS.
+    pub(super) fn terms_of(&self, as_: Client<'_>) -> Result<rustls::ClientConfig> {
         let mut roots = RootCertStore::empty();
         roots.add(CertificateDer::from_pem_slice(self.root.as_bytes()).map_err(Error::internal)?).map_err(Error::internal)?;
         let builder = rustls::ClientConfig::builder_with_provider(Arc::new(default_provider()));
@@ -72,18 +79,17 @@ impl Safe {
             None => builder.with_no_client_auth(),
         };
         config.alpn_protocols = as_.protocol.iter().map(|protocol| protocol.as_bytes().to_vec()).collect();
-        let config = ClientConfig::from_rustls(config);
-        Line::open("127.0.0.1", self.at.port(), Some((&config, as_.host)), &|_| Ok(())).await
+        Ok(config)
     }
 
     /// Connects and asks for `/r/a` of the host that it is connected for.
-    async fn get(&self, as_: Client<'_>, headers: &str) -> Result<String> {
+    pub(super) async fn get(&self, as_: Client<'_>, headers: &str) -> Result<String> {
         say(&mut self.connect(as_).await?, as_.host, headers).await
     }
 }
 
 /// Asks for `/r/a` of a host, and answers the head of what it says.
-async fn say(line: &mut Line, host: &str, headers: &str) -> Result<String> {
+pub(super) async fn say(line: &mut Line, host: &str, headers: &str) -> Result<String> {
     line.send(format!("GET /r/a HTTP/1.1\r\nHost: {host}\r\n{headers}\r\n").into_bytes()).await?;
     let mut all = Vec::new();
     loop {
@@ -105,7 +111,7 @@ fn keep(control: &Control, name: &str, text: &str) -> Result<String> {
 }
 
 /// Has the gateway present a certificate of `by`, and know that authority.
-fn furnish(control: &Control, by: &Issuer<'_, KeyPair>, root: &str, auth: &str) -> Result<()> {
+pub(super) fn furnish(control: &Control, by: &Issuer<'_, KeyPair>, root: &str, auth: &str) -> Result<()> {
     let mut certificates = Vec::new();
     for host in ["open.example", "known.example", "new.example"] {
         let Made(certificate, key) = made(host, YEARS, Some(by))?;
@@ -124,19 +130,19 @@ fn furnish(control: &Control, by: &Issuer<'_, KeyPair>, root: &str, auth: &str) 
     control.save_settings(v1::GlobalConfig { tls: Some(tls), ..v1::GlobalConfig::default() }, true, note())
 }
 
-fn host(name: &str, option: &str, middlewares: &[&str]) -> v1::Route {
+pub(super) fn host(name: &str, option: &str, middlewares: &[&str]) -> v1::Route {
     let tls = Some(v1::RouteTLSConfig { option_id: option.into(), ..v1::RouteTLSConfig::default() });
     v1::Route { rule: format!("Host(`{name}.example`)"), tls, ..route(name, "app", middlewares) }
 }
 
-fn terms(id: &str, auth: &str, authorities: &[&str]) -> v1::TLSOption {
+pub(super) fn terms(id: &str, auth: &str, authorities: &[&str]) -> v1::TLSOption {
     let client_authority_ids = authorities.iter().map(|id| (*id).to_owned()).collect();
     v1::TLSOption { id: id.into(), client_auth_type: auth.into(), client_authority_ids, ..v1::TLSOption::default() }
 }
 
 /// Runs `test` with a gateway that speaks TLS, and asks a client for a
 /// certificate as `auth` says where no options say otherwise.
-fn with_tls(auth: &str, middlewares: &[Set<'_>], test: impl AsyncFnOnce(&Safe, Around) -> Result<()>) -> Result<()> {
+pub(super) fn with_tls(auth: &str, middlewares: &[Set<'_>], test: impl AsyncFnOnce(&Safe, Around) -> Result<()>) -> Result<()> {
     with_tls_in(|_| (), auth, middlewares, test)
 }
 
@@ -171,7 +177,7 @@ fn with_tls_in(
     )
 }
 
-fn is_ok(head: &str) -> bool {
+pub(super) fn is_ok(head: &str) -> bool {
     head.starts_with("http/1.1 200")
 }
 

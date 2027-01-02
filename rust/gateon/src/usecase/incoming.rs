@@ -4,7 +4,10 @@
 //! The body of a request: passed on as it comes, or held when something has
 //! to see all of it first.
 
+use std::time::{Duration, Instant};
+
 use data_encoding::BASE64;
+use kinetio::time::timeout;
 use kinetio_http::stream::BodyReader;
 
 use super::forward::{Gone, Trouble};
@@ -34,6 +37,8 @@ pub struct Incoming {
     most: u64,
     /// How much has come.
     seen: u64,
+    /// When all of it has to be there, if it has to be.
+    until: Option<Instant>,
     /// All of it, when it is held.
     held: Option<Vec<u8>>,
     /// How much of that is on its way.
@@ -46,19 +51,34 @@ pub struct Incoming {
 }
 
 impl Incoming {
-    /// One that may have `most` bytes.
-    pub fn new(reader: BodyReader, most: u64) -> Self {
-        Self { reader: Some(reader), most, seen: 0, held: None, sent: 0, counts: None, text: None }
+    /// One that may have `most` bytes, and has to be there `within` a while:
+    /// whoever sends it a byte at a time takes a place from somebody else.
+    pub fn new(reader: BodyReader, most: u64, within: Duration) -> Self {
+        Self {
+            reader: Some(reader),
+            most,
+            until: Instant::now().checked_add(within),
+            seen: 0,
+            held: None,
+            sent: 0,
+            counts: None,
+            text: None,
+        }
     }
 
     /// One with nothing in it.
     pub fn nothing() -> Self {
-        Self { reader: None, most: 0, seen: 0, held: None, sent: 0, counts: None, text: None }
+        Self { reader: None, most: 0, until: None, seen: 0, held: None, sent: 0, counts: None, text: None }
     }
 
     /// Sets the most it may hold.
     pub fn limit(&mut self, most: u64) {
         self.most = most;
+    }
+
+    /// Lets it take as long as it likes: it is one side of a conversation.
+    pub fn relax(&mut self) {
+        self.until = None;
     }
 
     /// Has its entropy measured, of which it may have `most` bits for a byte.
@@ -156,9 +176,12 @@ impl Incoming {
         loop {
             let before = to.len();
             let Some(reader) = &mut self.reader else { return Ok(0) };
-            let read = match &mut self.text {
-                Some(text) => reader.read(text).await,
-                None => reader.read(to).await,
+            let reading = reader.read(self.text.as_mut().unwrap_or(to));
+            let read = match self.until {
+                Some(until) => {
+                    timeout(until.saturating_duration_since(Instant::now()), reading).await.map_err(|_| Trouble::Slow)?
+                }
+                None => reading.await,
             };
             let read = read.map_err(|_| Trouble::Left)?;
             self.seen = self.seen.saturating_add(read as u64);

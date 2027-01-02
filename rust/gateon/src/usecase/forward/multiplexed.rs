@@ -82,7 +82,7 @@ impl Forwarder {
             if passing.body == Body::None {
                 return Ok(());
             }
-            while body.read(&mut piece).await? > 0 {
+            while super::next_of(body, &mut piece, one).await? > 0 {
                 asked.write(&mut piece).await.map_err(Trouble::Lost)?;
             }
             asked.finish();

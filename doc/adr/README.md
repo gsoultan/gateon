@@ -159,6 +159,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0147](./0147-rust-tells-a-collector-and-the-dashboard-of-incidents.md) | The Rust gateway tells a collector and the dashboard of incidents | Accepted |
 | [0148](./0148-rust-asks-each-host-s-clients-for-what-its-route-says.md) | The Rust gateway asks each host's clients for what its route says | Accepted |
 | [0149](./0149-the-rust-control-plane-stands-on-beerus-and-decides-before-it-reads.md) | The Rust control plane stands on beerus and decides before it reads | Accepted |
+| [0150](./0150-rust-serves-http3-beside-tcp-and-gives-every-request-a-deadline.md) | The Rust gateway serves HTTP/3 beside TCP, and gives every request a deadline | Accepted |
 
 ## Conventions
 

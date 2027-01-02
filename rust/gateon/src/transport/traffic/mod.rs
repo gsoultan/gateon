@@ -13,7 +13,7 @@ use std::time::Duration;
 use beerus::Level;
 use kinetio::time::sleep;
 use kinetio_http::stream::{BodyReader, ResponseWriter};
-use kinetio_http::{HeaderList, Method, Request, Response, Service, StatusCode};
+use kinetio_http::{HeaderList, Method, Request, Response, Service, StatusCode, Version};
 
 use self::chain::Passage;
 use self::crowd::Crowd;
@@ -23,7 +23,7 @@ use self::ears::Ears;
 use self::encoders::{Encoders, Reads};
 use self::keep::Keeper;
 use self::notes::refused;
-use self::outlet::{Head, Outlet};
+use self::outlet::{After, Head, Outlet};
 use self::reply::{Id, Said};
 use self::screen::Screen;
 use self::tab::{Counted, Stop, Tab};
@@ -79,11 +79,17 @@ mod outlet;
 mod plugin_tests;
 mod plugins;
 mod queries;
+#[cfg(test)]
+mod quic_client;
+#[cfg(test)]
+mod quic_tests;
 mod reply;
 mod schemas;
 mod screen;
 #[cfg(test)]
 mod sight_tests;
+#[cfg(test)]
+mod slow_tests;
 #[cfg(test)]
 mod socket_tests;
 #[cfg(test)]
@@ -496,6 +502,13 @@ impl<S: Service> Entrance<S> {
         Ok(path)
     }
 
+    /// What tells a client of HTTP/3, if it came another way. A backend speaks
+    /// of its own ports, and not of this one's; the operator may say else.
+    fn advert(&self, req: &Request<'_>) -> Option<After<'_>> {
+        let quic = self.door.quic.as_deref().filter(|quic| quic.is_open() && req.version() != Version::Http3)?;
+        Some(After::Named("Alt-Svc", &quic.advert))
+    }
+
     async fn carry(&self, req: &Request<'_>, body: BodyReader, answer: ResponseWriter) {
         let plan = self.traffic.plan();
         let entry = plan.entry(&self.door.id);
@@ -503,7 +516,10 @@ impl<S: Service> Entrance<S> {
         let (tab, id) = (&counted.tab, Id::of(req, || self.traffic.name()));
         self.traffic.may_trace(&plan, tab);
         let diary = Diary::new(&self.traffic, (req, id), tab, entry);
-        let outlet = |after| Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, tab, after);
+        let outlet = |mut after: Vec<_>| {
+            after.extend(self.advert(req));
+            Outlet::new((id, req.method() == Method::Head), answer, &self.traffic.encoders, tab, after)
+        };
         let path = match self.arrive(req, &plan) {
             Ok(path) => path,
             Err(said) => {
@@ -530,7 +546,7 @@ impl<S: Service> Entrance<S> {
         let mut draft = Draft::new(req, path, &self.traffic.control);
         (draft.is_secure, draft.id) = (is_secure, id);
         counted.from(draft.client);
-        let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, MOST_BODY));
+        let mut passage = Passage::new((&self.traffic, tab), req, draft, Incoming::new(body, MOST_BODY, self.door.reading));
         passage.bait(&plan);
         tab.reach(Stop::Entered);
         if let Err(said) = passage.enter(&way.chain).await {
@@ -675,6 +691,7 @@ async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_
         Trouble::Full => Cause::Full,
         Trouble::Ended(_) => Cause::Socket,
         Trouble::TooLarge => Cause::Large,
+        Trouble::Slow => Cause::Slow,
         Trouble::Garbled => Cause::Malformed,
         Trouble::Left => Cause::Left,
     }));
@@ -687,7 +704,7 @@ async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_
     if let Some(said) = refusal {
         return outlet.say(said).await;
     }
-    if matches!(trouble, Trouble::TooLarge | Trouble::Garbled | Trouble::Left | Trouble::Full) {
+    if matches!(trouble, Trouble::TooLarge | Trouble::Slow | Trouble::Garbled | Trouble::Left | Trouble::Full) {
         outlet = outlet.without_service();
     }
     let said = match trouble {
@@ -695,7 +712,7 @@ async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_
         Trouble::Full => Said::text(StatusCode::SERVICE_UNAVAILABLE, BUSY).with("Retry-After", "1"),
         Trouble::Lost(_) | Trouble::Unreached => Said::nothing(StatusCode::BAD_GATEWAY),
         Trouble::Silent | Trouble::Ended(_) => Said::nothing(StatusCode::GATEWAY_TIMEOUT),
-        Trouble::TooLarge | Trouble::Garbled | Trouble::Left => chain::no_body(trouble, draft),
+        Trouble::TooLarge | Trouble::Slow | Trouble::Garbled | Trouble::Left => chain::no_body(trouble, draft),
     };
     outlet.say(said).await;
 }
@@ -703,7 +720,12 @@ async fn failed(trouble: &Trouble, draft: &Draft<'_>, (screen, tab): (&Screen<'_
 impl<S: Service> Service for Entrance<S> {
     /// Only what the gateway itself answers comes whole.
     async fn call(&self, req: Request<'_>) -> Response {
-        self.gate.call(req).await
+        let advert = self.advert(&req);
+        let answer = self.gate.call(req).await;
+        match advert {
+            Some(After::Named(name, value)) => answer.header(name.to_owned(), value.to_owned()),
+            _ => answer,
+        }
     }
 
     fn is_stream(&self, req: &Request<'_>) -> bool {

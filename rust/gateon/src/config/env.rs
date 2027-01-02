@@ -142,6 +142,8 @@ pub struct TrafficEnv {
     /// The longest head of a request in bytes, and the most requests that a
     /// connection may have open at once.
     pub heads: (Option<usize>, Option<usize>),
+    /// The same for a connection that speaks HTTP/3.
+    pub quic_streams: Option<usize>,
     /// The most connections one client may have at an entrypoint.
     pub most_of_one: Option<usize>,
     /// How many lines of the access log are written in a second; 0 is all.
@@ -294,6 +296,7 @@ impl TrafficEnv {
             handshake: bound(HANDSHAKE, Duration::from_secs(5))?
                 .ok_or_else(|| invalid(format!("{HANDSHAKE} must be more than 0: a client that says nothing would stay")))?,
             heads: (bytes("GATEON_MAX_HEADER_BYTES")?, most("GATEON_H2_MAX_CONCURRENT_STREAMS")?),
+            quic_streams: most("GATEON_H3_MAX_CONCURRENT_STREAMS")?,
             most_of_one: most("GATEON_ENTRYPOINT_MAX_CONN_PER_ADDR")?,
             most_lines: text("GATEON_ACCESS_LOG_MAX_PER_SECOND")?.map(|most| lines(&most)).transpose()?,
             one_line_in: text(LINES_ONE_IN)?.map_or(Ok(Some(1)), |rate| one_in(LINES_ONE_IN, &rate))?,
