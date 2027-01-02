@@ -165,6 +165,7 @@ ADRs follow a lightweight [MADR](https://adr.github.io/madr/)-style format:
 | [0153](./0153-the-rust-gateway-tells-a-wardeon-hub-and-blocks-for-it-under-its-own-name.md) | The Rust gateway tells a Wardeon hub, and blocks for it under its own name | Accepted |
 | [0154](./0154-the-rust-gateway-turns-attackers-away-by-itself-and-archives-what-it-found.md) | The Rust gateway turns attackers away by itself, and archives what it found | Accepted |
 | [0155](./0155-every-core-of-the-rust-gateway-keeps-its-listening-sockets-over-a-restart.md) | Every core of the Rust gateway keeps its listening sockets over a restart | Accepted |
+| [0156](./0156-the-rust-gateway-does-what-a-kubernetes-object-asks-for-or-says-that-it-does-not.md) | The Rust gateway does what a Kubernetes object asks for, or says that it does not | Accepted |
 
 ## Conventions
 

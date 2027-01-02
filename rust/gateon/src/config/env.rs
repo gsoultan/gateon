@@ -469,8 +469,37 @@ pub struct StartEnv {
     pub keeps_sockets: bool,
     /// Where the service manager is told, if one started this.
     pub notify: Option<OsString>,
+    /// The Kubernetes cluster it runs in, if it does.
+    pub cluster: Option<ClusterEnv>,
     /// Variables of Gateon's that are set and that nobody here has read.
     pub unread: Vec<String>,
+}
+
+/// The Kubernetes cluster that the gateway runs in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClusterEnv {
+    /// Where its API is.
+    pub url: String,
+    /// Where the service account's token and the API's authority are.
+    pub account: PathBuf,
+    /// The only namespace that is looked at, if it is not all.
+    pub namespace: Option<String>,
+}
+
+impl ClusterEnv {
+    fn from(text: &dyn Fn(&str) -> Result<Option<String>>) -> Result<Option<Self>> {
+        let namespace = text("GATEON_K8S_WATCH_NAMESPACE")?;
+        let is_name = |name: &String| name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if let Some(other) = namespace.as_ref().filter(|name| !is_name(name)) {
+            return Err(invalid(format!("GATEON_K8S_WATCH_NAMESPACE must be a namespace, not {other:?}")));
+        }
+        // Kubernetes sets both in every container.
+        let Some(host) = text("KUBERNETES_SERVICE_HOST")? else { return Ok(None) };
+        let port = text("KUBERNETES_SERVICE_PORT")?.unwrap_or_else(|| "443".to_owned());
+        let host = if host.contains(':') { format!("[{host}]") } else { host };
+        let account = PathBuf::from("/var/run/secrets/kubernetes.io/serviceaccount");
+        Ok(Some(Self { url: format!("https://{host}:{port}"), account, namespace }))
+    }
 }
 
 // One of them is a secret.
@@ -494,6 +523,7 @@ impl StartEnv {
             geoip: [path("GATEON_GEOIP_DB_PATH")?, path("GATEON_GEOIP_COUNTRY_DB_PATH")?, path("GATEON_GEOIP_ASN_DB_PATH")?],
             keeps_sockets: text("GATEON_SOCKET_HANDOFF")?.is_none_or(|said| is_yes(&said)),
             notify: text("NOTIFY_SOCKET")?.map(OsString::from),
+            cluster: ClusterEnv::from(text)?,
             unread: Vec::new(),
         })
     }
@@ -783,6 +813,19 @@ mod tests {
         assert_eq!(all.believed, Duration::from_secs(5));
         assert!(env(&[(names, "X-Original-URL,Cookie")], &[]).is_err_and(|e| e.message.contains("\"Cookie\" is none of")));
         assert!(env(&[(believed, "0")], &[]).is_err() && env(&[(believed, "forever")], &[]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_cluster_it_runs_in_is_known_from_what_kubernetes_sets() -> Result<()> {
+        let (host, port) = (("KUBERNETES_SERVICE_HOST", "10.0.0.1"), ("KUBERNETES_SERVICE_PORT", "6443"));
+        let watched = |name| ("GATEON_K8S_WATCH_NAMESPACE", name);
+        let seen = |set: &[(&str, &str)]| env(set, &[]).map(|env| env.start.cluster.map(|one| (one.url, one.namespace)));
+        assert_eq!(seen(&[watched("shop")])?, None);
+        assert_eq!(seen(&[host, port])?, Some(("https://10.0.0.1:6443".into(), None)));
+        let six = ("KUBERNETES_SERVICE_HOST", "fd00::1");
+        assert_eq!(seen(&[six, watched("shop-1")])?, Some(("https://[fd00::1]:443".into(), Some("shop-1".into()))));
+        assert!(seen(&[host, watched("shop/../bank")]).is_err());
         Ok(())
     }
 

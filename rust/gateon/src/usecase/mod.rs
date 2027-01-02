@@ -20,6 +20,9 @@ mod blocks;
 mod canary;
 mod certificates;
 mod cloudflare;
+mod cluster;
+#[cfg(test)]
+mod cluster_tests;
 mod conduct;
 mod control;
 mod copies;
@@ -111,6 +114,7 @@ pub use advisor::{Advised, Noticed};
 pub use arrival::restore;
 pub use asked::Asked;
 pub use certificates::Stored;
+pub use cluster::Followed;
 pub use conduct::Fault;
 pub use control::Control;
 pub use copies::{CopyNumbers, Link as CopyLink};

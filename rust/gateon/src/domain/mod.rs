@@ -16,6 +16,7 @@ pub mod canary;
 pub mod cause;
 pub mod certificate;
 pub mod claims;
+pub mod cluster;
 pub mod crawler;
 pub mod cron;
 pub mod discovery;

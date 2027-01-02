@@ -367,6 +367,24 @@ impl Control {
         self.keep(item, is_admin)
     }
 
+    /// Has the object `id`, or a new one, be what `change` makes of it.
+    /// Answers with whether that is anything else than it was.
+    ///
+    /// # Errors
+    /// As [`Control::save_object`].
+    pub(super) fn keep_object<T>(&self, id: &str, is_admin: bool, change: impl FnOnce(T) -> T) -> Result<bool>
+    where
+        T: Kept + Default + PartialEq,
+    {
+        let _one_at_a_time = self.objects.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = self.objects.all::<T>().get(id).map(|held| T::clone(held));
+        let wanted = change(held.clone().unwrap_or_default());
+        if held.as_ref() == Some(&wanted) {
+            return Ok(false);
+        }
+        self.keep(wanted, is_admin).map(|_| true)
+    }
+
     fn keep<T: Kept>(&self, item: T, is_admin: bool) -> Result<T> {
         let item = self.judged(&self.objects, item, is_admin)?;
         self.records()?.put(T::KIND, item.id(), &written(&item)?)?;

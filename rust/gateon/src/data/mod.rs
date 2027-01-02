@@ -10,6 +10,7 @@ mod archive;
 mod audit;
 mod blocks;
 pub mod clamav;
+pub mod cluster;
 pub mod copy;
 mod db;
 mod exceptions;

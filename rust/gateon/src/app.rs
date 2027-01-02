@@ -17,7 +17,7 @@ use kinetio_http::Config;
 use crate::config::{Env, Management};
 use crate::listening::{Limit, Listening, Sweeper, spots};
 use crate::transport::{self, Traffic};
-use crate::usecase::{Control, CopyLink, Door, Health, HubInlet, HubOutlet, Outlet, Sockets, Spot, restore};
+use crate::usecase::{Control, CopyLink, Door, Followed, Health, HubInlet, HubOutlet, Outlet, Sockets, Spot, restore};
 
 /// A body that no operation streams is read by the gate, under a limit of its
 /// own; what arrives here has none.
@@ -102,7 +102,7 @@ fn places(control: &Control, management: SocketAddr, log: &Logger) -> Result<(Ar
 fn tended(app: App, control: &Arc<Control>, log: &Logger) -> App {
     let all = [
         tend, renew, reach, locate, guard, list, ask, shift, bar, count, keep, find, consult, trace, file, copy, report, inform,
-        obey, replace, watch,
+        obey, replace, watch, follow,
     ];
     all.into_iter().fold(app, |app, job| app.server(job(control, log.clone()))).server(look(control, log))
 }
@@ -445,6 +445,20 @@ fn watch(control: &Arc<Control>, log: Logger) -> Job {
         })
     };
     Job::new("watched-files", every, work).logger(log)
+}
+
+/// Does what the Ingresses and HTTPRoutes of the Kubernetes cluster ask for.
+fn follow(control: &Arc<Control>, log: Logger) -> Job {
+    let (control, followed) = (control.clone(), Cell::new(Followed::default()));
+    let work = async move |ctx: Ctx| {
+        let mut held = followed.take();
+        // The cluster takes some seconds to say that nothing has changed.
+        if ctx.run(control.follow_cluster(&mut held)).await.is_ok() {
+            followed.set(held);
+        }
+        Ok(())
+    };
+    Job::new("kubernetes", ASKED, work).logger(log)
 }
 
 /// Looks up the backends of services that do not list them.
