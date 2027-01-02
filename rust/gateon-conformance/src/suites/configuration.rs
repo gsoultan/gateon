@@ -3,6 +3,7 @@
 
 //! Settings saved through the API, and whether traffic obeys them.
 
+use std::collections::BTreeSet;
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
@@ -208,7 +209,9 @@ fn secrets(run: &mut Run<'_>, gateway: &Gateway, sessions: &Sessions, web: u16) 
 fn transfer(run: &mut Run<'_>, gateway: &Gateway, admin: &Session, web: u16) -> Result<()> {
     let exported = expect_ok(gateway, Some(admin), Request::new("GET", "/v1/config/export"))?;
     let body = exported.json()?;
-    run.records.add("export: its form", json!(body.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>())))?;
+    // In an order of its own: that of the parts means nothing in JSON.
+    let parts: BTreeSet<_> = body.as_object().into_iter().flat_map(|parts| parts.keys()).collect();
+    run.records.add("export: its form", json!(parts))?;
     let checked = call(gateway, Some(admin), Request::new("POST", "/v1/config/validate").json(&body))?;
     run.claim(checked.status == 200, || format!("the gateway's own export does not validate: {}", checked.text()));
     expect_ok(gateway, Some(admin), Request::new("DELETE", "/v1/routes/a"))?;
